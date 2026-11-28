@@ -28865,7 +28865,7 @@ void testSerialSlotReplaceCommand() {
     const size_t events_before = st.events.size();
     int applied = 0;
     assert(runReplace(st, storage, sink, cmd, applied));
-    assert(applied == 1 && sink.out == "OK SLOT REPLACE 2\n");
+    assert(applied == 1 && sink.out == readRepoFile("tests/fixtures/slot_replace_reply_sample.txt"));
     assert(storage.mounts == 1 && storage.unmounts == 1 && !storage.has_tmp);
     DeviceConfig written;
     DeviceConfigParser::parse(storage.config_text.c_str(), storage.config_text.size(), written);
