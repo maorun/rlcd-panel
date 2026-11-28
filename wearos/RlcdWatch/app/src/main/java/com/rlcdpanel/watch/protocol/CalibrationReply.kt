@@ -227,3 +227,79 @@ object CalibrationKeys {
         return v in r
     }
 }
+
+/** One `CALIB AGE` row: when the user last set an offset or gain key of one sensor. */
+data class CalibrationAgeRow(
+    /** 0 onboard, 1 to 10 a slot. */
+    val sensor: Int,
+    /** Configured sensor name, empty for none. */
+    val name: String,
+    /** `YYYY-MM-DD` of the last successful `SET`, null for an unknown date. */
+    val date: String?,
+    /** Whole days since [date], null for an unknown date and for an untrusted panel clock. */
+    val days: Int?
+) {
+    /** True above [WARN_ABOVE_DAYS] days. */
+    val isOld: Boolean get() = (days ?: 0) > WARN_ABOVE_DAYS
+
+    /** `Calibrated <N> days ago`, `Calibration date unknown` without a date, `Calibrated on <date>` without a day count. */
+    val text: String
+        get() = when {
+            date == null -> "Calibration date unknown"
+            days == null -> "Calibrated on $date"
+            days == 0 -> "Calibrated today"
+            days == 1 -> "Calibrated 1 day ago"
+            else -> "Calibrated $days days ago"
+        }
+
+    companion object {
+        const val WARN_ABOVE_DAYS = 365
+    }
+}
+
+/** Parser of the `CALIB AGE` reply (`SerialConsoleRunner::showCalibAge` of the firmware, NVS and RTC clock only). */
+object CalibrationAgeReply {
+    const val COMMAND = "CALIB AGE"
+    const val HEADER = "sensor,name,date,days"
+    const val SENSOR_COUNT = 11
+
+    private val UINT = Regex("^(0|[1-9][0-9]{0,5})$")
+    private val DATE = Regex("^([0-9]{4})-([0-9]{2})-([0-9]{2})$")
+
+    /**
+     * [lines] hold `BEGIN CALIB AGE`, the header and one row for each sensor 0 to 10, without the `CRC32` line.
+     * A wrong column count, a sensor that is not the next number from 0, an impossible date, a day count without a date
+     * and a missing row throw [ParseException].
+     */
+    fun parse(lines: List<String>): List<CalibrationAgeRow> {
+        if (lines.firstOrNull() != "BEGIN CALIB AGE") throw ParseException("BEGIN CALIB AGE")
+        if (lines.size < 2 || lines[1] != HEADER) throw ParseException(HEADER)
+        val rows = ArrayList<CalibrationAgeRow>()
+        for (line in lines.drop(2)) {
+            val c = line.split(",")
+            if (c.size != 4) throw ParseException(line)
+            val sensor = c[0].takeIf { UINT.matches(it) }?.toIntOrNull()
+            if (sensor == null || sensor != rows.size || sensor >= SENSOR_COUNT) throw ParseException(line)
+            val date = c[2].takeIf { it.isNotEmpty() }
+            if (date != null && !isDate(date)) throw ParseException(line)
+            val days = c[3].takeIf { it.isNotEmpty() }?.let { text ->
+                if (date == null || !UINT.matches(text)) throw ParseException(line)
+                text.toIntOrNull() ?: throw ParseException(line)
+            }
+            rows.add(CalibrationAgeRow(sensor, c[1], date, days))
+        }
+        if (rows.size != SENSOR_COUNT) throw ParseException(lines.lastOrNull() ?: HEADER)
+        return rows
+    }
+
+    private fun isDate(text: String): Boolean {
+        val m = DATE.matchEntire(text) ?: return false
+        val y = m.groupValues[1].toInt()
+        val month = m.groupValues[2].toInt()
+        val d = m.groupValues[3].toInt()
+        if (month !in 1..12 || d < 1) return false
+        val leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+        val length = intArrayOf(31, if (leap) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]
+        return d <= length
+    }
+}
