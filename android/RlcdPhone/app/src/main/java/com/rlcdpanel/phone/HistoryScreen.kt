@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import com.rlcdpanel.phone.protocol.ComparePoints
 import com.rlcdpanel.phone.protocol.HistoryCurve
 import com.rlcdpanel.phone.protocol.HistoryMetric
 import com.rlcdpanel.phone.protocol.HistoryPoint
+import com.rlcdpanel.phone.protocol.HistoryRange
 import com.rlcdpanel.phone.protocol.PanelHistoryRow
 import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.TelemetryFrame
@@ -72,6 +74,13 @@ object PanelHistoryChart {
 object HistoryScreenText {
     /** Newest rows in the shared text. A longer text risks a `TransactionTooLargeException`. */
     const val SHARE_MAX_ROWS = 1500
+
+    fun localNote(range: HistoryRange): String = when (range) {
+        HistoryRange.HOURS_24 ->
+            "Verlauf der letzten 24 Stunden. Der Verlauf wächst nur, solange die App scannt. Share CSV sendet die letzten $SHARE_MAX_ROWS Zeilen."
+        HistoryRange.DAYS_7 ->
+            "Verlauf der letzten 7 Tage. Ab 24 Stunden Alter gilt ein Mittelwert je Raum und 15 Minuten. Share CSV sendet einen Mittelwert je 15 Minuten."
+    }
 
     fun range(points: List<HistoryPoint>, unit: String): String {
         val values = points.mapNotNull { it.value }
@@ -146,19 +155,20 @@ fun HistoryScreen(
     onReadPanel: () -> Unit,
     onReadSensor: (Int) -> Unit,
     onLocal: () -> Unit,
-    onShare: () -> Unit,
+    onShare: (HistoryRange) -> Unit,
     onBack: () -> Unit
 ) {
     MaterialTheme(colorScheme = PhoneColors) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            var range by rememberSaveable { mutableStateOf(HistoryRange.HOURS_24) }
             // The clock ticks each second. Round it to a minute, so the 20,000 rows are not scanned each second.
             val minute = nowMillis / 60_000L
             // The window ends one minute late, so rows of the last seconds stay in the chart.
             val windowNow = (minute + 1) * 60_000L
-            val series = remember(history, minute) {
+            val series = remember(history, minute, range) {
                 (0 until TelemetryFrame.TILE_COUNT).associateWith { i ->
-                    history.windowPoints(windowNow, i, HistoryMetric.TEMPERATURE) to
-                        history.windowPoints(windowNow, i, HistoryMetric.HUMIDITY)
+                    history.windowPoints(windowNow, i, HistoryMetric.TEMPERATURE, range.windowMillis) to
+                        history.windowPoints(windowNow, i, HistoryMetric.HUMIDITY, range.windowMillis)
                 }.filterValues { (temp, _) -> temp.any { it.value != null } }
             }
             val panelView = showPanel && panel.loaded
@@ -183,7 +193,7 @@ fun HistoryScreen(
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onBack) { Text("Zurück") }
-                        Button(onClick = onShare, enabled = history.rows.isNotEmpty() && !panelView) { Text("Share CSV") }
+                        Button(onClick = { onShare(range) }, enabled = history.rows.isNotEmpty() && !panelView) { Text("Share CSV") }
                     }
                 }
                 item {
@@ -192,6 +202,14 @@ fun HistoryScreen(
                             Text(if (panel.isReading) "Lese Panel…" else "Panel-Verlauf lesen")
                         }
                         if (panelView) OutlinedButton(onClick = onLocal) { Text("Lokal") }
+                    }
+                }
+                if (!panelView) item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (r in HistoryRange.values()) {
+                            if (r == range) Button(onClick = {}) { Text(r.label) }
+                            else OutlinedButton(onClick = { range = r }) { Text(r.label) }
+                        }
                     }
                 }
                 if (panelView) item {
@@ -214,7 +232,7 @@ fun HistoryScreen(
                 }
                 item {
                     if (!panelView) Text(
-                        "Verlauf der letzten 24 Stunden. Der Verlauf wächst nur, solange die App scannt. Share CSV sendet die letzten ${HistoryScreenText.SHARE_MAX_ROWS} Zeilen.",
+                        HistoryScreenText.localNote(range),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -222,7 +240,7 @@ fun HistoryScreen(
                     item { Text("Noch keine Daten") }
                 }
                 if (!panelView && series.isNotEmpty()) {
-                    item(key = "compare") { CompareCard(history, panelConfig, windowNow, minute) }
+                    item(key = "compare") { CompareCard(history, panelConfig, windowNow, minute, range) }
                 }
                 items(tiles, key = { it }) { index ->
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -241,8 +259,8 @@ fun HistoryScreen(
                                 }
                                 MetricChart(temp, shownNow, curve.label, curve.unit, color, maxGap, curveLimits)
                             } else {
-                                MetricChart(temp, shownNow, "Temperatur", "°C", Color(0xFFFF8A65), maxGap, tempLimits)
-                                MetricChart(rh, shownNow, "Feuchte", "%RH", Color(0xFF4FC3F7), maxGap, rhLimits)
+                                MetricChart(temp, shownNow, "Temperatur", "°C", Color(0xFFFF8A65), maxGap, tempLimits, range.windowMillis)
+                                MetricChart(rh, shownNow, "Feuchte", "%RH", Color(0xFF4FC3F7), maxGap, rhLimits, range.windowMillis)
                             }
                         }
                     }
@@ -254,12 +272,12 @@ fun HistoryScreen(
 }
 
 @Composable
-private fun MetricChart(points: List<HistoryPoint>, nowMillis: Long, label: String, unit: String, color: Color, maxGapMillis: Long = HistoryChartGeometry.MAX_GAP_MILLIS, limits: List<ChartLimit> = emptyList()) {
+private fun MetricChart(points: List<HistoryPoint>, nowMillis: Long, label: String, unit: String, color: Color, maxGapMillis: Long = HistoryChartGeometry.MAX_GAP_MILLIS, limits: List<ChartLimit> = emptyList(), windowMillis: Long = TelemetryHistory.WINDOW_MILLIS) {
     val values = points.mapNotNull { it.value }
     // A limit line widens the range, so the user sees the distance of the curve to the limit.
     val lo = (values + limits.map { it.value }).minOrNull() ?: 0.0
     val hi = (values + limits.map { it.value }).maxOrNull() ?: 1.0
-    val from = nowMillis - TelemetryHistory.WINDOW_MILLIS
+    val from = nowMillis - windowMillis
     val segments = HistoryChartGeometry.segments(points, from, nowMillis, lo, hi, maxGapMillis)
     Text("$label ${HistoryScreenText.range(points, unit)}", style = MaterialTheme.typography.bodySmall)
     Canvas(modifier = Modifier.fillMaxWidth().height(80.dp)) {
@@ -295,10 +313,10 @@ private val COMPARE_COLORS = listOf(
 )
 
 @Composable
-private fun CompareCard(history: TelemetryHistory, panelConfig: PanelConfig, windowNow: Long, minute: Long) {
+private fun CompareCard(history: TelemetryHistory, panelConfig: PanelConfig, windowNow: Long, minute: Long, range: HistoryRange) {
     var humidity by remember { mutableStateOf(false) }
     val metric = if (humidity) HistoryMetric.HUMIDITY else HistoryMetric.TEMPERATURE
-    val compare: ComparePoints = remember(history, minute, metric) { history.comparePoints(windowNow, metric) }
+    val compare: ComparePoints = remember(history, minute, metric, range) { history.comparePoints(windowNow, metric, range.windowMillis) }
     val unit = if (humidity) "%RH" else "°C"
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -322,7 +340,7 @@ private fun CompareCard(history: TelemetryHistory, panelConfig: PanelConfig, win
                     else String.format(Locale.ROOT, "Achse %.1f–%.1f %s", lo, hi, unit),
                     style = MaterialTheme.typography.bodySmall
                 )
-                val from = windowNow - TelemetryHistory.WINDOW_MILLIS
+                val from = windowNow - range.windowMillis
                 val lines = compare.series.map { (index, points) ->
                     index to HistoryChartGeometry.segments(points, from, windowNow, lo, hi)
                 }

@@ -74,6 +74,7 @@ import com.rlcdpanel.phone.protocol.ConfigCache
 import com.rlcdpanel.phone.protocol.ConfigRestorePlan
 import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.TelemetryFrame
+import com.rlcdpanel.phone.protocol.HistoryRange
 import com.rlcdpanel.phone.protocol.TelemetryHistory
 import com.rlcdpanel.phone.protocol.DriftWatch
 import com.rlcdpanel.phone.protocol.StuckWatch
@@ -305,7 +306,7 @@ class MainActivity : ComponentActivity() {
                     onReadPanel = { withConsolePermission { readPanelHistory(null) } },
                     onReadSensor = { sensor -> withConsolePermission { readPanelHistory(sensor) } },
                     onLocal = { showPanelHistory = false },
-                    onShare = { shareHistoryCsv(history) },
+                    onShare = { range -> shareHistoryCsv(history, range) },
                     onBack = { closePanelHistory() }
                 )
                 BackHandler { closePanelHistory() }
@@ -797,11 +798,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Sends the newest rows as CSV text. The cap keeps the intent below the binder limit. */
-    private fun shareHistoryCsv(history: TelemetryHistory) {
+    /** Sends the rows of one range as CSV text. The cap keeps the intent below the binder limit. */
+    private fun shareHistoryCsv(history: TelemetryHistory, range: HistoryRange) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, history.toCsv(HistoryScreenText.SHARE_MAX_ROWS))
+            putExtra(Intent.EXTRA_TEXT, history.forRange(range, System.currentTimeMillis()).toCsv(HistoryScreenText.SHARE_MAX_ROWS))
         }
         startActivity(Intent.createChooser(send, "Share CSV"))
     }
