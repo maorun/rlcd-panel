@@ -272,4 +272,52 @@ class SlotConfigTest {
         val config = PanelConfig(mapOf("slot2_mac" to "A4:C1:38:11:22:33"))
         assertTrue(reason(SlotConfig.assignRejected(3, "a4:c1:38:11:22:33", config)).startsWith("Slot 2 hält"))
     }
+
+    @Test
+    fun replaceSendsOneCommandWithUpperCaseMac() {
+        assertEquals(listOf("SLOT REPLACE 3 A4:C1:38:11:22:33"), commands(SlotConfig.replace(3, mac, empty)))
+        assertEquals(listOf("SLOT REPLACE 10 A4:C1:38:11:22:33"), commands(SlotConfig.replace(10, mac, empty)))
+    }
+
+    @Test
+    fun replaceRefusesBadSlotBadMacDisabledSlotAndDuplicate() {
+        assertEquals("Slot 0 gibt es nicht", reason(SlotConfig.replace(0, mac, empty)))
+        assertEquals("Slot 11 gibt es nicht", reason(SlotConfig.replace(11, mac, empty)))
+        assertTrue(reason(SlotConfig.replace(1, "A4:C1", empty)).startsWith("MAC:"))
+        assertTrue(SlotConfig.replace(1, "00:00:00:00:00:00", empty) is SlotConfig.Plan.Invalid)
+        assertEquals("Slot 2 ist deaktiviert", reason(SlotConfig.replace(2, mac, PanelConfig(mapOf("slot2_enabled" to "0")))))
+        val held = PanelConfig(mapOf("slot4_mac" to "A4:C1:38:11:22:33"))
+        assertTrue(reason(SlotConfig.replace(1, mac, held)).startsWith("Slot 4 hält"))
+    }
+
+    @Test
+    fun replaceAllowsTheOwnFixedMac() {
+        val own = PanelConfig(mapOf("slot4_mac" to "A4:C1:38:11:22:33"))
+        assertEquals(listOf("SLOT REPLACE 4 A4:C1:38:11:22:33"), commands(SlotConfig.replace(4, mac, own)))
+    }
+
+    @Test
+    fun replaceConfirmationNamesTheOffsetsThatGoBack() {
+        val config = PanelConfig(mapOf("slot3_temp_offset_c" to "0.8", "slot3_rh_offset_pct" to "-2.0"))
+        val text = SlotConfig.replaceConfirmText(3, mac, config)
+        assertTrue(text.contains("A4:C1:38:11:22:33"))
+        assertTrue(text.contains("slot3_temp_offset_c (jetzt 0.8) geht zurück auf 0.0"))
+        assertTrue(text.contains("slot3_rh_offset_pct (jetzt -2.0) geht zurück auf 0.0"))
+        assertTrue(text.contains("slot3_rh_gain geht zurück auf 1.00"))
+        assertTrue(text.endsWith("Name, 24-Stunden-Kurven und Wochentage bleiben."))
+    }
+
+    @Test
+    fun replaceReplyTexts() {
+        assertTrue(SlotConfig.replaceSucceeded("OK SLOT REPLACE 3"))
+        assertTrue(!SlotConfig.replaceSucceeded("ERR DUPLICATE_MAC"))
+        assertEquals("Sensor ersetzt", SlotConfig.replaceResultText("OK SLOT REPLACE 3"))
+        assertEquals("Ein anderer Slot hat diese MAC schon", SlotConfig.replaceResultText("ERR DUPLICATE_MAC"))
+        assertEquals("Das Panel findet keine MicroSD-Karte", SlotConfig.replaceResultText("ERR NO_CARD"))
+        assertEquals("Das Panel konnte config.ini nicht schreiben", SlotConfig.replaceResultText("ERR WRITE_FAILED"))
+        assertEquals("config.ini würde zu groß", SlotConfig.replaceResultText("ERR TOO_LARGE"))
+        assertEquals("Das Panel lehnt Slot oder MAC ab", SlotConfig.replaceResultText("ERR BAD_ARG"))
+        assertEquals("Set ble_console=2 to apply", SlotConfig.replaceResultText("ERR READ_ONLY"))
+        assertEquals("ERR OTHER", SlotConfig.replaceResultText("ERR OTHER"))
+    }
 }

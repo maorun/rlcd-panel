@@ -929,6 +929,20 @@ final class AppModel: ConsoleLinkDelegate {
         sendNext()
     }
 
+    /// Replaces the sensor of a slot (`SLOT REPLACE N MAC`), then reads `STATUS` and `CONFIG` again (the fixed MAC and the
+    /// offsets changed). Runs only after the user confirmed the dialog of `ScannerView`. The firmware answers
+    /// `ERR DUPLICATE_MAC`, `ERR NO_CARD`, `ERR WRITE_FAILED`, `ERR TOO_LARGE` and `ERR READ_ONLY` (BLE with `ble_console` 1); the texts come from `slotReplaceMessage`.
+    func replaceSlot(_ slot: Int, mac: String) {
+        guard isIdle, canSet else { return }
+        guard SlotAssignment.replaceSlots(mac: mac, status: status, config: config).contains(slot),
+              ConsoleCommand.slotReplace(slot, mac).line != nil else { message = "Slot or MAC not valid"; return }
+        message = nil
+        scanResult = nil
+        rejectsResult = nil; receptionResult = nil
+        queue = [.slotReplace(slot, mac), .status, .config]
+        sendNext()
+    }
+
     /// Trims the RTC frequency from the drift figure, then reads `STATUS` again. Runs only on the user's button.
     /// The firmware answers `ERR NO_DRIFT` without a figure of 24 h or more and `ERR READ_ONLY` on BLE with `ble_console` 1.
     func trimRtc() {
@@ -1998,6 +2012,7 @@ final class AppModel: ConsoleLinkDelegate {
                     identifyResult = message
                 }
                 if case .slotSwap = cmd { message = ConsoleCommand.slotSwapMessage(text) }
+                if case .slotReplace = cmd { message = ConsoleCommand.slotReplaceMessage(text) }
                 if cmd == .ntpSync { message = ConsoleCommand.ntpSyncMessage(text) }
                 if cmd == .reboot { message = ConsoleCommand.rebootMessage(text) }
                 // A file that the card no longer holds (log retention) does not stop the other files.

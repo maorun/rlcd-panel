@@ -507,6 +507,7 @@ class MainActivity : ComponentActivity() {
                     formats = sourceBadges,
                     onApply = { commands -> withConsolePermission { applySlotCommands(commands) } },
                     onSwap = { command -> withConsolePermission { swapSlots(command) } },
+                    onReplace = { command -> withConsolePermission { replaceSlot(command) } },
                     onBack = { closeSlots() }
                 )
                 BackHandler { closeSlots() }
@@ -1448,6 +1449,40 @@ class MainActivity : ComponentActivity() {
                 }
             } else if (showSlots) {
                 val text = line?.let { SlotConfig.swapResultText(it) } ?: SlotAssignment.failureText(reply)
+                slotState = slotState.copy(isBusy = false, isError = true, readOnly = line?.startsWith("ERR READ_ONLY") == true, message = text)
+            }
+        }
+    }
+
+    /** Sends one `SLOT REPLACE <N> <MAC>`, then `STATUS` and `CONFIG` after an `OK` reply (the fixed MAC and the offsets changed). */
+    private fun replaceSlot(command: String) {
+        stopBleScan()
+        slotState = slotState.copy(isBusy = true, isError = false, readOnly = false, message = null)
+        consoleClient.send(command) { reply ->
+            val line = (reply as? ConsoleReply.Status)?.line
+            if (line != null && SlotConfig.replaceSucceeded(line)) {
+                consoleClient.send(CONSOLE_STATUS) { status ->
+                    consoleClient.send(CONSOLE_CONFIG) { config ->
+                        // A reply after closeSlots must not overwrite the state of another screen.
+                        if (showSlots) {
+                            applyStatusReply(status)
+                            val notes = (if (status is ConsoleReply.Frame) "" else ". STATUS lesen fehlgeschlagen") +
+                                (if (config is ConsoleReply.Frame) "" else ". CONFIG lesen fehlgeschlagen")
+                            slotState = slotState.copy(isBusy = false, isError = false, message = SlotConfig.replaceResultText(line) + notes)
+                        }
+                        if (config is ConsoleReply.Frame) {
+                            lifecycleScope.launch {
+                                val info = withContext(Dispatchers.IO) { ConfigCache.store(filesDir, config, System.currentTimeMillis()) }
+                                if (info != null) {
+                                    panelConfig = withContext(Dispatchers.IO) { PanelConfig.load(this@MainActivity) }
+                                    configState = ConfigReadState(info = info)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (showSlots) {
+                val text = line?.let { SlotConfig.replaceResultText(it) } ?: SlotAssignment.failureText(reply)
                 slotState = slotState.copy(isBusy = false, isError = true, readOnly = line?.startsWith("ERR READ_ONLY") == true, message = text)
             }
         }

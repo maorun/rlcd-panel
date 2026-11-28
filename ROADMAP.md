@@ -26,11 +26,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   - **Goal:** Show when the user calibrated each sensor last. After a successful `SET` of an offset or gain key of a sensor, write the RTC date to NVS (namespace `rlcd`, key `cal_d<sensor>`, one write for each `SET`). Add `CALIB AGE`: `BEGIN CALIB AGE`, header `sensor,name,date,days`, one row for each sensor, `CRC32` line. An unknown date gives empty fields. The apps show `Calibrated <N> days ago` and a warning above 365 days.
   - **Acceptance:** Host tests cover the key selection, the reply and an invalid RTC time without an NVS write. App unit tests parse the fixture. The host test command, `arduino-cli compile rlcd_panel` and `swift test` pass. The CI job of the phone passes.
   - **Rank:** [Total: 32, Use: 5, Setup: 9, Harmony: 9, Safety: 9, Effort: M]
-- [ ] Slot replace in the macOS scanner and the Android slot screen
-  - **Location:** `macos/RlcdCompanion/Sources/RlcdProtocol/SlotAssignment.swift`, `macos/RlcdCompanion/Sources/RlcdCompanion/ScannerView.swift`, `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/SlotConfig.kt`, `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SlotConfigScreen.kt`, the matching test files, `FEATURES.md`
-  - **Goal:** Let the user replace a sensor from a scan row. Needs the finished console command `SLOT REPLACE` (see `FEATURES.md`). Add the menu item `Replace sensor in slot <N>` for a scanned MAC without a slot. Ask for a confirmation that names the offsets that go back to the default. Send `SLOT REPLACE`, then `STATUS`. Map each `ERR` reply to a text.
-  - **Acceptance:** Unit tests cover the command text, the menu rules and the error texts. `swift test` passes. The CI job of the phone passes.
-  - **Rank:** [Total: 31, Use: 6, Setup: 9, Harmony: 8, Safety: 8, Effort: M]
 
 ## Priority 3: Display and Logging (Score 22–27)
 
