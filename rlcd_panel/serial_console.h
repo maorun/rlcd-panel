@@ -48,7 +48,7 @@ enum class SerialParseStatus : uint8_t {
   EMPTY,    // blank line: ignored without a reply
   UNKNOWN,  // unknown command, extra argument or non-printable byte
   TOO_LONG, // line above MAX_LINE_SIZE
-  BAD_ARG,  // CONFIG CHANGED with extra text (CHANGEDX, CHANGED 1); DAYS with 0, above 31, a leading zero, a non-digit, no number or extra text; CONFIG <key> with extra text; CALIB without a reference, with a reference above 10 or with extra text; BEEP and ACK without a bit, above 7 or with extra text; TIME with an argument other than SET, TIME SET with a bad format or date or a year outside 2025 to 2099; EVENTS with a number outside 1 to 16, a leading zero, a non-digit or extra text; PATTERN without a digit, above 2, negative or with extra text; SCAN with extra text; MUTE without a digit, above 1 or with extra text; SNOOZE without a number, above 720, with a non-digit, a sign or extra text; SLOT CLEAR without a slot number, with a number outside 1 to 10 or with extra text; SLOT SWAP without two different slot numbers 1 to 10 or with extra text; SLOT REPLACE without a slot number 1 to 10 and one MAC of the form AA:BB:CC:DD:EE:FF (not all zero), with a leading zero, a second space or extra text; SCREEN, HELP and IDENTIFY with extra text; VERIFY without a name or with a name that DUMP rejects (a path, a wrong pattern, a second word); NTP SYNC with extra text; FRSI without a room number 0 to 10 and a different wall slot 1 to 10, with a window outside 3 to 24, a leading zero, a non-digit or extra text; SELFTEST with extra text; RECEPTION and ALERTS with extra text; TODAY with a sensor above 10, a leading zero, a non-digit or extra text; SPREAD with a number outside 6 to 24, a leading zero, a non-digit or extra text; TAIL without a number, with a number outside 1 to 72, with a leading zero, a non-digit or extra text; HISTORY with a sensor above 10, a non-digit or extra text; SALT without a reference, with a reference above 10, with a salt other than MGCL2 or with extra text
+  BAD_ARG,  // CONFIG CHANGED with extra text (CHANGEDX, CHANGED 1); DAYS with 0, above 31, a leading zero, a non-digit, no number or extra text; CONFIG <key> with extra text; CALIB without a reference, with a reference above 10 or with extra text; BEEP and ACK without a bit, above 7 or with extra text; TIME with an argument other than SET, TIME SET with a bad format or date or a year outside 2025 to 2099; EVENTS with a number outside 1 to 32, a leading zero, a non-digit or extra text; PATTERN without a digit, above 2, negative or with extra text; SCAN with extra text; MUTE without a digit, above 1 or with extra text; SNOOZE without a number, above 720, with a non-digit, a sign or extra text; SLOT CLEAR without a slot number, with a number outside 1 to 10 or with extra text; SLOT SWAP without two different slot numbers 1 to 10 or with extra text; SLOT REPLACE without a slot number 1 to 10 and one MAC of the form AA:BB:CC:DD:EE:FF (not all zero), with a leading zero, a second space or extra text; SCREEN, HELP and IDENTIFY with extra text; VERIFY without a name or with a name that DUMP rejects (a path, a wrong pattern, a second word); NTP SYNC with extra text; FRSI without a room number 0 to 10 and a different wall slot 1 to 10, with a window outside 3 to 24, a leading zero, a non-digit or extra text; SELFTEST with extra text; RECEPTION and ALERTS with extra text; TODAY with a sensor above 10, a leading zero, a non-digit or extra text; SPREAD with a number outside 6 to 24, a leading zero, a non-digit or extra text; TAIL without a number, with a number outside 1 to 72, with a leading zero, a non-digit or extra text; HISTORY with a sensor above 10, a non-digit or extra text; SALT without a reference, with a reference above 10, with a salt other than MGCL2 or with extra text
   BAD_KEY,   // SET without a key of DeviceConfigParser::KEYS (also a missing '='); CONFIG <key> with an unknown key
   BAD_VALUE, // SET with a value that the DeviceConfigParser rules reject
   BAD_NAME, // DUMP without a name, or a name that is not climate_v5_YYYYMM.csv, climate_v4_YYYYMM.csv, climate_v3_YYYYMM.csv, climate_v2_YYYYMM.csv, daily_v1_YYYY.csv to daily_v7_YYYY.csv or events_v1_YYYY.csv
@@ -68,7 +68,7 @@ struct SerialCommand {
   bool history_one = false; // HISTORY: true for "HISTORY <N>"; `reference` then holds the sensor 0 to 10
   uint8_t history_hours = 0; // HISTORY: window H 1 to 24 of "HISTORY <N> <H>" (0 without the argument, all hours)
   bool today_one = false; // TODAY: true for "TODAY <N>"; `reference` then holds the sensor 0 to 10
-  bool events_newest = false; // EVENTS: true for "EVENTS <N>"; `reference` then holds N 1 to 16
+  bool events_newest = false; // EVENTS: true for "EVENTS <N>"; `reference` then holds N 1 to 32
   bool ack_all = false; // ACK: true for "ACK ALL" (every active repeatable alert bit that is not acknowledged)
   bool config_changed = false; // CONFIG: true for "CONFIG CHANGED" (only the keys that differ from the default)
   bool spread_quick = false; // SPREAD: true for "SPREAD QUICK" (the 12 five-minute samples of QuickSpread; `reference` holds 12)
@@ -247,7 +247,7 @@ struct SerialLogEntry {
 };
 
 // Line-based parser for the USB serial console. It has no Arduino dependency. The grammar is
-// "LIST", "INFO", "CONFIG", "CONFIG <key>", "CONFIG CHANGED", "STATUS", "CALIB 0..10", "SALT 0..10", "SALT 0..10 MGCL2", "FRSI 0..10 0..10", "FRSI 0..10 0..10 3..24", "SPREAD", "SPREAD 6..24", "TODAY", "TODAY 0..10", "TAIL 1..72", "DAYS 1..31", "BEEP 0..7", "ACK 0..7", "TIME", "TIME SET YYYY-MM-DDTHH:MM:SS", "HISTORY", "HISTORY 0..10", "REJECTS", "RECEPTION", "ALERTS", "EVENTS", "EVENTS 1..16", "PATTERN 0..2", "MUTE 0..1", "SLOT CLEAR 1..10", "SLOT SWAP 1..10 1..10", "SLOT REPLACE 1..10 <MAC>", "SCAN", "SELFTEST", "SCREEN", "IDENTIFY", "VERSION", "HELP", "SET <key>=<value>", "VERIFY <name>" (a name that DUMP accepts) and "DUMP climate_v5_YYYYMM.csv" (or the old v4, v3 and v2 names) or "DUMP daily_v1_YYYY.csv|daily_v2_YYYY.csv|daily_v3_YYYY.csv|daily_v4_YYYY.csv|daily_v5_YYYY.csv|daily_v6_YYYY.csv|daily_v7_YYYY.csv" or "DUMP events_v1_YYYY.csv": uppercase commands, single spaces, no path.
+// "LIST", "INFO", "CONFIG", "CONFIG <key>", "CONFIG CHANGED", "STATUS", "CALIB 0..10", "SALT 0..10", "SALT 0..10 MGCL2", "FRSI 0..10 0..10", "FRSI 0..10 0..10 3..24", "SPREAD", "SPREAD 6..24", "TODAY", "TODAY 0..10", "TAIL 1..72", "DAYS 1..31", "BEEP 0..7", "ACK 0..7", "TIME", "TIME SET YYYY-MM-DDTHH:MM:SS", "HISTORY", "HISTORY 0..10", "REJECTS", "RECEPTION", "ALERTS", "EVENTS", "EVENTS 1..32", "PATTERN 0..2", "MUTE 0..1", "SLOT CLEAR 1..10", "SLOT SWAP 1..10 1..10", "SLOT REPLACE 1..10 <MAC>", "SCAN", "SELFTEST", "SCREEN", "IDENTIFY", "VERSION", "HELP", "SET <key>=<value>", "VERIFY <name>" (a name that DUMP accepts) and "DUMP climate_v5_YYYYMM.csv" (or the old v4, v3 and v2 names) or "DUMP daily_v1_YYYY.csv|daily_v2_YYYY.csv|daily_v3_YYYY.csv|daily_v4_YYYY.csv|daily_v5_YYYY.csv|daily_v6_YYYY.csv|daily_v7_YYYY.csv" or "DUMP events_v1_YYYY.csv": uppercase commands, single spaces, no path.
 class SerialConsole {
 public:
   static constexpr size_t MAX_LINE_SIZE = 40;
@@ -659,7 +659,7 @@ public:
       if (cmd_len == len) {
         return SerialParseStatus::OK;
       }
-      // optional count argument: "EVENTS <N>" with N 1 to 16, no leading zero
+      // optional count argument: "EVENTS <N>" with N 1 to 32, no leading zero
       const char* p = line + cmd_len + 1;
       const size_t arg_len = len - cmd_len - 1;
       int count = 0;
@@ -669,7 +669,7 @@ public:
           count = (p[1] >= '0' && p[1] <= '9') ? count * 10 + (p[1] - '0') : 0;
         }
       }
-      if (count < 1 || count > 16) {
+      if (count < 1 || count > 32) {
         out = SerialCommand{};
         return SerialParseStatus::BAD_ARG;
       }
@@ -2895,7 +2895,7 @@ public:
   // Sends the event ring from the RTC copy as CSV, oldest event first, with the rows of events_v1_YYYY.csv. A ring with
   // lost events starts with the EVENTS_DROPPED row of the current time (no row for an invalid time, as in the file).
   // The card and the ring stay untouched. A short write ends the reply, so the host sees no CRC32 line.
-  // `newest` 1 to 16 sends only the newest rows (oldest first); the EVENTS_DROPPED row stays only when `newest` covers
+  // `newest` 1 to 32 sends only the newest rows (oldest first); the EVENTS_DROPPED row stays only when `newest` covers
   // all stored events. 0 sends the whole ring.
   static void showEvents(Sink& sink, const EventRing& ring, const RtcTime& now, size_t newest = 0) {
     SerialCrc32 crc;

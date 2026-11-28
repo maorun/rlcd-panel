@@ -154,12 +154,12 @@ struct LogEvent {
   uint16_t detail = 0;
 };
 
-// Ring of the last 16 events. It lives in the RTC memory (PersistentState). The hourly write appends
+// Ring of the last 32 events. It lives in the RTC memory (PersistentState). The hourly write appends
 // the events to the yearly events file and clears the ring. A full ring drops the oldest event and
 // counts it, so the next write reports the loss.
 class EventRing {
 public:
-  static constexpr size_t CAPACITY = 16;
+  static constexpr size_t CAPACITY = 32;
   static constexpr uint8_t MAX_CODE = static_cast<uint8_t>(EventCode::SENSOR_STUCK);
 
   size_t size() const { return count_; }
@@ -681,6 +681,49 @@ public:
       return 0;
     }
     return static_cast<size_t>(n);
+  }
+
+  // The static buffer of SdLogger::appendEvents holds this many event rows. It keeps the size of the old 16-event
+  // ring (16 rows plus the header and the dropped row), so a larger ring does not use more DRAM.
+  static constexpr size_t EVENT_BATCH_ROWS = 18;
+  static_assert(EVENT_BATCH_ROWS >= 3, "the batch buffer must hold the header, the dropped row and one event row");
+
+  // Formats the batch of `ring` (the header when `with_header`, the EVENTS_DROPPED row, then the events oldest first)
+  // into `buf` of `capacity` bytes and passes each full block to `write(const char*, size_t)`, which returns true when
+  // the whole block was written. The last block follows after the final row. False after the first failed write (no
+  // later block is written) and for a ring without events; true when each block was written. A failed later block leaves
+  // the earlier blocks in the file, so a retry of the batch can repeat rows.
+  template <typename Write>
+  static bool writeEventBatch(const RtcTime& now, const EventRing& ring, bool with_header, char* buf, size_t capacity,
+                              Write write) {
+    if (buf == nullptr || capacity < MAX_EVENT_ROW_SIZE * 3 || ring.size() == 0) {
+      return false;
+    }
+    size_t len = 0;
+    bool ok = true;
+    auto flushBlock = [&]() {
+      if (len > 0 && !write(static_cast<const char*>(buf), len)) {
+        ok = false;
+      }
+      len = 0;
+    };
+    if (with_header) {
+      len += formatEventsHeader(buf, capacity);
+    }
+    len += formatEventsDroppedRow(now, ring.dropped(), buf + len, capacity - len);
+    for (size_t i = 0; i < ring.size() && ok; ++i) {
+      if (capacity - len < MAX_EVENT_ROW_SIZE) {
+        flushBlock();
+        if (!ok) {
+          break;
+        }
+      }
+      len += formatEventRow(ring.at(i), buf + len, capacity - len);
+    }
+    if (ok) {
+      flushBlock();
+    }
+    return ok;
   }
 
   // Free space in whole MB from the card totals. -1 (unknown) when the totals are not plausible.
@@ -1712,8 +1755,8 @@ public:
   // Appends the events of `ring` to "/sdcard/events_v1_YYYY.csv" (year of `now`), with the header for
   // a new file, then reports like append(). A ring with lost events starts with the EVENTS_DROPPED row.
   // The caller clears the ring only after OK (EventFlush::apply). An empty ring writes nothing and gives OK.
-  // A short write to an existing file can leave part of the batch: the File class cannot truncate, so the
-  // retry may repeat rows. A new file is removed instead.
+  // A short write to an existing file can leave part of the batch (also an earlier block of a batch above
+  // EVENT_BATCH_ROWS rows): the File class cannot truncate, so the retry may repeat rows. A new file is removed instead.
   static SdLogResult appendEvents(const RtcTime& now, const EventRing& ring) {
     if (ring.size() == 0) {
       return SdLogResult::OK;
@@ -1731,17 +1774,10 @@ public:
     File file = SD_MMC.open(fs_path, FILE_APPEND);
     SdLogResult result = SdLogResult::OPEN_FAILED;
     if (file) {
-      // One buffer for the whole batch: a short write keeps the ring, so the retry repeats it.
-      static char buf[SdLogCodec::MAX_EVENT_ROW_SIZE * (EventRing::CAPACITY + 2)];
-      size_t len = 0;
-      if (is_new || file.size() == 0) {
-        len += SdLogCodec::formatEventsHeader(buf, sizeof(buf));
-      }
-      len += SdLogCodec::formatEventsDroppedRow(now, ring.dropped(), buf + len, sizeof(buf) - len);
-      for (size_t i = 0; i < ring.size(); ++i) {
-        len += SdLogCodec::formatEventRow(ring.at(i), buf + len, sizeof(buf) - len);
-      }
-      const bool ok = len > 0 && file.write(reinterpret_cast<const uint8_t*>(buf), len) == len;
+      static char buf[SdLogCodec::MAX_EVENT_ROW_SIZE * SdLogCodec::EVENT_BATCH_ROWS];
+      const bool ok = SdLogCodec::writeEventBatch(
+          now, ring, is_new || file.size() == 0, buf, sizeof(buf),
+          [&file](const char* block, size_t n) { return file.write(reinterpret_cast<const uint8_t*>(block), n) == n; });
       file.close();
       if (!ok && is_new) {
         SD_MMC.remove(fs_path); // never leave a partial header: the next attempt writes a new one
