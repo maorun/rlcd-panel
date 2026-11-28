@@ -19,12 +19,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [ ] Console command SLOT REPLACE for a new sensor in a slot
-  - **Location:** `rlcd_panel/serial_console.h`, `rlcd_panel/power_manager.h`, `rlcd_panel/device_config.h`, `rlcd_panel/rlcd_panel.ino`, `tests/test_firmware_logic.cpp`, `tests/fixtures/slot_replace_reply_sample.txt`, `FEATURES.md`
-  - **Goal:** Let the user replace a defective sensor and keep the room data. Add `SLOT REPLACE <N> <MAC>` (N 1 to 10, MAC in the `slotN_mac` format). The command writes `slotN_mac` to `config.ini` through `DeviceConfigEditor` and sets the offset and gain keys of the slot to the default in the same file write. It keeps the slot name, the 24-hour histories and the week history. It clears the reading, the reception history, the JumpGuard packet and the latch bits of the slot. It records one `SLOT_ASSIGN` event. Replies: `OK SLOT REPLACE <N>`, `ERR BAD_ARG`, `ERR DUPLICATE_MAC` (another slot holds the MAC), `ERR NO_CARD`, `ERR WRITE_FAILED`, `ERR READ_ONLY` on BLE with `ble_console` 1. A failed write changes no RTC state.
-  - **Acceptance:** Host tests cover a good replace, a duplicate MAC, a bad MAC, a failed write without a state change and the kept histories. The host test command and `arduino-cli compile rlcd_panel` pass.
-  - **Rank:** [Total: 34, Use: 7, Setup: 10, Harmony: 9, Safety: 8, Effort: M]
-
 ## Priority 2: Configuration and Control (Score 28–33)
 
 - [ ] Calibration age of each sensor
@@ -34,7 +28,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   - **Rank:** [Total: 32, Use: 5, Setup: 9, Harmony: 9, Safety: 9, Effort: M]
 - [ ] Slot replace in the macOS scanner and the Android slot screen
   - **Location:** `macos/RlcdCompanion/Sources/RlcdProtocol/SlotAssignment.swift`, `macos/RlcdCompanion/Sources/RlcdCompanion/ScannerView.swift`, `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/SlotConfig.kt`, `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SlotConfigScreen.kt`, the matching test files, `FEATURES.md`
-  - **Goal:** Let the user replace a sensor from a scan row. Needs the entry "Console command SLOT REPLACE for a new sensor in a slot". Add the menu item `Replace sensor in slot <N>` for a scanned MAC without a slot. Ask for a confirmation that names the offsets that go back to the default. Send `SLOT REPLACE`, then `STATUS`. Map each `ERR` reply to a text.
+  - **Goal:** Let the user replace a sensor from a scan row. Needs the finished console command `SLOT REPLACE` (see `FEATURES.md`). Add the menu item `Replace sensor in slot <N>` for a scanned MAC without a slot. Ask for a confirmation that names the offsets that go back to the default. Send `SLOT REPLACE`, then `STATUS`. Map each `ERR` reply to a text.
   - **Acceptance:** Unit tests cover the command text, the menu rules and the error texts. `swift test` passes. The CI job of the phone passes.
   - **Rank:** [Total: 31, Use: 6, Setup: 9, Harmony: 8, Safety: 8, Effort: M]
 
