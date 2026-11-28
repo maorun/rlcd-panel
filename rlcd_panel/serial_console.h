@@ -2828,8 +2828,8 @@ public:
     const int64_t today = now_ok ? NtpTime::daysFromCivil(now.year, now.month, now.day) : 0;
     for (size_t s = 0; s < CalibrationAge::SENSOR_COUNT; ++s) {
       const char* name = s == 0 ? config.onboard_name : config.slot_name[s - 1];
-      char date[16] = "";
-      char days[16] = "";
+      char date[32] = "";
+      char days[32] = "";
       uint32_t ymd = 0;
       int32_t y = 0;
       uint8_t m = 0;
@@ -2841,7 +2841,7 @@ public:
           snprintf(days, sizeof(days), "%lld", static_cast<long long>(age));
         }
       }
-      char line[64];
+      char line[128];
       snprintf(line, sizeof(line), "%u,%s,%s,%s\n", static_cast<unsigned>(s), name, date, days);
       if (!emit(line)) {
         return;
