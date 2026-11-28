@@ -48,9 +48,11 @@ fun SlotConfigScreen(
     formats: Map<Int, String>,
     onApply: (List<String>) -> Unit,
     onSwap: (String) -> Unit,
+    onReplace: (String) -> Unit,
     onBack: () -> Unit
 ) {
     var editing by remember { mutableStateOf<Int?>(null) }
+    var replacing by remember { mutableStateOf<Int?>(null) }
     var swapping by remember { mutableStateOf<Int?>(null) }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
@@ -127,6 +129,10 @@ fun SlotConfigScreen(
                             ) { Text("Leeren") }
                             if (panelConfig.canWrite) {
                                 OutlinedButton(
+                                    onClick = { replacing = slot },
+                                    enabled = !state.isBusy && slotOn
+                                ) { Text("Sensor ersetzen") }
+                                OutlinedButton(
                                     onClick = { swapping = slot },
                                     enabled = !state.isBusy && panelConfig.slotMac(slot) == null && slotOn
                                 ) { Text("Tauschen mit …") }
@@ -144,6 +150,14 @@ fun SlotConfigScreen(
             panelConfig = panelConfig,
             onSwap = { command -> swapping = null; onSwap(command) },
             onDismiss = { swapping = null }
+        )
+    }
+    replacing?.let { slot ->
+        SlotReplaceDialog(
+            slot = slot,
+            panelConfig = panelConfig,
+            onReplace = { command -> replacing = null; onReplace(command) },
+            onDismiss = { replacing = null }
         )
     }
     editing?.let { slot ->
@@ -253,6 +267,44 @@ private fun SlotSwapDialog(
             }
         },
         confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
+    )
+}
+
+/** Asks for the MAC of the new sensor and a confirmation that names the offsets that go back to the default. */
+@Composable
+private fun SlotReplaceDialog(
+    slot: Int,
+    panelConfig: PanelConfig,
+    onReplace: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var mac by remember { mutableStateOf("") }
+    val plan = if (mac.isEmpty()) null else SlotConfig.replace(slot, mac.trim(), panelConfig)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sensor in Slot $slot ersetzen") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = mac,
+                    onValueChange = { mac = it },
+                    label = { Text("MAC des neuen Sensors") },
+                    singleLine = true
+                )
+                when (plan) {
+                    is SlotConfig.Plan.Invalid -> Text(plan.reason, color = MaterialTheme.colorScheme.error)
+                    is SlotConfig.Plan.Commands -> Text(SlotConfig.replaceConfirmText(slot, mac.trim(), panelConfig))
+                    null -> Text("Die MAC steht im Scan oder auf dem Sensor.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { (plan as? SlotConfig.Plan.Commands)?.let { onReplace(it.commands.first()) } },
+                enabled = plan is SlotConfig.Plan.Commands && panelConfig.canWrite
+            ) { Text("Ersetzen") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
     )
 }

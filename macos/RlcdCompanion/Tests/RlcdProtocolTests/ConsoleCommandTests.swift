@@ -30,6 +30,7 @@ import Testing
         .configChanged, .selfTest, .list, .dump("climate_v5_202601.csv"), .time,
         .timeSet(Date(timeIntervalSince1970: 1_800_000_000)), .beep(1), .pattern(1), .mute(true), .snooze(5),
         .ack(1), .ackAll, .rtcTrim, .ntpSync, .identify, .slotClear(1), .slotSwap(1, 2),
+        .slotReplace(1, "AA:BB:CC:DD:EE:FF"),
         .set(key: "display_invert", value: "0"), .setBegin, .setCommit, .setAbort, .calib(1), .salt(1), .saltMagnesium(1),
         .frsi(room: 0, wall: 1, hours: 6), .spread(hours: 12), .tail(3), .days(3), .today, .todaySensor(1), .help, .reboot,
     ]

@@ -112,6 +112,48 @@ object SlotConfig {
         else -> line.take(80)
     }
 
+    /** The keys that `SLOT REPLACE` writes back to the default (key suffix, default text). */
+    private val REPLACE_DEFAULTS = listOf("temp_offset_c" to "0.0", "rh_offset_pct" to "0.0", "rh_gain" to "1.00")
+
+    /**
+     * `SLOT REPLACE <N> <MAC>` binds a new sensor to slot [slot] and keeps the room data. The plan refuses a bad slot
+     * or MAC, a disabled slot (the new sensor would never show) and a MAC that another slot holds (the firmware answers
+     * `ERR DUPLICATE_MAC`; the own MAC of the slot is no duplicate). The MAC is upper-cased.
+     */
+    fun replace(slot: Int, mac: String, config: PanelConfig): Plan {
+        if (slot !in SlotAssignment.SLOTS) return Plan.Invalid("Slot $slot gibt es nicht")
+        if (!SlotAssignment.isValidMac(mac)) return Plan.Invalid("MAC: Format AA:BB:CC:DD:EE:FF")
+        if (!config.slotEnabled(slot)) return Plan.Invalid("Slot $slot ist deaktiviert")
+        SlotAssignment.warning(slot, mac, config)?.let { return Plan.Invalid(it) }
+        return Plan.Commands(listOf("SLOT REPLACE $slot ${mac.uppercase()}"))
+    }
+
+    /** Confirmation text of the replace dialog: names each offset and the gain that go back to the default. */
+    fun replaceConfirmText(slot: Int, mac: String, config: PanelConfig): String {
+        val lines = REPLACE_DEFAULTS.map { (suffix, default) ->
+            val key = "slot${slot}_$suffix"
+            val current = config.values[key]?.let { " (jetzt $it)" } ?: ""
+            "$key$current geht zurück auf $default"
+        }
+        return "Slot $slot übernimmt den Sensor ${mac.uppercase()}.\n" + lines.joinToString("\n") +
+            "\nName, 24-Stunden-Kurven und Wochentage bleiben."
+    }
+
+    /** True for `OK SLOT REPLACE <N>`: the app then sends `STATUS` and `CONFIG`. */
+    fun replaceSucceeded(line: String): Boolean = line.startsWith("OK SLOT REPLACE")
+
+    /** Result text of a `SLOT REPLACE` reply line. */
+    fun replaceResultText(line: String): String = when {
+        replaceSucceeded(line) -> "Sensor ersetzt"
+        line.startsWith("ERR DUPLICATE_MAC") -> "Ein anderer Slot hat diese MAC schon"
+        line.startsWith("ERR NO_CARD") -> "Das Panel findet keine MicroSD-Karte"
+        line.startsWith("ERR WRITE_FAILED") -> "Das Panel konnte config.ini nicht schreiben"
+        line.startsWith("ERR TOO_LARGE") -> "config.ini würde zu groß"
+        line.startsWith("ERR BAD_ARG") -> "Das Panel lehnt Slot oder MAC ab"
+        line.startsWith("ERR READ_ONLY") -> SlotAssignment.READ_ONLY_TEXT
+        else -> line.take(80)
+    }
+
     /** Stored `outdoor_slot` (0 is off); 0 for a missing, malformed or out-of-range value. */
     fun outdoorSlot(config: PanelConfig): Int =
         config.values["outdoor_slot"]?.trim()?.toIntOrNull()?.takeIf { it in 0..SlotAssignment.SLOTS.last } ?: 0

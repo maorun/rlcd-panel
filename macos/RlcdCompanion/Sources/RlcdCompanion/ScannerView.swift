@@ -4,6 +4,14 @@ import SwiftUI
 /// Lists the sensors in range of the panel and assigns one to a slot. Needs the USB serial link.
 struct ScannerView: View {
     @Bindable var model: AppModel
+    /// The slot and the scanned MAC that wait for the confirmation of `Replace sensor in slot <N>`.
+    @State private var pendingReplace: PendingReplace?
+
+    private struct PendingReplace: Identifiable {
+        let slot: Int
+        let mac: String
+        var id: String { "\(slot)-\(mac)" }
+    }
 
     var body: some View {
         GroupBox("Sensor scanner") {
@@ -75,6 +83,18 @@ struct ScannerView: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .onDisappear { model.stopRepeatScan(.viewClosed) }
+        .confirmationDialog(
+            "Replace sensor?",
+            isPresented: Binding(get: { pendingReplace != nil }, set: { if !$0 { pendingReplace = nil } }),
+            presenting: pendingReplace
+        ) { pending in
+            Button("Replace sensor in slot \(pending.slot)", role: .destructive) {
+                model.replaceSlot(pending.slot, mac: pending.mac)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text(SlotAssignment.replaceConfirmation(slot: pending.slot, mac: pending.mac, config: model.config))
+        }
     }
 
     /// Packets that the last scan of the panel rejected, with a fix for each reason. Reads only on the button (USB and BLE).
@@ -163,6 +183,16 @@ struct ScannerView: View {
                 }
             }
             .disabled(!model.canSet || !model.isIdle)
+            // A scanned MAC without a slot can take the place of a defective sensor; the dialog names the offsets that reset.
+            let targets = r.slot == nil ? SlotAssignment.replaceSlots(mac: r.mac, status: model.status, config: model.config) : []
+            if !targets.isEmpty {
+                Menu("Replace") {
+                    ForEach(targets, id: \.self) { n in
+                        Button("Replace sensor in slot \(n)") { pendingReplace = PendingReplace(slot: n, mac: r.mac) }
+                    }
+                }
+                .disabled(!model.canSet || !model.isIdle)
+            }
         }.font(.callout)
     }
 }

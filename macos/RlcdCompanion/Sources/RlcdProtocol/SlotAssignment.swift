@@ -85,6 +85,35 @@ public enum SlotAssignment {
         "Slot \(slot)" + (isEnabled(slot: slot, config: config) ? "" : " (Off)")
     }
 
+    /// Slots that the menu `Replace sensor in slot <N>` offers for the scanned `mac`. A slot qualifies when it is
+    /// enabled, holds a sensor (a reading in `STATUS` that is not `EMPTY`, or a fixed MAC in `CONFIG`) and no other slot
+    /// holds `mac`. Empty without `CONFIG` or `STATUS`: the offsets and the state of a slot are unknown then.
+    public static func replaceSlots(mac: String, status: StatusReply?, config: ConfigReply?) -> [Int] {
+        guard let status, let config, isValidMac(mac) else { return [] }
+        return slots.filter { slot in
+            let fixed = !(config.values["slot\(slot)_mac"] ?? "").isEmpty
+            let occupied = fixed || status.sensors.contains { $0.index == slot && $0.state != "EMPTY" }
+            return occupied && isEnabled(slot: slot, config: config) && conflicts(slot: slot, mac: mac, config: config).isEmpty
+        }
+    }
+
+    /// The keys that `SLOT REPLACE` writes back to the default, with the default values.
+    static let replaceDefaults: [(suffix: String, text: String)] = [
+        ("temp_offset_c", "0.0"), ("rh_offset_pct", "0.0"), ("rh_gain", "1.00"),
+    ]
+
+    /// Confirmation text of `Replace sensor in slot <N>`: names each offset and the gain that go back to the default,
+    /// with the stored value when `CONFIG` holds one, and what the panel keeps.
+    public static func replaceConfirmation(slot: Int, mac: String, config: ConfigReply?) -> String {
+        let lines = replaceDefaults.map { item -> String in
+            let key = "slot\(slot)_\(item.suffix)"
+            let current = config?.values[key].map { " (now \($0))" } ?? ""
+            return "\(key)\(current) goes back to \(item.text)"
+        }
+        return "Slot \(slot) takes the sensor \(mac.uppercased()).\n" + lines.joined(separator: "\n")
+            + "\nThe slot name, the 24-hour curves and the week days stay."
+    }
+
     /// `SCAN` runs only on the USB serial link; the firmware replies `ERR NOT_OVER_BLE` on BLE.
     public static func scanAllowed(onUsb: Bool) -> Bool { onUsb }
     /// `SCREEN` answers `ERR NOT_OVER_BLE` on BLE: send it on the USB serial link only.
