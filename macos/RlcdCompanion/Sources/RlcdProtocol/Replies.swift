@@ -772,6 +772,8 @@ public enum ConsoleCommand: Equatable {
     case help
     /// `REBOOT`: restarts the panel (USB serial only). The firmware answers `OK REBOOT` and restarts; `ERR NOT_OVER_BLE` on BLE, `ERR BAD_ARG` for extra text.
     case reboot
+    /// `CALIB AGE`: the date of the last offset or gain `SET` of each sensor (NVS and RTC clock, no card access; USB and BLE).
+    case calibAge
     /// `TODAY`: minimum, maximum and mean of each sensor since local midnight (RTC copy only, USB and BLE).
     case today
     /// `TODAY N` (N 0 to 10): the row of one sensor only. An older firmware answers `ERR BAD_ARG`.
@@ -960,6 +962,7 @@ public enum ConsoleCommand: Equatable {
         case .rtcTrim: return "RTC TRIM"
         case .ntpSync: return "NTP SYNC"
         case .reboot: return "REBOOT"
+        case .calibAge: return "CALIB AGE"
         case .identify: return "IDENTIFY"
         case let .slotClear(slot):
             guard SlotAssignment.slots.contains(slot) else { return nil }

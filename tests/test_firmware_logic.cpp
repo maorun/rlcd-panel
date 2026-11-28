@@ -17108,7 +17108,7 @@ void testSerialHelpGateClosedWithoutRow() {
   assert(none.kind == SerialCommandKind::NONE);
   assert(std::string(BleConsoleBridge::gate(none, 1)).empty());
   SerialCommand unknown;
-  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::REBOOT) + 1); // a kind without a row
+  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::CALIB_AGE) + 1); // a kind without a row
   assert(SerialCommandRules::find(unknown) == nullptr);
   for (uint8_t level = 0; level < 3; ++level) {
     assert(std::string(BleConsoleBridge::gate(unknown, level)) == "ERR NOT_OVER_BLE\n");
@@ -30869,6 +30869,207 @@ void testSlotEnabledFeature() {
   DashboardView::renderSensorStats(stats_fb, bat_rd, stats_slots, 10, "12:00", 10000, false, nullptr, nullptr, &st_cfg);
 }
 
+// Portable stand-in for the CalibDateStore NVS: counts the writes and can fail them.
+struct FakeCalibDates {
+  uint32_t value[CalibrationAge::SENSOR_COUNT] = {};
+  bool readable = true;
+  bool fail_writes = false;
+  int writes = 0;
+  bool load(uint8_t sensor, uint32_t& ymd) {
+    ymd = value[sensor];
+    return readable;
+  }
+  bool save(uint8_t sensor, uint32_t ymd) {
+    if (fail_writes) {
+      return false;
+    }
+    value[sensor] = ymd;
+    ++writes;
+    return true;
+  }
+};
+
+static RtcTime calibNow(uint16_t year, uint8_t month, uint8_t day) {
+  RtcTime t;
+  t.valid = true;
+  t.year = year;
+  t.month = month;
+  t.day = day;
+  return t;
+}
+
+void testCalibrationAge() {
+  // key selection: the offset and gain keys of a sensor, nothing else
+  assert(CalibrationAge::sensorOfKey("temp_offset_c") == 0 && CalibrationAge::sensorOfKey("rh_offset_pct") == 0);
+  assert(CalibrationAge::sensorOfKey("rh_gain") == 0 && CalibrationAge::sensorOfKey("usb_temp_offset_c") == 0);
+  assert(CalibrationAge::sensorOfKey("slot1_temp_offset_c") == 1 && CalibrationAge::sensorOfKey("slot5_rh_offset_pct") == 5);
+  assert(CalibrationAge::sensorOfKey("slot10_rh_gain") == 10 && CalibrationAge::sensorOfKey("slot7_temp_offset_c") == 7);
+  assert(CalibrationAge::sensorOfKey("slot1_name") == -1 && CalibrationAge::sensorOfKey("slot1_mac") == -1);
+  assert(CalibrationAge::sensorOfKey("slot11_rh_gain") == -1 && CalibrationAge::sensorOfKey("slot0_rh_gain") == -1);
+  assert(CalibrationAge::sensorOfKey("slot01_rh_gain") == -1 && CalibrationAge::sensorOfKey("slot_rh_gain") == -1);
+  assert(CalibrationAge::sensorOfKey("wake_interval_s") == -1 && CalibrationAge::sensorOfKey("onboard_name") == -1);
+  assert(CalibrationAge::sensorOfKey("slot1_rh_gain_x") == -1 && CalibrationAge::sensorOfKey(nullptr) == -1);
+  // every offset and gain key of DeviceConfigParser::KEYS maps to one sensor: 4 onboard keys and 3 for each slot
+  int per_sensor[CalibrationAge::SENSOR_COUNT] = {};
+  for (size_t i = 0; i < DeviceConfigParser::KEY_COUNT; ++i) {
+    const int sensor = CalibrationAge::sensorOfKey(DeviceConfigParser::KEYS[i]);
+    if (sensor >= 0) {
+      ++per_sensor[sensor];
+    }
+  }
+  assert(per_sensor[0] == 4);
+  for (size_t s = 1; s < CalibrationAge::SENSOR_COUNT; ++s) {
+    assert(per_sensor[s] == 3);
+  }
+  // parser, rules and gate
+  SerialCommand cmd;
+  assert(parseText("CALIB AGE", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::CALIB_AGE);
+  assert(parseText("CALIB AGE 1", cmd) == SerialParseStatus::BAD_ARG);
+  assert(parseText("CALIB AGEX", cmd) == SerialParseStatus::BAD_ARG);
+  assert(parseText("CALIB age", cmd) == SerialParseStatus::BAD_ARG);
+  assert(parseText("CALIB 3", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::CALIB && cmd.reference == 3);
+  assert(parseText("CALIB AGE", cmd) == SerialParseStatus::OK);
+  const SerialCommandRule* rule = SerialCommandRules::find(cmd);
+  assert(rule != nullptr && rule->ble == 1 && !rule->write && !rule->card);
+  for (uint8_t level = 0; level <= 2; ++level) {
+    assert(std::string(BleConsoleBridge::gate(cmd, level)).empty());
+  }
+  FakeConsoleStorage ignored;
+  FakeSink none;
+  TestRunner::execute(ignored, none, cmd); // no card access
+  assert(none.out.empty() && ignored.mounts == 0);
+
+  // record: only the masked sensors, one write each
+  {
+    FakeCalibDates nvs;
+    assert(CalibrationAge::record(nvs, static_cast<uint16_t>((1u << 0) | (1u << 4)), calibNow(2026, 11, 28)));
+    assert(nvs.writes == 2 && nvs.value[0] == 20261128U && nvs.value[4] == 20261128U && nvs.value[1] == 0);
+    assert(!CalibrationAge::record(nvs, 0, calibNow(2026, 11, 28)) && nvs.writes == 2); // empty mask
+    nvs.fail_writes = true;
+    assert(!CalibrationAge::record(nvs, 1u << 2, calibNow(2026, 11, 29)) && nvs.value[2] == 0);
+  }
+  // an invalid RTC time writes nothing
+  {
+    FakeCalibDates nvs;
+    RtcTime bad = calibNow(2026, 11, 28);
+    bad.valid = false;
+    assert(!CalibrationAge::record(nvs, 1u, bad));
+    bad = calibNow(2026, 11, 28);
+    bad.oscillator_stopped = true;
+    assert(!CalibrationAge::record(nvs, 1u, bad));
+    assert(!CalibrationAge::record(nvs, 1u, calibNow(2024, 11, 28))); // before the trusted year
+    assert(!CalibrationAge::record(nvs, 1u, calibNow(2100, 1, 1)));
+    assert(!CalibrationAge::record(nvs, 1u, calibNow(2026, 2, 30))); // impossible date
+    assert(nvs.writes == 0);
+  }
+
+  // SET: one stamp for an offset or gain key, none for another key, a failed write or an invalid time
+  {
+    FakeCalibDates nvs;
+    const RtcTime now = calibNow(2026, 11, 28);
+    CalibrationAgeRecorder<FakeCalibDates> stamper(nvs, now);
+    FakeConsoleStorage st;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=30\n";
+    FakeSink sink;
+    SerialCommand set;
+    assert(parseText("SET slot2_rh_gain=1.01", set) == SerialParseStatus::OK);
+    assert(TestRunner::setConfig(st, sink, set, [](const char*, size_t) {}, nullptr, nullptr, 0, &stamper));
+    assert(nvs.writes == 1 && nvs.value[2] == 20261128U);
+    assert(parseText("SET wake_interval_s=60", set) == SerialParseStatus::OK);
+    assert(TestRunner::setConfig(st, sink, set, [](const char*, size_t) {}, nullptr, nullptr, 0, &stamper));
+    assert(nvs.writes == 1);
+    assert(parseText("SET usb_temp_offset_c=-1.0", set) == SerialParseStatus::OK);
+    assert(TestRunner::setConfig(st, sink, set, [](const char*, size_t) {}, nullptr, nullptr, 0, &stamper));
+    assert(nvs.writes == 2 && nvs.value[0] == 20261128U);
+    // no card: no stamp
+    st.card = false;
+    sink.out.clear();
+    assert(parseText("SET rh_gain=1.01", set) == SerialParseStatus::OK);
+    assert(!TestRunner::setConfig(st, sink, set, [](const char*, size_t) {}, nullptr, nullptr, 0, &stamper));
+    assert(sink.out == "ERR NO_CARD\n" && nvs.writes == 2);
+    // invalid RTC time: the SET works, no NVS write
+    st.card = true;
+    RtcTime invalid = calibNow(2026, 11, 28);
+    invalid.valid = false;
+    CalibrationAgeRecorder<FakeCalibDates> bad_stamper(nvs, invalid);
+    sink.out.clear();
+    assert(TestRunner::setConfig(st, sink, set, [](const char*, size_t) {}, nullptr, nullptr, 0, &bad_stamper));
+    assert(sink.out == "OK SET rh_gain\n" && nvs.writes == 2);
+  }
+  // SET COMMIT: one write for each sensor that the batch touches
+  {
+    FakeCalibDates nvs;
+    const RtcTime now = calibNow(2026, 11, 28);
+    CalibrationAgeRecorder<FakeCalibDates> stamper(nvs, now);
+    FakeConsoleStorage st;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=30\n";
+    FakeSink sink;
+    SetBatch batch;
+    TestRunner::batchBegin(sink, batch, 1000, 0);
+    const char* lines[] = {"SET slot2_rh_gain=1.01", "SET slot2_temp_offset_c=0.5", "SET temp_offset_c=-1.5", "SET wake_interval_s=60"};
+    for (const char* line : lines) {
+      SerialCommand set;
+      assert(parseText(line, set) == SerialParseStatus::OK);
+      assert(TestRunner::queueSet(sink, batch, set, 1100));
+    }
+    st.card = false; // a failed commit changes nothing
+    assert(!TestRunner::commitBatch(st, sink, batch, [](const char*, size_t) {}, nullptr, nullptr, 0, &stamper));
+    assert(nvs.writes == 0);
+    st.card = true;
+    assert(TestRunner::commitBatch(st, sink, batch, [](const char*, size_t) {}, nullptr, nullptr, 0, &stamper));
+    assert(nvs.writes == 2 && nvs.value[0] == 20261128U && nvs.value[2] == 20261128U && nvs.value[1] == 0);
+    // a batch without an offset or gain key writes nothing
+    TestRunner::batchBegin(sink, batch, 2000, 0);
+    SerialCommand other;
+    assert(parseText("SET display_invert=1", other) == SerialParseStatus::OK);
+    assert(TestRunner::queueSet(sink, batch, other, 2100));
+    assert(TestRunner::commitBatch(st, sink, batch, [](const char*, size_t) {}, nullptr, nullptr, 0, &stamper));
+    assert(nvs.writes == 2);
+  }
+
+  // reply: the fixture, the CRC32 line, unknown dates, an untrusted clock, a failed read and a short write
+  {
+    DeviceConfig cfg;
+    strcpy(cfg.onboard_name, "Hall");
+    strcpy(cfg.slot_name[0], "Cellar");
+    FakeCalibDates nvs;
+    nvs.value[0] = 20261120U;
+    nvs.value[1] = 20261128U;
+    nvs.value[2] = 20251127U;
+    nvs.value[3] = 20269999U; // bad date: unknown
+    nvs.value[4] = 20241231U; // before the trusted year: unknown
+    FakeSink sink;
+    TestRunner::showCalibAge(sink, cfg, nvs, calibNow(2026, 11, 28));
+    const std::string fixture = readRepoFile("tests/fixtures/calib_age_reply_sample.txt");
+    assert(sink.out == fixture);
+    const size_t crc_at = fixture.rfind("CRC32 ");
+    assert(fixture.substr(crc_at) == crcLineOf(fixture.substr(0, crc_at)));
+    // untrusted clock: dates stay, days are empty
+    RtcTime stopped = calibNow(2026, 11, 28);
+    stopped.oscillator_stopped = true;
+    FakeSink s2;
+    TestRunner::showCalibAge(s2, cfg, nvs, stopped);
+    assert(s2.out.find("\n0,Hall,2026-11-20,\n") != std::string::npos && s2.out.find("\n2,,2025-11-27,\n") != std::string::npos);
+    // a date in the future gives an empty days field
+    FakeSink s3;
+    TestRunner::showCalibAge(s3, cfg, nvs, calibNow(2026, 11, 10));
+    assert(s3.out.find("\n0,Hall,2026-11-20,\n") != std::string::npos);
+    // an unreadable store: every row empty
+    nvs.readable = false;
+    FakeSink s4;
+    TestRunner::showCalibAge(s4, cfg, nvs, calibNow(2026, 11, 28));
+    assert(s4.out.find("\n0,Hall,,\n") != std::string::npos && s4.out.find("2026-") == std::string::npos);
+    // a short write ends the reply without a CRC32 line
+    nvs.readable = true;
+    FakeSink s5;
+    s5.limit = 30;
+    TestRunner::showCalibAge(s5, cfg, nvs, calibNow(2026, 11, 28));
+    assert(s5.out.find("CRC32") == std::string::npos);
+  }
+}
+
 void testRebootCommand() {
   SerialCommand cmd;
   assert(parseText("REBOOT", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::REBOOT);
@@ -32196,6 +32397,7 @@ testSerialConfigNegativeSmallOffset();
   testRtcTrimParserAndGate();
   testNtpSyncCommand();
   testRebootCommand();
+  testCalibrationAge();
   testRtcTrimStatusLine();
   testRtcDriftIntervalPersistence();
   testDiagnosticsRtcDriftLine();
@@ -32309,6 +32511,6 @@ testSerialConfigNegativeSmallOffset();
   testTemperatureHistoryNewestAtOrBelow();
   testFreezeAlertDelay();
   testFreezeAlertDelayConfig();
-  printf("All 245 firmware logic test suites passed.\n");
+  printf("All 246 firmware logic test suites passed.\n");
   return 0;
 }
