@@ -45,11 +45,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   - **Goal:** Show the rooms on the macOS desktop without the menu. Add a WidgetKit extension with a small and a medium widget. The app writes a `WidgetSnapshot` (rooms, temperatures, humidity, alert names, frame time) to the shared app group after each telemetry frame. The widget shows `--` for a snapshot older than 35 minutes. `scripts/build-app.sh` signs and embeds the extension.
   - **Acceptance:** Unit tests cover the snapshot coding and the age rule. `swift test` passes. `./scripts/build-app.sh --dest /tmp/rlcd-app` builds a bundle that `codesign --verify --deep` accepts.
   - **Rank:** [Total: 26, Use: 8, Setup: 1, Harmony: 7, Safety: 10, Effort: L]
-- [ ] Seven-day telemetry history in the Android app
-  - **Location:** `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/HistoryScreen.kt`, `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/TelemetryHistory.kt`, `android/RlcdPhone/app/src/test/java/com/rlcdpanel/phone/protocol/TelemetryHistoryTest.kt`, `FEATURES.md`
-  - **Goal:** Keep the telemetry of the phone for seven days. Store one mean sample for each room and 15 minutes after the first 24 hours. Remove samples older than 7 days. Add the range picker `24 h` and `7 d` to the history screen. Keep the CSV share for both ranges.
-  - **Acceptance:** Unit tests cover the downsampling, the removal and a store that the old format wrote. The CI job of the phone passes.
-  - **Rank:** [Total: 24, Use: 7, Setup: 1, Harmony: 7, Safety: 9, Effort: M]
 
 ## Rules for ranking
 

@@ -2,6 +2,7 @@ package com.rlcdpanel.phone.protocol
 
 import com.rlcdpanel.phone.BleScanService
 import com.rlcdpanel.phone.HistoryChartGeometry
+import com.rlcdpanel.phone.HistoryScreenText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -227,5 +228,169 @@ class TelemetryHistoryTest {
         // A row older than 24 hours leaves the window.
         val old = h.comparePoints(t0 + TelemetryHistory.WINDOW_MILLIS + 1, HistoryMetric.TEMPERATURE)
         assertTrue(old.series.isEmpty())
+    }
+
+    // A bucket edge, so the cases below do not depend on the offset of t0.
+    private val bucket = TelemetryHistory.BUCKET_MILLIS
+    private val base = (t0 / bucket + 1) * bucket
+    private val minute = 60_000L
+    private val day = 24L * 60 * 60 * 1000
+
+    private fun two(temp0: Double?, rh0: Double?, temp1: Double?) = List(TelemetryFrame.TILE_COUNT) { i ->
+        when (i) {
+            0 -> TelemetryTile(temp0, rh0)
+            1 -> TelemetryTile(temp1, null)
+            else -> TelemetryTile(null, null)
+        }
+    }
+
+    @Test
+    fun rowsOlderThan24HoursMergeToOneMeanForEachRoomAndBucket() {
+        val h = TelemetryHistory()
+            .add(HistoryRow(base + 1 * minute, 1, 80, 1, two(10.0, 40.0, 5.0)))
+            .add(HistoryRow(base + 5 * minute, 2, 81, 2, two(20.0, 50.0, null)))
+            .add(HistoryRow(base + 10 * minute, 3, null, 0, two(30.0, null, 7.0)))
+            .add(HistoryRow(base + 20 * minute, 4, 70, 4, two(40.0, 60.0, null)))
+            .add(row(5, base + 2 * day))
+        assertEquals(listOf(3, 4, 5), h.rows.map { it.sequence })
+        val mean = h.rows[0]
+        assertEquals(base + 10 * minute, mean.receivedAtMillis)
+        // 80 and 81 give 80.5, which rounds up.
+        assertEquals(81, mean.cellPercent)
+        assertEquals(3, mean.alerts)
+        assertEquals(TelemetryTile(20.0, 45.0), mean.tiles[0])
+        assertEquals(TelemetryTile(6.0, null), mean.tiles[1])
+        assertEquals(TelemetryTile(null, null), mean.tiles[2])
+        // A bucket with one row stays as it was.
+        assertEquals(HistoryRow(base + 20 * minute, 4, 70, 4, two(40.0, 60.0, null)), h.rows[1])
+    }
+
+    @Test
+    fun framesOfTheLast24HoursStayAndMeanRowsDoNotMergeAgain() {
+        val now = base + 2 * day
+        var h = TelemetryHistory()
+            .add(row(1, base + 1 * minute, temp = 10.0))
+            .add(row(2, base + 2 * minute, temp = 20.0))
+            .add(row(3, now - day - 1, temp = 99.0))
+            .add(row(4, now - day, temp = 30.0))
+            .add(row(5, now - day + 1, temp = 31.0))
+            .add(row(6, now))
+        // The two rows in the first bucket merge. The row 1 ms before the edge sits in a bucket of its own.
+        assertEquals(listOf(2, 3, 4, 5, 6), h.rows.map { it.sequence })
+        assertEquals(15.0, h.rows[0].tiles[0].temperatureC!!, 1e-9)
+        val before = h.rows.take(2)
+        h = h.add(row(7, now + 1 * minute)).add(row(8, now + 20 * minute))
+        assertEquals(before, h.rows.take(2))
+        assertEquals(15.0, h.rows[0].tiles[0].temperatureC!!, 1e-9)
+    }
+
+    @Test
+    fun meanRowsOlderThan7DaysDropOut() {
+        val h = TelemetryHistory()
+            .add(row(1, base + 1 * minute))
+            .add(row(2, base + 2 * minute))
+            .add(row(3, base + 2 * day))
+        assertEquals(listOf(2, 3), h.rows.map { it.sequence })
+        // The mean row is 7 days and 1 ms old at the new row, so it drops out. The row of day 2 stays.
+        val later = h.add(row(4, base + 2 * minute + 7 * day + 1))
+        assertEquals(listOf(3, 4), later.rows.map { it.sequence })
+    }
+
+    @Test
+    fun sevenDaysOfFramesStayBelowTheRowLimit() {
+        // One frame each minute for 7 days. The rows of the first 6 days merge to one row for each 15 minutes.
+        var h = TelemetryHistory()
+        val frames = 7 * 24 * 60
+        for (i in 0 until frames) h = h.add(row(i, base + i * minute, temp = 20.0 + (i % 10)))
+        assertEquals(frames - 1, h.rows.last().sequence)
+        // The oldest bucket holds the frames 0 to 14. The mean row keeps the time of frame 14.
+        assertEquals(14, h.rows.first().sequence)
+        assertEquals(base + 14 * minute, h.rows.first().receivedAtMillis)
+        // Frames 8625 to 10079 stay (1,455 rows). Frames 0 to 8624 give 575 mean rows.
+        assertEquals(1455 + 575, h.rows.size)
+    }
+
+    @Test
+    fun storeOfTheOldFormatLoadsAndMergesRowsOlderThan24Hours() {
+        // The old format wrote each frame of the 7 days. The JSON layout is the same today.
+        val newest = base + 3 * day
+        val raw = TelemetryHistory(
+            listOf(
+                row(1, base + 1 * minute, temp = 10.0),
+                row(2, base + 2 * minute, temp = 20.0),
+                row(3, base + 3 * minute, temp = 30.0),
+                row(4, newest - 2 * 60 * 60 * 1000, temp = 22.0),
+                row(5, newest, temp = 23.0)
+            )
+        )
+        val file = File(tmp.root, "telemetry.json")
+        file.writeText(raw.toJson())
+        val loaded = TelemetryHistoryStore(file).load()
+        assertEquals(listOf(3, 4, 5), loaded.rows.map { it.sequence })
+        assertEquals(20.0, loaded.rows[0].tiles[0].temperatureC!!, 1e-9)
+        assertEquals(raw.rows.drop(3), loaded.rows.drop(1))
+        // A save writes the new rows, and the next load gives the same history.
+        assertTrue(TelemetryHistoryStore(file).save(loaded, newest))
+        assertEquals(loaded.rows, TelemetryHistoryStore(file).load().rows)
+    }
+
+    @Test
+    fun storeTextOfTheOldFormatIsParsed() {
+        val text = "{\"version\":1,\"rows\":[" +
+            "{\"t\":${base + minute},\"s\":1,\"c\":90,\"a\":0,\"tiles\":[[10.0,40.0],[null,null]]}," +
+            "{\"t\":${base + 2 * minute},\"s\":2,\"c\":null,\"a\":4,\"tiles\":[[20.0,50.0],[null,null]]}," +
+            "{\"t\":${base + 2 * day},\"s\":3,\"c\":88,\"a\":0,\"tiles\":[[21.0,45.0],[null,null]]}]}"
+        val h = TelemetryHistory.fromJson(text)
+        assertEquals(listOf(2, 3), h.rows.map { it.sequence })
+        assertEquals(HistoryRow(base + 2 * minute, 2, 90, 4, listOf(TelemetryTile(15.0, 45.0), TelemetryTile(null, null))), h.rows[0])
+    }
+
+    @Test
+    fun rangeSevenDaysGivesOneMeanRowForEach15Minutes() {
+        val now = base + 30 * minute
+        var h = TelemetryHistory()
+        for (i in 0 until 30) h = h.add(row(i, base + i * minute, temp = 10.0 + i))
+        assertEquals(30, h.forRange(HistoryRange.HOURS_24, now).rows.size)
+        val week = h.forRange(HistoryRange.DAYS_7, now)
+        assertEquals(2, week.rows.size)
+        assertEquals(10.0 + 7.0, week.rows[0].tiles[0].temperatureC!!, 1e-9)
+        assertEquals(10.0 + 22.0, week.rows[1].tiles[0].temperatureC!!, 1e-9)
+        // The CSV keeps the columns of both ranges.
+        val header = "time,sequence,cell_pct,alerts,t0_c,rh0_pct,t1_c,rh1_pct,t2_c,rh2_pct,t3_c,rh3_pct,t4_c,rh4_pct,t5_c,rh5_pct"
+        assertEquals(header, h.forRange(HistoryRange.HOURS_24, now).toCsv().lines().first())
+        assertEquals(header, week.toCsv().lines().first())
+        assertEquals(3, week.toCsv().trimEnd('\n').split("\n").size)
+    }
+
+    @Test
+    fun noteNamesTheRange() {
+        assertTrue(HistoryScreenText.localNote(HistoryRange.HOURS_24).startsWith("Verlauf der letzten 24 Stunden"))
+        assertTrue(HistoryScreenText.localNote(HistoryRange.DAYS_7).startsWith("Verlauf der letzten 7 Tage"))
+    }
+
+    @Test
+    fun rangeFiltersRowsOutsideTheWindow() {
+        val now = base + 10 * day
+        val h = TelemetryHistory(
+            listOf(row(1, now - 8 * day), row(2, now - 3 * day), row(3, now - 2 * 60 * 60 * 1000), row(4, now))
+        )
+        assertEquals(listOf(3, 4), h.forRange(HistoryRange.HOURS_24, now).rows.map { it.sequence })
+        assertEquals(listOf(2, 3, 4), h.forRange(HistoryRange.DAYS_7, now).rows.map { it.sequence })
+    }
+
+    @Test
+    fun sevenDayWindowHoldsMeanRowsOfOlderDays() {
+        val now = base + 3 * day
+        val h = TelemetryHistory()
+            .add(row(1, base + 1 * minute, temp = 10.0))
+            .add(row(2, base + 2 * minute, temp = 20.0))
+            .add(row(3, now, temp = 13.0))
+        val day1 = h.windowPoints(now, 0, HistoryMetric.TEMPERATURE)
+        assertEquals(listOf(13.0), day1.map { it.value })
+        val week = h.windowPoints(now, 0, HistoryMetric.TEMPERATURE, HistoryRange.DAYS_7.windowMillis)
+        assertEquals(listOf(15.0, 13.0), week.map { it.value })
+        val compare = h.comparePoints(now, HistoryMetric.TEMPERATURE, HistoryRange.DAYS_7.windowMillis)
+        assertEquals(13.0, compare.min!!, 1e-9)
+        assertEquals(15.0, compare.max!!, 1e-9)
     }
 }
