@@ -1577,10 +1577,12 @@ void setup() {
       if (!g_rtc.readTime(commit_now)) {
         commit_now = g_rtc_time;
       }
+      CalibDateStore commit_dates; // NVS: the date of the last offset or gain SET of each sensor
+      CalibrationAgeRecorder<CalibDateStore> commit_stamper(commit_dates, commit_now);
       Runner::commitBatch(
           console_storage, sink, g_set_batch,
           [&commit_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(commit_now, text, len); },
-          &g_state.events, &commit_now, transport);
+          &g_state.events, &commit_now, transport, &commit_stamper);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET && g_set_batch.ownedBy(transport)) {
       Runner::queueSet(sink, g_set_batch, command, nowMs()); // check the value, keep it in RAM: no card access
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CONFIG) {
@@ -1597,6 +1599,14 @@ void setup() {
       // The RTC histories answer: no card access, so the console keeps running.
       // The BLE scan has stopped while a console command runs, so the registry needs no lock (like FRSI).
       Runner::showCalib(sink, command.reference, g_state.history, g_state.config, g_state.registry, nowMs());
+    } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CALIB_AGE) {
+      // NVS and the RTC clock answer: no card access, so the console keeps running.
+      RtcTime age_now = g_rtc_time; // the wakeup time is old in a long USB session: read the clock again
+      if (!g_rtc.readTime(age_now)) {
+        age_now = g_rtc_time;
+      }
+      CalibDateStore age_dates;
+      Runner::showCalibAge(sink, g_state.config, age_dates, age_now);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SALT) {
       // The RTC histories answer: no card access, so the console keeps running.
       Runner::showSalt(sink, command.reference, g_state.history, g_state.config, command.salt_mgcl2);
@@ -1680,10 +1690,12 @@ void setup() {
       if (!g_rtc.readTime(set_now)) {
         set_now = g_rtc_time;
       }
+      CalibDateStore set_dates; // NVS: the date of the last offset or gain SET of each sensor
+      CalibrationAgeRecorder<CalibDateStore> set_stamper(set_dates, set_now);
       Runner::setConfig(
           console_storage, sink, command,
           [&set_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(set_now, text, len); },
-          &g_state.events, &set_now, transport);
+          &g_state.events, &set_now, transport, &set_stamper);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::STATUS) {
       // The RTC copy answers: no card access, so the console keeps running.
       portENTER_CRITICAL(&g_registry_mux); // the BLE callback writes the registry

@@ -41,7 +41,7 @@ private:
   uint32_t crc_ = 0xFFFFFFFFU;
 };
 
-enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT };
+enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE };
 
 enum class SerialParseStatus : uint8_t {
   OK = 0,
@@ -138,6 +138,7 @@ struct SerialCommandRules {
       {"VERIFY", "VERIFY climate_v6_202601.csv", SerialCommandKind::VERIFY, false, 0, false, true},
       {"HELP", "HELP", SerialCommandKind::HELP, false, 1, false, false},
       {"REBOOT", "REBOOT", SerialCommandKind::REBOOT, false, 0, false, false},
+      {"CALIB AGE", "CALIB AGE", SerialCommandKind::CALIB_AGE, false, 1, false, false},
   };
   static constexpr size_t COUNT = sizeof(ROWS) / sizeof(ROWS[0]);
 
@@ -795,6 +796,10 @@ public:
       }
       const char* p = line + cmd_len + 1;
       const size_t arg_len = len - cmd_len - 1;
+      if (arg_len == 3 && memcmp(p, "AGE", 3) == 0) {
+        out.kind = SerialCommandKind::CALIB_AGE;
+        return SerialParseStatus::OK;
+      }
       int ref = -1;
       if (arg_len == 1 && p[0] >= '0' && p[0] <= '9') {
         ref = p[0] - '0';
@@ -1637,6 +1642,97 @@ struct SerialStatusSnapshot {
 //   Any failure -> "ERR <NO_CARD|NOT_FOUND|READ_FAILED>". A read error after BEGIN pads the
 //   payload with zero bytes to the announced count, then sends "ERR READ_FAILED" in place of the
 //   CRC32 line, so the host stays in step with the frame and sees the error.
+// Calibration age: the RTC date of the last successful console SET of an offset or gain key of each sensor (0 onboard, 1 to 10
+// a slot). NVS namespace "rlcd", key cal_d<sensor>, one uint32 YYYYMMDD (0 or a missing key is unknown). One write for each
+// sensor of a SET; an untrusted RTC time (not valid, oscillator stopped, year before 2025 or after 2099, impossible date)
+// writes nothing. `Store` provides `bool load(uint8_t sensor, uint32_t& ymd)` and `bool save(uint8_t sensor, uint32_t ymd)`
+// (CalibDateStore on the board). No RTC state, STATE_VERSION does not change.
+struct CalibrationAge {
+  static constexpr size_t SENSOR_COUNT = ClimateHistory::SLOT_COUNT;
+
+  // The sensor 0 to 10 whose offset or gain the key sets, -1 for each other key. Onboard: temp_offset_c, rh_offset_pct,
+  // rh_gain, usb_temp_offset_c. Slot N: slotN_temp_offset_c, slotN_rh_offset_pct, slotN_rh_gain.
+  static int sensorOfKey(const char* key) {
+    if (key == nullptr) {
+      return -1;
+    }
+    if (strcmp(key, "temp_offset_c") == 0 || strcmp(key, "rh_offset_pct") == 0 || strcmp(key, "rh_gain") == 0 ||
+        strcmp(key, "usb_temp_offset_c") == 0) {
+      return 0;
+    }
+    if (strncmp(key, "slot", 4) != 0) {
+      return -1;
+    }
+    const char* p = key + 4;
+    if (*p == '0') {
+      return -1;
+    }
+    unsigned n = 0;
+    size_t digits = 0;
+    while (*p >= '0' && *p <= '9' && digits < 3) {
+      n = n * 10 + static_cast<unsigned>(*p - '0');
+      ++p;
+      ++digits;
+    }
+    if (digits == 0 || *p != '_' || n < 1 || n > DeviceConfig::OFFSET_SLOT_COUNT) {
+      return -1;
+    }
+    ++p;
+    if (strcmp(p, "temp_offset_c") == 0 || strcmp(p, "rh_offset_pct") == 0 || strcmp(p, "rh_gain") == 0) {
+      return static_cast<int>(n);
+    }
+    return -1;
+  }
+
+  static bool trusted(const RtcTime& t) {
+    return t.valid && !t.oscillator_stopped && t.year >= ClimateHistory::RESTORE_MIN_TRUSTED_YEAR && t.year <= 2099 &&
+           NtpTime::isValidDate(t.year, t.month, t.day);
+  }
+
+  // YYYYMMDD of a trusted time, else 0.
+  static uint32_t encode(const RtcTime& t) {
+    return trusted(t) ? static_cast<uint32_t>(t.year) * 10000U + static_cast<uint32_t>(t.month) * 100U + t.day : 0;
+  }
+
+  static bool decode(uint32_t ymd, int32_t& year, uint8_t& month, uint8_t& day) {
+    year = static_cast<int32_t>(ymd / 10000U);
+    month = static_cast<uint8_t>((ymd / 100U) % 100U);
+    day = static_cast<uint8_t>(ymd % 100U);
+    return year >= ClimateHistory::RESTORE_MIN_TRUSTED_YEAR && year <= 2099 && NtpTime::isValidDate(year, month, day);
+  }
+
+  // Stamps each sensor of `sensor_mask` (bit s is sensor s) with the date of `now`. False without a trusted time (no write),
+  // with an empty mask or when a write failed.
+  template <typename Store>
+  static bool record(Store& store, uint16_t sensor_mask, const RtcTime& now) {
+    const uint32_t ymd = encode(now);
+    if (ymd == 0 || sensor_mask == 0) {
+      return false;
+    }
+    bool ok = true;
+    for (size_t s = 0; s < SENSOR_COUNT; ++s) {
+      if (((sensor_mask >> s) & 1u) != 0) {
+        ok = store.save(static_cast<uint8_t>(s), ymd) && ok;
+      }
+    }
+    return ok;
+  }
+};
+
+// Hook of setConfig and commitBatch: called once after a successful write with the sensors whose offset or gain key changed.
+struct CalibrationStamper {
+  virtual ~CalibrationStamper() = default;
+  virtual void stamp(uint16_t sensor_mask) = 0;
+};
+
+template <typename Store>
+struct CalibrationAgeRecorder : CalibrationStamper {
+  Store& store;
+  const RtcTime& now;
+  CalibrationAgeRecorder(Store& s, const RtcTime& t) : store(s), now(t) {}
+  void stamp(uint16_t sensor_mask) override { CalibrationAge::record(store, sensor_mask, now); }
+};
+
 template <typename Storage, typename Sink>
 class SerialConsoleRunner {
 public:
@@ -2700,6 +2796,53 @@ public:
     if (log.dropped > 0) {
       char line[24];
       snprintf(line, sizeof(line), "DROPPED,%u\n", static_cast<unsigned>(log.dropped));
+      if (!emit(line)) {
+        return;
+      }
+    }
+    char line[24];
+    snprintf(line, sizeof(line), "CRC32 %08lx\n", static_cast<unsigned long>(crc.value()));
+    send(sink, line);
+  }
+
+  // CALIB AGE: BEGIN CALIB AGE, the header sensor,name,date,days, one row for each sensor 0 to 10 (0 onboard, 1 to 10 a slot),
+  // the CRC32 line. name is the configured sensor name (empty for none), date is YYYY-MM-DD of the last successful SET of an
+  // offset or gain key of the sensor (CalibrationAge), days the whole days from that date to `now`. An unknown date (no stamp,
+  // an unreadable store or a bad value) gives empty date and days; days is also empty for an untrusted RTC time or a date in
+  // the future. NVS read only, no card access, no state change. A short write ends the reply without a CRC32 line.
+  template <typename Store>
+  static void showCalibAge(Sink& sink, const DeviceConfig& config, Store& store, const RtcTime& now) {
+    SerialCrc32 crc;
+    auto emit = [&](const char* text) {
+      const size_t len = strlen(text);
+      if (!put(sink, reinterpret_cast<const uint8_t*>(text), len)) {
+        return false;
+      }
+      crc.update(reinterpret_cast<const uint8_t*>(text), len);
+      return true;
+    };
+    if (!emit("BEGIN CALIB AGE\n") || !emit("sensor,name,date,days\n")) {
+      return;
+    }
+    const bool now_ok = CalibrationAge::trusted(now);
+    const int64_t today = now_ok ? NtpTime::daysFromCivil(now.year, now.month, now.day) : 0;
+    for (size_t s = 0; s < CalibrationAge::SENSOR_COUNT; ++s) {
+      const char* name = s == 0 ? config.onboard_name : config.slot_name[s - 1];
+      char date[32] = "";
+      char days[32] = "";
+      uint32_t ymd = 0;
+      int32_t y = 0;
+      uint8_t m = 0;
+      uint8_t d = 0;
+      if (store.load(static_cast<uint8_t>(s), ymd) && ymd != 0 && CalibrationAge::decode(ymd, y, m, d)) {
+        snprintf(date, sizeof(date), "%04d-%02u-%02u", static_cast<int>(y), static_cast<unsigned>(m), static_cast<unsigned>(d));
+        const int64_t age = today - NtpTime::daysFromCivil(y, m, d);
+        if (now_ok && age >= 0) {
+          snprintf(days, sizeof(days), "%lld", static_cast<long long>(age));
+        }
+      }
+      char line[128];
+      snprintf(line, sizeof(line), "%u,%s,%s,%s\n", static_cast<unsigned>(s), name, date, days);
       if (!emit(line)) {
         return;
       }
@@ -3831,7 +3974,8 @@ public:
   // With `events` set, one CONFIG_SET event follows the apply step (detail: key index, transport in the high byte).
   template <typename Apply>
   static bool setConfig(Storage& storage, Sink& sink, const SerialCommand& command, Apply apply,
-                        EventRing* events = nullptr, const RtcTime* now = nullptr, uint8_t transport = 0) {
+                        EventRing* events = nullptr, const RtcTime* now = nullptr, uint8_t transport = 0,
+                        CalibrationStamper* stamper = nullptr) {
     // Defense in depth: the parser already checks the pair.
     const DeviceConfigParser::SettingCheck check =
         command.kind == SerialCommandKind::SET
@@ -3868,6 +4012,12 @@ public:
       return false;
     }
     apply(static_cast<const char*>(next), next_len);
+    if (stamper != nullptr) {
+      const int sensor = CalibrationAge::sensorOfKey(command.set_key);
+      if (sensor >= 0) {
+        stamper->stamp(static_cast<uint16_t>(1u << sensor));
+      }
+    }
     if (events != nullptr && now != nullptr) {
       // The key passed checkSetting, so the lookup always finds it; a miss would record nothing.
       for (size_t i = 0; i < DeviceConfigParser::KEY_COUNT; ++i) {
@@ -3945,7 +4095,7 @@ public:
   // can drop it. An empty queue commits nothing ("OK SET COMMIT 0", no card access). True on success.
   template <typename Apply>
   static bool commitBatch(Storage& storage, Sink& sink, SetBatch& batch, Apply apply, EventRing* events = nullptr,
-                          const RtcTime* now = nullptr, uint8_t transport = 0) {
+                          const RtcTime* now = nullptr, uint8_t transport = 0, CalibrationStamper* stamper = nullptr) {
     if (!batch.ownedBy(transport)) { // no queue, or a queue of the other transport (USB and BLE can run together)
       send(sink, "ERR NO_BATCH\n");
       return false;
@@ -4001,6 +4151,18 @@ public:
       return false;
     }
     apply(from, from_len);
+    if (stamper != nullptr) {
+      uint16_t mask = 0;
+      for (size_t k = 0; k < count; ++k) {
+        const int sensor = CalibrationAge::sensorOfKey(DeviceConfigParser::KEYS[batch.at(k).key_index]);
+        if (sensor >= 0) {
+          mask = static_cast<uint16_t>(mask | (1u << sensor));
+        }
+      }
+      if (mask != 0) {
+        stamper->stamp(mask);
+      }
+    }
     if (events != nullptr && now != nullptr) {
       for (size_t k = 0; k < count; ++k) {
         events->record(*now, EventCode::CONFIG_SET, static_cast<uint16_t>((transport << 8) | batch.at(k).key_index));
@@ -4033,7 +4195,7 @@ public:
         command.kind == SerialCommandKind::TAIL || command.kind == SerialCommandKind::TODAY ||
         command.kind == SerialCommandKind::DAYS || command.kind == SerialCommandKind::RECEPTION ||
         command.kind == SerialCommandKind::ALERTS || command.kind == SerialCommandKind::HELP ||
-        command.kind == SerialCommandKind::REBOOT) {
+        command.kind == SerialCommandKind::REBOOT || command.kind == SerialCommandKind::CALIB_AGE) {
       return;
     }
     if (!storage.mount()) {
@@ -4078,6 +4240,7 @@ public:
       case SerialCommandKind::ALERTS:
       case SerialCommandKind::HELP:
       case SerialCommandKind::REBOOT:
+      case SerialCommandKind::CALIB_AGE:
       case SerialCommandKind::VERSION:
       case SerialCommandKind::SET:
       case SerialCommandKind::SET_BEGIN:

@@ -52,11 +52,38 @@ struct CalibrationView: View {
                 Divider()
                 frsiSection
                 Divider()
+                calibAgeSection
+                Divider()
                 reportSection
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { model.loadCalibrationChecks() }
         .onDisappear { model.stopSaltWatch(.viewClosed) }
+    }
+
+    /// Date of the last offset or gain `SET` of each sensor (`CALIB AGE`). A warning shows above 365 days.
+    @ViewBuilder private var calibAgeSection: some View {
+        Text("Calibration age").font(.headline)
+        Button("Read calibration age") { model.readCalibAge() }
+            .disabled(!model.isIdle || !model.consoleConnected)
+        if let r = model.calibAgeResult {
+            let known = r.rows.filter { $0.date != nil }
+            if known.isEmpty {
+                Text("No calibration date stored yet.").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(known) { row in
+                HStack(spacing: 4) {
+                    if row.isOld { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    Text("\(Self.sensorLabel(row)): \(row.text)").font(.caption)
+                    if row.isOld { Text("(over a year)").font(.caption).foregroundStyle(.orange) }
+                }
+            }
+        }
+    }
+
+    private static func sensorLabel(_ row: CalibrationAgeRow) -> String {
+        let base = row.sensor == 0 ? "Onboard" : "Slot \(row.sensor)"
+        return row.name.isEmpty ? base : "\(base) (\(row.name))"
     }
 
     /// Result check of the applied proposals: after the wait of its record the button sends the same command again.

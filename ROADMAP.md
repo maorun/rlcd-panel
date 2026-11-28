@@ -21,11 +21,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: Configuration and Control (Score 28–33)
 
-- [ ] Calibration age of each sensor
-  - **Location:** `rlcd_panel/serial_console.h`, `rlcd_panel/power_manager.h`, `rlcd_panel/rlcd_panel.ino`, `macos/RlcdCompanion/Sources/RlcdProtocol/Calibration.swift`, `macos/RlcdCompanion/Sources/RlcdCompanion/CalibrationView.swift`, `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/CalibrationReply.kt`, `tests/test_firmware_logic.cpp`, `tests/fixtures/calib_age_reply_sample.txt`, `FEATURES.md`
-  - **Goal:** Show when the user calibrated each sensor last. After a successful `SET` of an offset or gain key of a sensor, write the RTC date to NVS (namespace `rlcd`, key `cal_d<sensor>`, one write for each `SET`). Add `CALIB AGE`: `BEGIN CALIB AGE`, header `sensor,name,date,days`, one row for each sensor, `CRC32` line. An unknown date gives empty fields. The apps show `Calibrated <N> days ago` and a warning above 365 days.
-  - **Acceptance:** Host tests cover the key selection, the reply and an invalid RTC time without an NVS write. App unit tests parse the fixture. The host test command, `arduino-cli compile rlcd_panel` and `swift test` pass. The CI job of the phone passes.
-  - **Rank:** [Total: 32, Use: 5, Setup: 9, Harmony: 9, Safety: 9, Effort: M]
 
 ## Priority 3: Display and Logging (Score 22–27)
 

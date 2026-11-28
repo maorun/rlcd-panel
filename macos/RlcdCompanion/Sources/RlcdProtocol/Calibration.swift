@@ -552,3 +552,84 @@ public struct SpreadReply: Equatable, Sendable {
         return (String(parts[0]), String(parts[0].dropLast(suffix.count)), String(parts[1]))
     }
 }
+
+/// One row of the `CALIB AGE` reply: when the user last set an offset or gain key of one sensor.
+public struct CalibrationAgeRow: Equatable, Identifiable, Sendable {
+    public var id: Int { sensor }
+    /// 0 onboard, 1 to 10 a slot.
+    public let sensor: Int
+    /// Configured sensor name, empty for none.
+    public let name: String
+    /// `YYYY-MM-DD` of the last successful `SET`; `nil` for an unknown date.
+    public let date: String?
+    /// Whole days since `date`; `nil` for an unknown date and when the panel clock is not trusted.
+    public let days: Int?
+
+    /// Days above this count raise the warning.
+    public static let warnAboveDays = 365
+
+    public var isOld: Bool { (days ?? 0) > Self.warnAboveDays }
+
+    /// `Calibrated <N> days ago`, `Calibration date unknown` without a date, `Calibrated on <date>` without a day count.
+    public var text: String {
+        guard let date else { return "Calibration date unknown" }
+        guard let days else { return "Calibrated on \(date)" }
+        switch days {
+        case 0: return "Calibrated today"
+        case 1: return "Calibrated 1 day ago"
+        default: return "Calibrated \(days) days ago"
+        }
+    }
+}
+
+/// Parsed `CALIB AGE` reply: one row for each sensor 0 to 10 (NVS and RTC clock only, USB and BLE).
+public struct CalibrationAgeReply: Equatable, Sendable {
+    public static let header = "sensor,name,date,days"
+    public static let sensorCount = 11
+
+    public let rows: [CalibrationAgeRow]
+
+    /// `lines` hold `BEGIN CALIB AGE`, the header and the rows (without the `CRC32` line).
+    /// Throws `badLine` for a wrong column count, a sensor that is not the next number from 0, a date that is not a real
+    /// `YYYY-MM-DD` date, a day count without a date, with a sign, a leading zero or more than 6 digits, and `missingLine` for a missing head.
+    public static func parse(lines: [String]) throws -> CalibrationAgeReply {
+        guard lines.first == "BEGIN CALIB AGE" else { throw ParseError.missingLine("BEGIN CALIB AGE") }
+        guard lines.count >= 2, lines[1] == header else { throw ParseError.missingLine(header) }
+        var rows: [CalibrationAgeRow] = []
+        for line in lines.dropFirst(2) {
+            let c = line.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            guard c.count == 4, let sensor = strictInt(c[0]), sensor == rows.count, sensor < sensorCount else {
+                throw ParseError.badLine(line)
+            }
+            var date: String?
+            var days: Int?
+            if !c[2].isEmpty {
+                guard isDate(c[2]) else { throw ParseError.badLine(line) }
+                date = c[2]
+            }
+            if !c[3].isEmpty {
+                guard date != nil, c[3].utf8.count <= 6, let d = strictInt(c[3]) else { throw ParseError.badLine(line) }
+                days = d
+            }
+            rows.append(CalibrationAgeRow(sensor: sensor, name: c[1], date: date, days: days))
+        }
+        guard rows.count == sensorCount else { throw ParseError.badLine(lines.last ?? header) }
+        return CalibrationAgeReply(rows: rows)
+    }
+
+    /// Plain decimal digits without sign or leading zero, like the firmware prints them.
+    private static func strictInt(_ s: String) -> Int? {
+        guard !s.isEmpty, s.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }), s == "0" || !s.hasPrefix("0") else { return nil }
+        return Int(s)
+    }
+
+    private static func isDate(_ s: String) -> Bool {
+        let p = s.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        guard p.count == 3, p[0].utf8.count == 4, p[1].utf8.count == 2, p[2].utf8.count == 2,
+              p.allSatisfy({ $0.utf8.allSatisfy { $0 >= 0x30 && $0 <= 0x39 } }),
+              let y = Int(p[0]), let m = Int(p[1]), let d = Int(p[2]), (1...12).contains(m), d >= 1 else { return false }
+        let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+        let length = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]
+        return d <= length
+    }
+}

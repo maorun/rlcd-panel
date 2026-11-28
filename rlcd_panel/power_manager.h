@@ -1943,6 +1943,35 @@ public:
   }
 };
 
+// NVS storage of the calibration date of each sensor (CalibrationAge in serial_console.h): namespace "rlcd", key cal_d<sensor>
+// (sensor 0 to 10), one uint32 YYYYMMDD. A missing key reads as 0 (unknown); an unreadable namespace fails.
+class CalibDateStore {
+public:
+  bool load(uint8_t sensor, uint32_t& ymd) const {
+    Preferences prefs;
+    if (!prefs.begin("rlcd", false)) { // read-write open creates the namespace on first use, as in CycleStore
+      return false;
+    }
+    char key[16];
+    snprintf(key, sizeof(key), "cal_d%u", static_cast<unsigned>(sensor));
+    ymd = prefs.getUInt(key, 0);
+    prefs.end();
+    return true;
+  }
+
+  bool save(uint8_t sensor, uint32_t ymd) const {
+    Preferences prefs;
+    if (!prefs.begin("rlcd", false)) {
+      return false;
+    }
+    char key[16];
+    snprintf(key, sizeof(key), "cal_d%u", static_cast<unsigned>(sensor));
+    const bool ok = prefs.putUInt(key, ymd) == sizeof(uint32_t);
+    prefs.end();
+    return ok;
+  }
+};
+
 static_assert(ESP_SLEEP_WAKEUP_UNDEFINED == 0, "wakeup cause mapping");
 static_assert(ESP_SLEEP_WAKEUP_EXT0 == 2, "wakeup cause mapping");
 static_assert(ESP_SLEEP_WAKEUP_EXT1 == 3, "wakeup cause mapping");

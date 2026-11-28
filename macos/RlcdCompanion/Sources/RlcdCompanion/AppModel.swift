@@ -60,6 +60,8 @@ final class AppModel: ConsoleLinkDelegate {
     var alertsError: String?
     /// Reply of the last `RECEPTION` command, `nil` before a user read.
     var receptionResult: ReceptionReply?
+    /// Result of `CALIB AGE`: when each sensor was last calibrated.
+    var calibAgeResult: CalibrationAgeReply?
     /// Last `SELFTEST` result and its verified lines (for the diagnostics report). Cleared on a new run and on a link change.
     var selfTestResult: SelfTestReply?
     private var selfTestLines: [String] = []
@@ -608,7 +610,7 @@ final class AppModel: ConsoleLinkDelegate {
         diagnosticsConfig = nil
         version = nil
         spread = nil; salt = nil; saltMagnesium = nil // the results belong to the old panel; the report must not mix them
-        scanResult = nil; panelImage = nil; configChanged = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
+        scanResult = nil; panelImage = nil; configChanged = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
         panelTime = nil
@@ -627,7 +629,7 @@ final class AppModel: ConsoleLinkDelegate {
     func disconnectConsole() {
         stopRepeatScan(.user)
         stopSaltWatch(.user)
-        scanResult = nil; panelImage = nil; configChanged = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
+        scanResult = nil; panelImage = nil; configChanged = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
         panelTime = nil
@@ -643,7 +645,7 @@ final class AppModel: ConsoleLinkDelegate {
     func selectTransport(_ t: Transport) {
         stopRepeatScan(.user)
         stopSaltWatch(.user)
-        scanResult = nil; panelImage = nil; configChanged = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
+        scanResult = nil; panelImage = nil; configChanged = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
         transport = t
@@ -1175,6 +1177,16 @@ final class AppModel: ConsoleLinkDelegate {
         message = nil
         receptionResult = nil
         queue = [.reception]
+        sendNext()
+    }
+
+    /// Reads the calibration age of each sensor with `CALIB AGE`. Runs only on the user's button, on USB and on BLE.
+    func readCalibAge() {
+        guard consoleConnected else { message = "Console not connected"; return }
+        guard pendingCommand == nil, queue.isEmpty, batch == nil, !reportRunning else { message = "Wait for the running command"; return }
+        message = nil
+        calibAgeResult = nil
+        queue = [.calibAge]
         sendNext()
     }
 
@@ -1824,6 +1836,7 @@ final class AppModel: ConsoleLinkDelegate {
             if cmd == .rejects { rejectsResult = nil }
             if cmd == .alerts { alertsResult = nil; alertsError = message }
             if cmd == .reception { receptionResult = nil }
+            if cmd == .calibAge { calibAgeResult = nil }
             if cmd == .configChanged { configChanged = nil }
             if case .tail = cmd { tailResult = nil }
             if case .days = cmd { daysResult = nil }
@@ -1990,6 +2003,7 @@ final class AppModel: ConsoleLinkDelegate {
                 if cmd == .rejects { rejectsResult = nil }
                 if cmd == .alerts { alertsResult = nil }
                 if cmd == .reception { receptionResult = nil }
+                if cmd == .calibAge { calibAgeResult = nil }
                 if cmd == .configChanged { configChanged = nil }
                 if case .tail = cmd { tailResult = nil }
                 if case .days = cmd { daysResult = nil }
@@ -2054,6 +2068,7 @@ final class AppModel: ConsoleLinkDelegate {
                 if cmd == .screen { panelImage = nil } // ERR NO_FRAME must not leave an old image
                 if cmd == .rejects { rejectsResult = nil }
                 if cmd == .reception { receptionResult = nil }
+                if cmd == .calibAge { calibAgeResult = nil }
                 if cmd == .alerts { alertsResult = nil; alertsError = AlertsReply.errorText(text); message = alertsError }
                 if cmd == .configChanged { configChanged = nil }
                 if case .tail = cmd { tailResult = nil; message = TailReply.message(text) }
@@ -2142,6 +2157,10 @@ final class AppModel: ConsoleLinkDelegate {
                 receptionResult = nil // a reply that fails to parse must not leave the old rows
                 receptionResult = try ReceptionReply.parse(lines: lines)
             case (.reception, .file): message = "Unexpected file reply"
+            case let (.calibAge, .frame(lines)):
+                calibAgeResult = nil // a reply that fails to parse must not leave the old rows
+                calibAgeResult = try CalibrationAgeReply.parse(lines: lines)
+            case (.calibAge, .file): message = "Unexpected file reply"
             case let (.tail, .frame(lines)):
                 tailResult = nil // a reply that fails to parse must not leave the old rows
                 tailResult = try TailReply.parse(lines: lines)
