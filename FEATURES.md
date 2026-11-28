@@ -966,7 +966,7 @@ The Wear OS app shows the radio signal of one sensor. The sensor health screen s
 ## Event log file on the MicroSD card
 
 - **Code:** `rlcd_panel/sd_logger.h`, `rlcd_panel/power_manager.h`, `rlcd_panel/serial_console.h`, `rlcd_panel/rlcd_panel.ino`, `scripts/dump-logs.sh`, `tests/test_firmware_logic.cpp`
-- `EventRing` holds the last 16 events in `PersistentState`. An event has the local RTC time, a code (`EventCode`) and a 16-bit detail. An invalid RTC time or a stopped oscillator gives an event without a time, and the time column stays empty.
+- `EventRing` holds the last 32 events in `PersistentState`. An event has the local RTC time, a code (`EventCode`) and a 16-bit detail. An invalid RTC time or a stopped oscillator gives an event without a time, and the time column stays empty.
 - The firmware records an event for: each rising edge (`ALERT_RISE`) and falling edge (`ALERT_FALL`) of an alert bit (detail: the alert bit), each config load from the card (`CONFIG_LOAD`, detail: count of rejected lines), each NTP sync result (`NTP_SYNC`, detail: `NtpResult`, `0` is OK), the set and the release of the low battery alert (`BATTERY_LOW_SET`, `BATTERY_LOW_CLEAR`, detail: cell percentage) and the set and the release of the empty protection (`EMPTY_PROTECTION`, detail `1` or `0`).
 - The hourly write calls `SdLogger::appendEvents` while the card is mounted. The function appends the events to `/sdcard/events_v1_YYYY.csv` (year of the RTC time) and the firmware then clears the ring. A new file gets the header `time,event,detail` first. A row has the format `YYYY-MM-DD hh:mm:ss,NAME,detail`.
 - A full ring drops the oldest event and counts the loss. The next write starts with the row `<time>,EVENTS_DROPPED,<N>`. The time of this summary row is the time of the write. The set of the empty protection has an empty time column, because the RTC is not read yet at that point.
@@ -1954,14 +1954,14 @@ The `BLE` line of `STATUS` gives only counters and the MAC of the last reject. T
 - `EventStats.alerts(intervals)` and `EventStats.badges(intervals)` take the output of `AlertTimeline.build` and `AlertTimeline.badges` and split each interval at the month boundaries (phone time zone). `AlertMonthStat` holds `rises`, `hours` and `unknownStarts` for each alert and month; `BadgeMonthStat` holds the same for each badge event, tile and month.
 - The rise counts in the month of the start. The hours of an interval add up in each month it covers, so an interval from 31 January 23:00 to 1 February 01:00 gives 1 hour in each month and 1 rise in January. An interval with `startUnknown` counts only in `unknownStarts`, so a guessed start adds no hours. An open interval runs until the time of the last row load.
 - `EventLogScreen` shows the sections `Alarm-Statistik je Monat` and `Badge-Statistik je Monat` (newest month first) after the timelines. A line reads `<month> <name>: <N> x, <H> h` with `, <N> ohne Start` for guessed starts.
-- The data comes from the `EVENTS` ring of the panel (16 events) only, so older months and lost events do not show. The macOS app reads the whole archive and can show more months. The section titles say `(letzte Ereignisse)`.
+- The data comes from the `EVENTS` ring of the panel (32 events) only, so older months and lost events do not show. The macOS app reads the whole archive and can show more months. The section titles say `(letzte Ereignisse)`.
 - Validation: `EventStatsTest` covers the counts, the month and the year split, the unknown start, the open interval, the badges for each tile, the sort order, the zone, a zero-length interval, the line text and `tests/fixtures/events_reply_sample.txt` (one open `HEAT` interval). The local machine has no Android SDK. CI runs `gradle testDebugUnitTest assembleDebug`.
 
 ## Monthly alert statistics in the Wear OS event log
 
 - **Code:** `wearos/RlcdWatch/.../protocol/EventStats.kt` (copy of the phone file, listed in `FILES` of `scripts/check-protocol-sync.sh`), `.../EventLogScreen.kt` (`EventLogStats.lines`), `wearos/RlcdWatch/app/src/test/.../protocol/EventStatsTest.kt` and `.../EventLogStatsTest.kt`.
 - The event log has a `Stats` chip after the timelines. A tap shows the lines of `EventStats.lineText` and `EventStats.badgeLineText`, newest month first, alerts before badges. A line reads `<month> <name>: <N> x, <H> h` with `, <N> ohne Start` for guessed starts. An open interval runs until the time of the last read.
-- The data comes from the `EVENTS` ring (16 events), so older months do not show.
+- The data comes from the `EVENTS` ring (32 events), so older months do not show.
 - Validation: `EventStatsTest` is the phone test (counts, month and year split, unknown start, open interval, badges, `tests/fixtures/events_reply_sample.txt`); `EventLogStatsTest` covers the line order. The local machine has no Android SDK. CI runs `gradle testDebugUnitTest assembleDebug`.
 
 ## Monthly alert statistics in the macOS app
@@ -2012,7 +2012,7 @@ The `BLE` line of `STATUS` gives only counters and the MAC of the last reject. T
 - `EventCode::SLOT_STALE` (14, `EventRing::MAX_CODE` 14) records each change of the stale state of a registry slot. The low byte of the detail is the slot number (1 to 10). The high byte is 0 for a lost slot (newly stale) and 1 for a recovered slot.
 - `PersistentState::stale_slots` (`uint16_t`, 2 bytes just before the checksum, `PowerManager::STALE_SIZE`) holds one bit for each slot. `deserialize` rejects a bit above bit 9 and a bit of an empty slot. A power-on sets it to 0. `STATE_VERSION` is 66.
 - `PersistentState::recordStaleChanges` runs after each BLE scan in `setup()` (`rlcd_panel.ino`). It compares `isStale` (with `DeviceConfig::staleTimeoutMs()`) of each valid slot with its bit and records one event for each change. A second scan without a change records no event.
-- Ten slots that go stale in one scan record ten events. The ring holds 16 events, so a full ring drops the oldest event and `EVENTS_DROPPED` reports the loss.
+- Ten slots that go stale in one scan record ten events. The ring holds 32 events, so a full ring drops the oldest event and `EVENTS_DROPPED` reports the loss.
 - `PersistentState::resetSlot` (also `SLOT CLEAR`, `applyConfig` and `releaseDeadSlots`) clears the bit without an event.
 - `EventText.describe` shows `Slot <N> lost` and `Slot <N> back`. A slot outside 1 to 10 or a high byte above 1 gives the raw text.
 - `testSlotStaleEvents` covers the lost and back events with detail `0x0002` and `0x0102`, the quiet second scan, `resetSlot`, the round trip and the rejection of bit 10 and of a bit of an empty slot. `EventTextTests.slotStaleGivesLostAndBack` covers the texts.
@@ -3057,7 +3057,7 @@ The console command `STATUS` shows the line `WAKE cause=<POWER_ON|TIMER|KEY|OTHE
 ## Console command EVENTS <N> for the newest events
 
 - **Code:** `rlcd_panel/serial_console.h`, `rlcd_panel/rlcd_panel.ino`, `tests/test_firmware_logic.cpp`, `tests/fixtures/events_reply_sample.txt`
-- The console command `EVENTS <N>` (N 1 to 16, no leading zero, `SerialCommand::events_newest`, count in `SerialCommand::reference`) sends the header and only the newest N rows of the `EventRing`, oldest first, then the `CRC32` line.
+- The console command `EVENTS <N>` (N 1 to 32, no leading zero, `SerialCommand::events_newest`, count in `SerialCommand::reference`) sends the header and only the newest N rows of the `EventRing`, oldest first, then the `CRC32` line.
 - The `EVENTS_DROPPED` row appears only when the ring lost events and N covers all stored events.
 - `EVENTS 0`, `EVENTS 17`, a leading zero, a non-digit and extra text give `ERR BAD_ARG`. `EVENTS` without an argument keeps its reply.
 - The command uses only the RTC copy. It does not clear the ring and needs no card. It runs on USB and on BLE at each `ble_console` level, so the apps read a few events with fewer BLE notifications.
@@ -3844,7 +3844,7 @@ The console command `STATUS` shows the line `WAKE cause=<POWER_ON|TIMER|KEY|OTHE
 - The phone tells the user when the jump guard drops many good readings of one sensor. The advice appears in the sensor health screen.
 - `JumpAdvice.evaluate(rows, config, nowMs)` counts the `JUMP_DROP` rows of each slot in the newest 24 hours of the `EVENTS` reply. A slot with 3 or more drops gives one advice. The detail of the row is the slot number 1 to 10. A row without a valid time does not count.
 - The proposal is `jump_limit_c=<active value + 2.0>`, clamped to 20.0. The active value comes from the cached `CONFIG`. Without a cached value, no advice appears.
-- The panel event ring holds 16 events, and the hourly card write clears it. Only drops since the last write count, so the 24-hour window is an upper bound.
+- The panel event ring holds 32 events, and the hourly card write clears it. Only drops since the last write count, so the 24-hour window is an upper bound.
 - No advice appears for `jump_limit_c=0`, for a value that is not a number and for a limit that already is 20.0.
 - After each good `STATUS` read, the screen sends `EVENTS` and shows one card for each advice with the room name and the button `Anwenden`.
 - The app sends `SET jump_limit_c=<value>` and then `CONFIG` only after the tap. The first `ERR` stops the batch. The button is off without `ble_console` 2. The card shows `Set ble_console=2 to apply`.
@@ -3883,7 +3883,7 @@ The console command `STATUS` shows the line `WAKE cause=<POWER_ON|TIMER|KEY|OTHE
 - `JumpAdvice.evaluate(events:config:now:)` counts the `JUMP_DROP` rows of each slot in the 24 hours before `now`. It gives one advice for each slot with 3 or more drops. A row with a bad time or a bad slot does not count.
 - The proposal is `jump_limit_c` plus 2.0, with a maximum of 20.0. There is no advice without a config, for `jump_limit_c=0` (check off) and for `jump_limit_c=20.0`. A config without the key uses the default 8.0.
 - Drops at or before the newest `CONFIG_SET` row of `jump_limit_c` do not count, so a second `Apply` does not stack on old drops. The app hides the advice after a batch that changed `jump_limit_c` until the next `EVENTS` read.
-- The panel event ring holds 16 events, and the hourly card write clears it. Only drops since the last write count, so the 24-hour window is an upper bound.
+- The panel event ring holds 32 events, and the hourly card write clears it. Only drops since the last write count, so the 24-hour window is an upper bound.
 - `DiagnosticsView` shows the advice with the slot name in the group `Jump guard advice`. The `Apply` button sends the proposal through `ConfigBatch` (`AppModel.applyJumpAdvice`). The app sends no command without a user action.
 - Tests: `JumpAdviceTests` check one advice for 3 drops of slot 2, no advice for 2 drops and for drops older than 24 hours, the proposal `10.0` from 8.0, the clamp at 20.0 and no advice for `jump_limit_c=0`.
 
@@ -4661,3 +4661,15 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `AppModel.handle` ends its tuple switch with `default:` for the `.frame` reply of each command without a frame reply. One more explicit pair made the compiler time out on the switch. The `.file`, `.status` and `.corrupt` cases come before it, so the behavior does not change.
 - Tests: `testRebootCommand` (parser, `BAD_ARG`, `UNKNOWN`, no card access, `ERR NOT_OVER_BLE` from `BleConsoleBridge::gate` and through the bridge at each level, `ERR BAD_ARG` before the gate, call order save, reply, flush, restart, `ResetReason::SW` records a `RESET` event), `testSerialHelpReply` (fixture), `testSerialHelpGateClosedWithoutRow`; `ConsoleCommandTests` (`REBOOT` row, `ble` 0) and `ReplyTests.rebootCommandAndTexts`.
 - Validation: the host tests (`245 firmware logic test suites`), `arduino-cli compile rlcd_panel`, `swift build -c release` and `swift test` (995 tests) pass locally. `swift test` needs `-Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing` on this host (Command Line Tools only). The hardware test (`RESET reason=SW` in `STATUS` after the command) is not run: no board was connected.
+
+## Larger event ring in RTC memory
+
+- **Code:** `rlcd_panel/sd_logger.h` (`EventRing::CAPACITY`), `rlcd_panel/power_manager.h` (`STATE_VERSION`, `RTC_SLOW_BYTES`, `RTC_SLOW_RESERVE`), `rlcd_panel/serial_console.h` (`EVENTS <N>`), `tests/test_firmware_logic.cpp`
+- The panel loses fewer events between two hourly card writes. `EventRing` holds 32 events instead of 16, so a burst of events (for example ten slots that go stale in one scan) fills it later. The dropped count and the `EVENTS_DROPPED` row work as before.
+- `EVENTS <N>` accepts N from 1 to 32 (no leading zero). `EVENTS 0`, `EVENTS 33` and a number above 33 give `ERR BAD_ARG`. `EVENTS` without a number sends the whole ring.
+- `PowerManager::STATE_VERSION` is 90. The event trailer grows by 144 bytes, so the RTC copy of the old version is not restored after the update (a power-on state). The serialized state is 3777 bytes.
+- `PowerManager::RTC_SLOW_BYTES` (8192, the RTC slow memory of the ESP32-S3) and `RTC_SLOW_RESERVE` (1024 bytes for the other `RTC_DATA_ATTR` variables and the system) give the budget. A `static_assert` in `power_manager.h` fails the firmware build when `SERIALIZED_SIZE + RTC_SLOW_RESERVE` is above `RTC_SLOW_BYTES`.
+- The companion apps keep their limit of 16 for `EVENTS <N>` (`EventsReply.newestCommand`, `ConsoleCommand.eventsNewest`) and still work: 16 is a valid value. The apps that read the whole ring (`EVENTS`) show up to 32 events. The app limit is not raised in this change.
+- `SdLogger::appendEvents` keeps its static buffer at `SdLogCodec::EVENT_BATCH_ROWS` (18) rows. A buffer of 34 rows for a ring of 32 events needed 1536 bytes more DRAM, and the firmware did not link (`dram0_0_seg` overflowed by 1168 bytes). The new host-testable `SdLogCodec::writeEventBatch` formats the header, the `EVENTS_DROPPED` row and the events into the buffer and passes each full block to an injected write function. A normal ring (about 45 bytes for each row) fits in one block. A failed block stops the batch. A failed later block leaves the earlier blocks in the file, so the retry can repeat rows (the old caveat for a short write); a new file is still removed.
+- Tests: `testEventLog` (a full ring of 32, the drop count at 33 and 36 events, the size check against the RTC slow memory budget, `serialize` into a buffer that is one byte too small, `writeEventBatch` with the smallest buffer, the real buffer, no header, a failed first and second block, a short ring, an empty ring and a small buffer), `testSerialEventsNewest` and `testSerialEventsDroppedNoTimeAndUnchangedRing` (`EVENTS 32` equals `EVENTS`, `EVENTS_DROPPED` only when N covers all events), the parser test (`EVENTS 17` and `EVENTS 32` are valid, `EVENTS 33` is `ERR BAD_ARG`) and the RTC round trip of a full ring with drops.
+- Validation: the host tests (`245 firmware logic test suites`) pass. `arduino-cli compile rlcd_panel` passes (global variables 251536 bytes).

@@ -912,7 +912,7 @@ void testBatteryOffsetMv() {
   bad[pos] = 0xD3; bad[pos + 1] = 0xFE; // -301 mV
   seal();
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   memcpy(bad, buf, sizeof(bad));
   bad[4] = 33; // old state version without the offset
   seal();
@@ -1352,7 +1352,7 @@ void testComfortZone() {
   assert(memcmp(ok_fb.data(), cold_fb.data(), RLCD_BUFFER_SIZE) != 0);
 
   // No RTC state change
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
 }
 
 void testAbsHumidityStats() {
@@ -1381,7 +1381,7 @@ void testAbsHumidityStats() {
   assert(strcmp(text, "AH 8.6G") == 0);
   DashboardView::formatAbsHumidity(text, sizeof(text), SwitchBotReading{}, now);
   assert(strcmp(text, "AH --") == 0);
-  assert(PowerManager::STATE_VERSION == 89); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 90); // no RTC state change
 
   // Rendering: right edge at x = 392, line y + 54, no overlap with the widest record text
   BatteryReading battery;
@@ -1629,7 +1629,7 @@ void testFeelsLikeStats() {
   DashboardView::renderSensorStats(dashed, battery, slots, MAX_SWITCHBOT_SENSORS, "12:00", now, false, nullptr,
                                    nullptr, &config);
   assert(memcmp(fb.data(), dashed.data(), RLCD_BUFFER_SIZE) != 0);
-  assert(PowerManager::STATE_VERSION == 89); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 90); // no RTC state change
 }
 
 void testReceptionStats() {
@@ -1868,7 +1868,7 @@ void testMoldHoursStats() {
     }
     assert(i == 2 ? !differs : differs); // empty slot shows "MOLD --" in both renders
   }
-  assert(PowerManager::STATE_VERSION == 89); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 90); // no RTC state change
 }
 
 void testDashboardStatsDryHours() {
@@ -1989,7 +1989,7 @@ void testDashboardStatsDryHours() {
       assert(plain.getPixel(x, y) == plain_off.getPixel(x, y)); // nullptr config and limit 0 draw no DRY text
     }
   }
-  assert(PowerManager::STATE_VERSION == 89); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 90); // no RTC state change
 }
 
 void testDashboardClimateLine() {
@@ -2345,7 +2345,7 @@ void testBleSignalStrength() {
   PersistentState back;
   assert(PowerManager::deserialize(buf, sizeof(buf), back));
   assert(back.registry.slot(0).rssi == -75);
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   uint8_t old[PowerManager::SERIALIZED_SIZE];
   memcpy(old, buf, sizeof(buf));
   old[4] = 18;
@@ -3243,7 +3243,7 @@ void testRecordsPersistence() {
   memcpy(old, buf, sizeof(old));
   old[4] = 13;
   reseal(old);
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   assert(!PowerManager::deserialize(old, sizeof(old), out));
 }
 
@@ -3886,7 +3886,7 @@ void testNoiseHistoryPersistence() {
   }
 
   // The previous state version gives a clean start
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   uint8_t old[PowerManager::SERIALIZED_SIZE];
   memcpy(old, buf, sizeof(old));
   old[4] = 8;
@@ -6001,7 +6001,7 @@ void testNtpStatePersistence() {
   PersistentState d;
   assert(!d.ntp.has_attempted && NtpSchedule::due(d.ntp, 0, 24));
   // The previous format (version 4) is rejected, even with a valid CRC
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   buf[4] = 4;
   uint32_t crc = PowerManager::crc32(buf, sizeof(buf) - 4);
   for (int i = 0; i < 4; ++i) buf[sizeof(buf) - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
@@ -6828,7 +6828,7 @@ void testShtc3HumidityOffset() {
   assert(PowerManager::serialize(s, buf, sizeof(buf)));
   PersistentState r;
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && approxEqual(r.config.rh_offset_pct, -4.25f));
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   buf[4] = 16;
   const uint32_t crc = PowerManager::crc32(buf, sizeof(buf) - 4);
   for (int i = 0; i < 4; ++i) buf[sizeof(buf) - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
@@ -7035,7 +7035,7 @@ void testSlotCalibrationOffsets() {
     assert(r.config.slot_temp_offset_c[i] == s.config.slot_temp_offset_c[i]);
     assert(r.config.slot_rh_offset_pct[i] == s.config.slot_rh_offset_pct[i]);
   }
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   uint8_t old[PowerManager::SERIALIZED_SIZE];
   memcpy(old, buf, sizeof(old));
   old[4] = 17;
@@ -7225,7 +7225,7 @@ void testSensorNames() {
   assert(DeviceConfigText::format(defaults, text, sizeof(text)) > 0 && strstr(text, "_name") == nullptr);
 
   // RTC round trip, state version 21, and rejection of a corrupt name
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   PersistentState s;
   s.config = round;
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
@@ -9295,7 +9295,7 @@ void testStatsPageRenderAndState() {
   assert(memcmp(a.data(), base.data(), St7305Framebuffer::BYTE_COUNT) != 0);
 
   // RTC state: the page byte round-trips, 2 is rejected, and the old version 50 is rejected
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   PersistentState st;
   st.stats_page = 1;
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
@@ -9363,7 +9363,7 @@ void testClimateChartKeyHandling() {
 }
 
 void testClimateChartRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   PersistentState s;
   s.mode = DisplayMode::CLIMATE_CHART;
   s.chart_sensor = 5;
@@ -9894,7 +9894,7 @@ void testWeekHistoryInvalidTimeSkipsShift() {
 }
 
 void testWeekChartRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   const ClimateHistory history = weekKnownHistory();
   PersistentState s;
   s.mode = DisplayMode::WEEK_CHART;
@@ -12568,7 +12568,7 @@ void testChimeRepeat() {
   assert(AlertEvaluator::repeatableBits(static_cast<uint8_t>(ALERT_FREEZER | ALERT_CHARGE_FULL)) == ALERT_FREEZER);
 
   // RTC round trip: stamp, key and state version
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   PersistentState st;
   st.last_chime_ms = 0xFFFFFF00u;
   st.config.chime_repeat_h = 24;
@@ -12712,7 +12712,7 @@ void testSlotRelease() {
   bad[pos] = 169;
   seal();
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   memcpy(bad, buf, sizeof(bad));
   bad[4] = 34; // old state version without the key
   seal();
@@ -12823,7 +12823,7 @@ void testNightWakeInterval() {
   bad[pos] = 0x09; bad[pos + 1] = 0x07; // 1801 s: above range
   seal();
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   memcpy(bad, buf, sizeof(bad));
   bad[4] = 35; // old state version without the key
   seal();
@@ -14773,7 +14773,7 @@ void testAwakeStatsStatusLine() {
 }
 
 void testAwakeStatsRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   assert(PowerManager::AWAKE_SIZE == 6);
   PersistentState s;
   for (int i = 0; i < 9; ++i) s.awake.record(4000 + 100 * static_cast<uint32_t>(i));
@@ -14834,7 +14834,7 @@ void testAwakeStatsRtcRoundTrip() {
 }
 
 void testShtc3RtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   PersistentState s;
   s.shtc3.nack = 513;
   s.shtc3.short_reads = 65535;
@@ -16042,7 +16042,9 @@ void testSerialEventsParser() {
   assert(parseText("EVENTS 9", cmd) == SerialParseStatus::OK && cmd.events_newest && cmd.reference == 9);
   assert(parseText("EVENTS 10\r\n", cmd) == SerialParseStatus::OK && cmd.events_newest && cmd.reference == 10);
   assert(parseText("EVENTS 16", cmd) == SerialParseStatus::OK && cmd.events_newest && cmd.reference == 16);
-  const char* bad_args[] = {"EVENTS 0", "EVENTS 17", "EVENTS 99", "EVENTS 01", "EVENTS 00", "EVENTS 1x", "EVENTS x",
+  assert(parseText("EVENTS 17", cmd) == SerialParseStatus::OK && cmd.events_newest && cmd.reference == 17);
+  assert(parseText("EVENTS 32", cmd) == SerialParseStatus::OK && cmd.events_newest && cmd.reference == 32);
+  const char* bad_args[] = {"EVENTS 0", "EVENTS 33", "EVENTS 99", "EVENTS 01", "EVENTS 00", "EVENTS 1x", "EVENTS x",
                             "EVENTS -1", "EVENTS +1", "EVENTS 1 2", "EVENTS 1  ", "EVENTS  1", "EVENTS ", "EVENTS 100",
                             "EVENTS 1.5"};
   for (const char* text : bad_args) {
@@ -16095,16 +16097,16 @@ void testSerialEventsEmptyOneAndFull() {
   const std::string one_body = head + "2026-11-14 08:05:09,ALERT_RISE,3\n";
   assert(one.out == one_body + historyCrcLine(one_body) + "\n");
 
-  for (int i = 1; i < 16; ++i) {
+  for (int i = 1; i < 32; ++i) {
     ring.record(eventsClock(static_cast<uint8_t>(8 + (i % 10))), EventCode::NTP_SYNC, static_cast<uint16_t>(i));
   }
   assert(ring.size() == EventRing::CAPACITY && ring.dropped() == 0);
   FakeSink full;
   TestRunner::showEvents(full, ring, now);
   const std::vector<std::string> lines = splitLines(full.out);
-  assert(lines.size() == 2 + 16 + 1);
+  assert(lines.size() == 2 + 32 + 1);
   assert(lines[2] == "2026-11-14 08:05:09,ALERT_RISE,3" && lines[3].find("NTP_SYNC,1") != std::string::npos);
-  assert(lines[17].find("NTP_SYNC,15") != std::string::npos);
+  assert(lines[33].find("NTP_SYNC,31") != std::string::npos);
   const std::string expected = eventsExpected(ring, now);
   assert(full.out == expected + historyCrcLine(expected) + "\n");
 }
@@ -16136,24 +16138,24 @@ void testSerialEventsNewest() {
   TestRunner::showEvents(all, ring, now);
   FakeSink cover5;
   TestRunner::showEvents(cover5, ring, now, 5);
-  FakeSink cover16;
-  TestRunner::showEvents(cover16, ring, now, 16);
-  assert(cover5.out == all.out && cover16.out == all.out);
+  FakeSink cover32;
+  TestRunner::showEvents(cover32, ring, now, 32);
+  assert(cover5.out == all.out && cover32.out == all.out);
   assert(before.size() == ring.size() && before.dropped() == ring.dropped()); // the ring stays
   for (size_t i = 0; i < ring.size(); ++i) {
     assert(before.at(i).code == ring.at(i).code && before.at(i).detail == ring.at(i).detail);
   }
 
-  // Full ring: EVENTS 16 equals EVENTS
+  // Full ring: EVENTS 32 equals EVENTS
   EventRing full;
-  for (int i = 0; i < 16; ++i) {
+  for (int i = 0; i < 32; ++i) {
     full.record(eventsClock(static_cast<uint8_t>(8 + (i % 10))), EventCode::NTP_SYNC, static_cast<uint16_t>(i));
   }
   FakeSink full_all;
   TestRunner::showEvents(full_all, full, now);
-  FakeSink full_16;
-  TestRunner::showEvents(full_16, full, now, 16);
-  assert(full_all.out == full_16.out);
+  FakeSink full_32;
+  TestRunner::showEvents(full_32, full, now, 32);
+  assert(full_all.out == full_32.out);
   FakeSink full_15;
   TestRunner::showEvents(full_15, full, now, 15);
   assert(splitLines(full_15.out).size() == 2 + 15 + 1);
@@ -16161,22 +16163,22 @@ void testSerialEventsNewest() {
 
   // EVENTS_DROPPED only when the ring lost events and N covers all stored events
   EventRing lost;
-  for (int i = 0; i < 18; ++i) {
+  for (int i = 0; i < 34; ++i) {
     lost.record(eventsClock(10), EventCode::CONFIG_LOAD, static_cast<uint16_t>(i));
   }
   assert(lost.size() == EventRing::CAPACITY && lost.dropped() == 2);
   FakeSink lost_all;
-  TestRunner::showEvents(lost_all, lost, now, 16);
+  TestRunner::showEvents(lost_all, lost, now, 32);
   assert(splitLines(lost_all.out)[2] == "2026-11-14 12:05:09,EVENTS_DROPPED,2");
-  assert(splitLines(lost_all.out).size() == 2 + 1 + 16 + 1);
+  assert(splitLines(lost_all.out).size() == 2 + 1 + 32 + 1);
   FakeSink lost_part;
-  TestRunner::showEvents(lost_part, lost, now, 15);
+  TestRunner::showEvents(lost_part, lost, now, 31);
   assert(lost_part.out.find("EVENTS_DROPPED") == std::string::npos);
-  assert(splitLines(lost_part.out).size() == 2 + 15 + 1);
+  assert(splitLines(lost_part.out).size() == 2 + 31 + 1);
   FakeSink lost_one;
   TestRunner::showEvents(lost_one, lost, now, 1);
   assert(lost_one.out.find("EVENTS_DROPPED") == std::string::npos);
-  assert(lost_one.out.find("CONFIG_LOAD,17") != std::string::npos);
+  assert(lost_one.out.find("CONFIG_LOAD,33") != std::string::npos);
 
   // EVENTS without an argument keeps the format of the sample file
   const std::string sample = readRepoFile("tests/fixtures/events_reply_sample.txt");
@@ -16196,7 +16198,7 @@ void testSerialEventsDroppedNoTimeAndUnchangedRing() {
   RtcTime bad;
   bad.valid = false;
   ring.record(bad, EventCode::BATTERY_LOW_SET, 7); // no valid time: empty first column
-  for (int i = 0; i < 17; ++i) {
+  for (int i = 0; i < 33; ++i) {
     ring.record(eventsClock(10), EventCode::CONFIG_LOAD, static_cast<uint16_t>(i));
   }
   assert(ring.size() == EventRing::CAPACITY && ring.dropped() == 2);
@@ -16205,7 +16207,7 @@ void testSerialEventsDroppedNoTimeAndUnchangedRing() {
   FakeSink sink;
   TestRunner::showEvents(sink, ring, now);
   const std::vector<std::string> lines = splitLines(sink.out);
-  assert(lines.size() == 2 + 1 + 16 + 1);
+  assert(lines.size() == 2 + 1 + 32 + 1);
   assert(lines[2] == "2026-11-14 23:05:09,EVENTS_DROPPED,2");
   assert(lines[3] == "2026-11-14 10:05:09,CONFIG_LOAD,1"); // the two oldest events are gone
   const std::string expected = eventsExpected(ring, now);
@@ -16949,7 +16951,7 @@ void testRejectLogState() {
   bad[base + 2 * RejectLog::ENTRY_SIZE] = 1; // unused entry with a stray byte
   seal(bad);
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
 }
 
 void testRejectLogMixedReasonMerge() {
@@ -22274,7 +22276,7 @@ void testSlotMacRtcRoundTrip() {
   const uint8_t other[6] = {1, 2, 3, 4, 5, 6};
   assert(!r.registry.upsert(macReading(other)));
   assert(r.registry.upsert(macReading(MAC_C)) && memcmp(r.registry.slot(2).mac, MAC_C, 6) == 0);
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
 
   // A valid checksum with the same MAC in two keys is rejected
   const size_t mac_pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 8 - 1 - 1 - 1 - PowerManager::REJECTS_SIZE - 2 - 1 - PowerManager::MACS_SIZE;
@@ -23231,7 +23233,7 @@ void testSensorBatteryLatchRtcRoundTrip() {
     }
   }
   // The version is increased
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   // Corrupt records: latch bit above bit 4, flag byte above 7, limit above 50, old version
   st.sensor_battery_latch = 1;
   st.alert_mask = ALERT_NONE;
@@ -23454,7 +23456,7 @@ void testSensorStaleMinConfig() {
 
   // RTC round trip, corrupt values and the version bump
   PersistentState st;
-  assert(st.config.sensor_stale_min == 30 && PowerManager::STATE_VERSION == 89);
+  assert(st.config.sensor_stale_min == 30 && PowerManager::STATE_VERSION == 90);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState out;
   for (uint16_t v : {uint16_t(5), uint16_t(30), uint16_t(240)}) {
@@ -23539,7 +23541,7 @@ void testDisplayInvert() {
 
   // RTC round trip, corrupt value and version bump
   PersistentState st;
-  assert(st.config.display_invert == 0 && PowerManager::STATE_VERSION == 89);
+  assert(st.config.display_invert == 0 && PowerManager::STATE_VERSION == 90);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState out;
   for (uint8_t v : {uint8_t(0), uint8_t(1)}) {
@@ -23678,7 +23680,7 @@ void testClimateAlertTiles() {
 
   // RTC round trip, corrupt value and the old state version
   PersistentState st;
-  assert(st.config.climate_alert_tiles == 2047 && PowerManager::STATE_VERSION == 89);
+  assert(st.config.climate_alert_tiles == 2047 && PowerManager::STATE_VERSION == 90);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState out;
   for (uint16_t v : {uint16_t(0), uint16_t(5), uint16_t(63), uint16_t(2047)}) {
@@ -23939,7 +23941,7 @@ void testSdCardStatus() {
   assert(sample.substr(crc_at) == std::string("CRC32 ") + crc_text + "\n");
 
   // RTC round trip, a corrupt status byte and the old state version
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   PersistentState st;
   st.setSdStatus(SdStatus::FULL, 4242);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
@@ -23997,7 +23999,7 @@ void testSdCardStatus() {
 }
 
 void testEventLog() {
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   const RtcTime t1 = localTime(2026, 11, 14, 9, 30);
   const RtcTime bad_time{}; // invalid
   // Empty ring and one event
@@ -24010,16 +24012,93 @@ void testEventLog() {
   ring.record(t1, EventCode::NONE, 1); // NONE is never stored
   assert(ring.size() == 1);
 
-  // Exactly 16 events: no drop. 17 events: oldest dropped, count 1. 20 events: count 4.
+  // Exactly 32 events: no drop. 33 events: oldest dropped, count 1. 36 events: count 4.
+  assert(EventRing::CAPACITY == 32);
   EventRing full;
-  for (uint16_t i = 0; i < 16; ++i) full.record(t1, EventCode::CONFIG_LOAD, i);
-  assert(full.size() == 16 && full.dropped() == 0 && full.at(0).detail == 0 && full.at(15).detail == 15);
-  full.record(t1, EventCode::CONFIG_LOAD, 16);
-  assert(full.size() == 16 && full.dropped() == 1 && full.at(0).detail == 1 && full.at(15).detail == 16);
-  for (uint16_t i = 17; i < 20; ++i) full.record(t1, EventCode::CONFIG_LOAD, i);
+  for (uint16_t i = 0; i < 32; ++i) full.record(t1, EventCode::CONFIG_LOAD, i);
+  assert(full.size() == 32 && full.dropped() == 0 && full.at(0).detail == 0 && full.at(31).detail == 31);
+  full.record(t1, EventCode::CONFIG_LOAD, 32);
+  assert(full.size() == 32 && full.dropped() == 1 && full.at(0).detail == 1 && full.at(31).detail == 32);
+  for (uint16_t i = 33; i < 36; ++i) full.record(t1, EventCode::CONFIG_LOAD, i);
   assert(full.dropped() == 4 && full.at(0).detail == 4);
   full.clear();
   assert(full.size() == 0 && full.dropped() == 0);
+
+  // The serialized state with the 32-event ring fits in the RTC slow memory (8 KB) with the reserve for other variables
+  assert(PowerManager::EVENTS_SIZE == 1 + 2 + 32 * PowerManager::EVENT_ENTRY_SIZE);
+  assert(PowerManager::RTC_SLOW_BYTES == 8192);
+  assert(PowerManager::SERIALIZED_SIZE + PowerManager::RTC_SLOW_RESERVE <= PowerManager::RTC_SLOW_BYTES);
+  {
+    PersistentState big;
+    for (uint16_t i = 0; i < 40; ++i) big.events.record(t1, EventCode::NTP_SYNC, i);
+    static uint8_t blob[PowerManager::RTC_SLOW_BYTES];
+    assert(PowerManager::serialize(big, blob, PowerManager::SERIALIZED_SIZE));
+    assert(!PowerManager::serialize(big, blob, PowerManager::SERIALIZED_SIZE - 1));
+  }
+
+  // writeEventBatch: the whole ring in blocks of the fixed buffer, same bytes as the one-buffer format, and a failed block
+  {
+    EventRing ring32;
+    for (uint16_t i = 0; i < 40; ++i) ring32.record(t1, EventCode::CONFIG_LOAD, i); // 32 stored, 8 dropped
+    assert(ring32.size() == 32 && ring32.dropped() == 8);
+    char row[SdLogCodec::MAX_EVENT_ROW_SIZE];
+    char header[SdLogCodec::MAX_EVENT_ROW_SIZE];
+    const size_t header_len = SdLogCodec::formatEventsHeader(header, sizeof(header));
+    std::string expected_all(header, header_len);
+    const size_t dropped_len = SdLogCodec::formatEventsDroppedRow(t1, ring32.dropped(), row, sizeof(row));
+    expected_all.append(row, dropped_len);
+    for (size_t i = 0; i < ring32.size(); ++i) {
+      const size_t n = SdLogCodec::formatEventRow(ring32.at(i), row, sizeof(row));
+      expected_all.append(row, n);
+    }
+    static char big[SdLogCodec::MAX_EVENT_ROW_SIZE * SdLogCodec::EVENT_BATCH_ROWS];
+    static char buf[SdLogCodec::MAX_EVENT_ROW_SIZE * 3]; // the smallest accepted buffer: the batch needs several blocks
+    std::string written;
+    size_t blocks = 0;
+    assert(SdLogCodec::writeEventBatch(t1, ring32, true, buf, sizeof(buf), [&](const char* p, size_t n) {
+      written.append(p, n);
+      ++blocks;
+      return true;
+    }));
+    assert(written == expected_all);
+    assert(blocks >= 5);
+    // the real buffer gives the same bytes
+    std::string written_big;
+    assert(SdLogCodec::writeEventBatch(t1, ring32, true, big, sizeof(big), [&](const char* p, size_t n) {
+      written_big.append(p, n);
+      return true;
+    }));
+    assert(written_big == expected_all);
+    // without header: the same bytes minus the header
+    std::string no_header;
+    assert(SdLogCodec::writeEventBatch(t1, ring32, false, buf, sizeof(buf), [&](const char* p, size_t n) {
+      no_header.append(p, n);
+      return true;
+    }));
+    assert(no_header == expected_all.substr(header_len));
+    // a failed first block stops the batch at once; a failed second block keeps the first one
+    size_t calls = 0;
+    assert(!SdLogCodec::writeEventBatch(t1, ring32, true, buf, sizeof(buf), [&](const char*, size_t) {
+      ++calls;
+      return false;
+    }));
+    assert(calls == 1);
+    calls = 0;
+    assert(!SdLogCodec::writeEventBatch(t1, ring32, true, buf, sizeof(buf), [&](const char*, size_t) { return ++calls == 1; }));
+    assert(calls == 2);
+    // a short ring is one block; an empty ring and a small buffer write nothing
+    EventRing two;
+    two.record(t1, EventCode::ALERT_RISE, 1);
+    two.record(t1, EventCode::ALERT_FALL, 1);
+    blocks = 0;
+    assert(SdLogCodec::writeEventBatch(t1, two, true, buf, sizeof(buf), [&](const char*, size_t) { ++blocks; return true; }));
+    assert(blocks == 1);
+    blocks = 0;
+    assert(!SdLogCodec::writeEventBatch(t1, EventRing{}, true, buf, sizeof(buf), [&](const char*, size_t) { ++blocks; return true; }));
+    assert(!SdLogCodec::writeEventBatch(t1, two, true, buf, 100, [&](const char*, size_t) { ++blocks; return true; }));
+    assert(!SdLogCodec::writeEventBatch(t1, two, true, buf, SdLogCodec::MAX_EVENT_ROW_SIZE * 3 - 1, [&](const char*, size_t) { ++blocks; return true; }));
+    assert(blocks == 0);
+  }
 
   // Each event code: name and row
   const struct { EventCode code; const char* name; } codes[] = {
@@ -24107,20 +24186,20 @@ void testEventLog() {
   assert(pending.size() == 2);
   assert(EventFlush::apply(pending, SdLogResult::OK) && pending.size() == 0 && pending.dropped() == 0);
   EventRing lossy; // a kept full ring also keeps its dropped count
-  for (uint16_t i = 0; i < 17; ++i) lossy.record(t1, EventCode::NTP_SYNC, i);
-  assert(!EventFlush::apply(lossy, SdLogResult::WRITE_FAILED) && lossy.dropped() == 1 && lossy.size() == 16);
+  for (uint16_t i = 0; i < 33; ++i) lossy.record(t1, EventCode::NTP_SYNC, i);
+  assert(!EventFlush::apply(lossy, SdLogResult::WRITE_FAILED) && lossy.dropped() == 1 && lossy.size() == 32);
   assert(EventFlush::apply(lossy, SdLogResult::OK) && lossy.dropped() == 0);
 
   // RTC round trip with a full, dropped ring and an untimed event
   PersistentState st;
-  for (uint16_t i = 0; i < 18; ++i) st.events.record(t1, EventCode::NTP_SYNC, i);
+  for (uint16_t i = 0; i < 34; ++i) st.events.record(t1, EventCode::NTP_SYNC, i);
   st.events.record(bad_time, EventCode::EMPTY_PROTECTION, 1);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   assert(PowerManager::serialize(st, buf, sizeof(buf)));
   PersistentState back;
   assert(PowerManager::deserialize(buf, sizeof(buf), back));
-  assert(back.events.size() == 16 && back.events.dropped() == 3);
-  assert(back.events.at(0).detail == 3 && back.events.at(15).code == EventCode::EMPTY_PROTECTION && !back.events.at(15).has_time);
+  assert(back.events.size() == 32 && back.events.dropped() == 3);
+  assert(back.events.at(0).detail == 3 && back.events.at(31).code == EventCode::EMPTY_PROTECTION && !back.events.at(31).has_time);
   PersistentState empty_state;
   assert(PowerManager::serialize(empty_state, buf, sizeof(buf)));
   assert(PowerManager::deserialize(buf, sizeof(buf), back) && back.events.size() == 0);
@@ -24746,7 +24825,7 @@ void testWallDryAirEvents() {
 
 void testSensorDriftLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_DRIFT) == 26, "SENSOR_DRIFT is event 26");
-  assert(EventRing::MAX_CODE == 28 && PowerManager::STATE_VERSION == 89);
+  assert(EventRing::MAX_CODE == 28 && PowerManager::STATE_VERSION == 90);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_DRIFT)) == "SENSOR_DRIFT");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 25; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -25131,7 +25210,7 @@ void testSensorDriftLatch() {
 
 void testHeatLatch() {
   static_assert(static_cast<uint8_t>(EventCode::HEAT_TILE) == 27, "HEAT_TILE is event 27");
-  assert(EventRing::MAX_CODE == 28 && PowerManager::STATE_VERSION == 89);
+  assert(EventRing::MAX_CODE == 28 && PowerManager::STATE_VERSION == 90);
   assert(std::string(SdLogCodec::eventName(EventCode::HEAT_TILE)) == "HEAT_TILE");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 27; t1.hour = 14; t1.minute = 0; t1.second = 0;
@@ -25289,7 +25368,7 @@ void testHeatLatch() {
 
 void testWindowLatchRtcRoundTrip() {
   PersistentState st;
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   assert(st.config.window_drop_c == 0.0f && st.window_tiles == 0 && st.window_anchors.ref[0] == WindowLatch::NO_REF);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState r;
@@ -25563,7 +25642,7 @@ void testWallLatchLogic() {
 }
 
 void testWallTilesRtcAndPreview() {
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   PersistentState st;
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   st.wall_tiles = 0x403;
@@ -26114,12 +26193,12 @@ void testBootDisplayMode() {
     PersistentState probe;
     assert(!PowerManager::deserialize(bad, sizeof(bad), probe));
   }
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
 }
 
 void testStuckLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_STUCK) == 28, "SENSOR_STUCK is event 28");
-  assert(EventRing::MAX_CODE == 28 && PowerManager::STATE_VERSION == 89 && DeviceConfigParser::KEY_COUNT == 107);
+  assert(EventRing::MAX_CODE == 28 && PowerManager::STATE_VERSION == 90 && DeviceConfigParser::KEY_COUNT == 107);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_STUCK)) == "SENSOR_STUCK");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 28; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -26389,7 +26468,7 @@ void testStuckBadge() {
 
 void testScanFaultEvents() {
   assert(static_cast<uint8_t>(EventCode::SCAN_FAULT) == 21 && EventRing::MAX_CODE == 28);
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   RtcTime t;
   t.valid = true;
   t.year = 2026;
@@ -26647,7 +26726,7 @@ void testSlotStaleEvents() {
 // SPREAD QUICK: 5-minute means on USB power, 12 samples for each sensor, console reply equal to SPREAD
 void testQuickSpread() {
   static_assert(QuickSpread::SAMPLES == 12 && QuickSpread::WINDOW_MS == 300000UL, "12 samples of 5 minutes");
-  assert(PowerManager::STATE_VERSION == 89 && PowerManager::QUICK_SPREAD_SIZE == QuickSpread::SERIALIZED_SIZE);
+  assert(PowerManager::STATE_VERSION == 90 && PowerManager::QUICK_SPREAD_SIZE == QuickSpread::SERIALIZED_SIZE);
   int16_t t[QuickSpread::SENSORS] = {};
   int16_t h[QuickSpread::SENSORS] = {};
   const auto set = [&](size_t i, int16_t tt, int16_t hh) { t[i] = tt; h[i] = hh; };
@@ -27344,7 +27423,7 @@ void testTempUnitRtcRoundTrip() {
   // The unit byte follows the night wake interval in the config trailer
   const size_t cfg_pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - PowerManager::CONFIG_SIZE;
   assert(buf[cfg_pos + 36] == 'C');
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
 }
 
 // ---- BLE telemetry broadcast (BleTelemetryCodec, ble_broadcast_enabled) ----
@@ -27793,7 +27872,7 @@ void testBleBroadcastRtcRoundTrip() {
   bad[4] = 43; // old state version without the key
   seal(bad);
   assert(!PowerManager::deserialize(bad, sizeof(bad), r));
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
 }
 
 
@@ -27901,7 +27980,7 @@ void testBleConsoleRtcRoundTrip() {
   bad[4] = 44; // old state version without the key
   seal(bad);
   assert(!PowerManager::deserialize(bad, sizeof(bad), r));
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
 }
 
 void testBleConsoleGate() {
@@ -28258,7 +28337,7 @@ void testStatusChimeSnoozeLine() {
 }
 
 void testSnoozeRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 89 && PowerManager::SNOOZE_SIZE == 6);
+  assert(PowerManager::STATE_VERSION == 90 && PowerManager::SNOOZE_SIZE == 6);
   PersistentState st;
   assert(st.snooze.minutes == 0 && st.snooze.start_ms == 0); // a power-on sets both to 0
   st.snooze.start(0x12345678u, 720);
@@ -29268,7 +29347,7 @@ void testFrameRefreshPatternInvalidates() {
 }
 
 void testFrameRefreshRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   assert(PowerManager::FRAME_SIZE == 5);
   PersistentState s;
   s.frame.recordFlush(0xDEADBEEFU);
@@ -29607,7 +29686,7 @@ void testFiveSlotRegistryAndFixedMac() {
 }
 
 void testFiveSlotRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   PersistentState s;
   DeviceConfig cfg;
   strcpy(cfg.slot_name[3], "GARAGE");
@@ -31267,7 +31346,7 @@ void testHeatAlertDelayConfig() {
   assert(DeviceConfigParser::checkSetting("heat_alert_delay_h", 18, "4", 1) == DeviceConfigParser::SettingCheck::OK);
   assert(DeviceConfigParser::checkSetting("heat_alert_delay_h", 18, "13", 2) == DeviceConfigParser::SettingCheck::BAD_VALUE);
   assert(DeviceConfigParser::KEY_COUNT == 107 && std::string(DeviceConfigParser::KEYS[103]) == "heat_alert_delay_h");
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   // RTC round trip: the byte follows drift_limit_rh
   PersistentState st;
   st.config.heat_alert_delay_h = 6;
@@ -31401,7 +31480,7 @@ void testFreezeAlertDelayConfig() {
   assert(DeviceConfigParser::checkSetting("freeze_alert_delay_h", 20, "4", 1) == DeviceConfigParser::SettingCheck::OK);
   assert(DeviceConfigParser::checkSetting("freeze_alert_delay_h", 20, "13", 2) == DeviceConfigParser::SettingCheck::BAD_VALUE);
   assert(DeviceConfigParser::KEY_COUNT == 107 && std::string(DeviceConfigParser::KEYS[104]) == "freeze_alert_delay_h");
-  assert(PowerManager::STATE_VERSION == 89);
+  assert(PowerManager::STATE_VERSION == 90);
   // RTC round trip: the byte is the last byte of the config trailer, after heat_alert_delay_h
   PersistentState st;
   st.config.freeze_alert_delay_h = 7;

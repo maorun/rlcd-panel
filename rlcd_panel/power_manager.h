@@ -690,7 +690,7 @@ private:
 class PowerManager {
 public:
   static constexpr uint32_t STATE_MAGIC = 0x52504C43; // 'RPLC'
-  static constexpr uint8_t STATE_VERSION = 89;
+  static constexpr uint8_t STATE_VERSION = 90;
   static constexpr uint64_t MIN_SLEEP_US = 1000000ULL;
   // Sleep time while the empty battery protection is set: one hour, then the voltage is checked.
   static constexpr uint64_t PROTECTED_SLEEP_US = 3600ULL * 1000000ULL;
@@ -728,7 +728,7 @@ public:
   // Header: magic, version, mode, chart sensor, battery flags, battery pct, battery voltage, boot_count,
   // last_scan_ms. Trailer: CRC-32 over all earlier bytes.
   static constexpr size_t HEADER_SIZE = 4 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 4 + 4;
-  // Event ring trailer (just before the checksum): count, dropped count (uint16), then 16 entries of
+  // Event ring trailer (just before the checksum): count, dropped count (uint16), then 32 entries of
   // time flag, year (uint16), month, day, hour, minute, second, code, detail (uint16).
   static constexpr size_t EVENT_ENTRY_SIZE = 1 + 2 + 5 + 1 + 2;
   static constexpr size_t EVENTS_SIZE = 1 + 2 + EventRing::CAPACITY * EVENT_ENTRY_SIZE;
@@ -771,6 +771,11 @@ public:
   // Reasons of the rejected config.ini lines (just before the checksum): one CheckReason byte for each of the four lines.
   static constexpr size_t REJECT_REASONS_SIZE = ConfigRejects::MAX_LINES;
   static constexpr size_t SERIALIZED_SIZE = HEADER_SIZE + MAX_SWITCHBOT_SENSORS * SLOT_SIZE + HISTORY_SIZE + NOISE_HISTORY_SIZE + BATTERY_HISTORY_SIZE + SD_LOG_SIZE + AUDIO_SIZE + NTP_SIZE + CONFIG_SIZE + EVENTS_SIZE + SHTC3_SIZE + AWAKE_SIZE + FRAME_SIZE + RECEPTION_SIZE + DRY_SIZE + WEEK_SIZE + USB_MASK_SIZE + REJECT_LOG_SIZE + ALERT_ACK_SIZE + STALE_SIZE + SD_FREE_SIZE + SCAN_FAULT_SIZE + WINDOW_SIZE + WALL_SIZE + SNOOZE_SIZE + RECEPTION_LOW_SIZE + DRIFT_SIZE + REJECT_REASONS_SIZE + HEAT_SIZE + STUCK_SIZE + QUICK_SPREAD_SIZE + 4;
+  // RTC slow memory of the ESP32-S3 is 8 KB. The state blob shares it with the other RTC_DATA_ATTR variables (cycle
+  // tracker, scan saving) and the system, so the blob keeps at least RTC_SLOW_RESERVE bytes free.
+  static constexpr size_t RTC_SLOW_BYTES = 8192;
+  static constexpr size_t RTC_SLOW_RESERVE = 1024;
+  static_assert(SERIALIZED_SIZE + RTC_SLOW_RESERVE <= RTC_SLOW_BYTES, "RTC state blob exceeds the RTC slow memory budget");
 
   static WakeupCause decodeWakeupCause(int esp_cause) {
     // Values of esp_sleep_source_t; the ESP-only wrapper asserts them against the SDK.
