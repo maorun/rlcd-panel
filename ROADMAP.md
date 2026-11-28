@@ -40,12 +40,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 3: Display and Logging (Score 22–27)
 
-- [ ] Desktop widget for the macOS app
-  - **Location:** `macos/RlcdCompanion/Package.swift`, `macos/RlcdCompanion/Sources/RlcdWidget/`, `macos/RlcdCompanion/Sources/RlcdProtocol/WidgetSnapshot.swift`, `scripts/build-app.sh`, `macos/RlcdCompanion/Tests/RlcdProtocolTests/WidgetSnapshotTests.swift`, `FEATURES.md`
-  - **Goal:** Show the rooms on the macOS desktop without the menu. Add a WidgetKit extension with a small and a medium widget. The app writes a `WidgetSnapshot` (rooms, temperatures, humidity, alert names, frame time) to the shared app group after each telemetry frame. The widget shows `--` for a snapshot older than 35 minutes. `scripts/build-app.sh` signs and embeds the extension.
-  - **Acceptance:** Unit tests cover the snapshot coding and the age rule. `swift test` passes. `./scripts/build-app.sh --dest /tmp/rlcd-app` builds a bundle that `codesign --verify --deep` accepts.
-  - **Rank:** [Total: 26, Use: 8, Setup: 1, Harmony: 7, Safety: 10, Effort: L]
-
 ## Rules for ranking
 
 Rate each entry with the feature model. The model has four criteria. Each criterion has a value from 0 to 10. The total score is the sum, with a maximum of 40.

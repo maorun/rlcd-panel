@@ -4,6 +4,7 @@ import RlcdProtocol
 import UserNotifications
 import AppKit
 import UniformTypeIdentifiers
+import WidgetKit
 
 enum Transport: String, CaseIterable { case bluetooth = "Bluetooth", usb = "USB serial" }
 
@@ -260,6 +261,7 @@ final class AppModel: ConsoleLinkDelegate {
             self.now = Date()
             self.rssi = r
             if f.page == 0 && self.logStore.record(f) { self.chartRows = self.logStore.log.downsampled(maxRows: 400) }
+            self.publishWidgetSnapshot(merged)
             self.checkAlertNotifications(previous: prev, current: f)
             self.checkWallNotifications()
             self.checkStaleNotifications(incoming: f)
@@ -268,6 +270,29 @@ final class AppModel: ConsoleLinkDelegate {
             }
         }
     }
+
+    /// Writes the desktop widget snapshot to the app group after a telemetry frame and asks WidgetKit for a
+    /// reload. An unchanged snapshot is written at most once a minute. Without the app group entitlement the
+    /// sandboxed widget cannot read the file and shows `--`.
+    private func publishWidgetSnapshot(_ merged: TelemetryFrame) {
+        guard let store = widgetStore else { return }
+        let snapshot = WidgetSnapshot.build(frame: merged, config: config, at: Date())
+        if snapshot.isRedundant(after: lastWidgetSnapshot) { return }
+        let kind = Self.widgetKind
+        // The snapshot counts as written only after the write succeeded, so a failed write is tried again with the next frame.
+        widgetQueue.async { [weak self] in
+            do { try store.write(snapshot) } catch { return }
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+            Task { @MainActor in self?.lastWidgetSnapshot = snapshot }
+        }
+    }
+
+    /// Kind of the widget in `RlcdWidget.swift` (`RoomsWidget.kind`).
+    private static let widgetKind = "RlcdRoomsWidget"
+    // No store for an unbundled `swift run` build: WidgetKit and the group container need a bundle.
+    @ObservationIgnored private let widgetStore = Bundle.main.bundleIdentifier != nil ? WidgetSnapshotStore.appGroupStore() : nil
+    @ObservationIgnored private let widgetQueue = DispatchQueue(label: "rlcd.widget-snapshot")
+    @ObservationIgnored private var lastWidgetSnapshot: WidgetSnapshot?
 
     private func checkSilence() {
         guard silenceWatch.check() == .silent, notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
