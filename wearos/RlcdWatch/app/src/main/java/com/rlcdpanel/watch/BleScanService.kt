@@ -24,6 +24,7 @@ import com.rlcdpanel.watch.protocol.AckCommand
 import com.rlcdpanel.watch.protocol.AlertMask
 import com.rlcdpanel.watch.protocol.AlertVibration
 import com.rlcdpanel.watch.protocol.TelemetryCache
+import com.rlcdpanel.watch.protocol.TelemetryHistoryStore
 import com.rlcdpanel.watch.tile.ClimateTileService
 import com.rlcdpanel.watch.protocol.AlertTransitions
 import com.rlcdpanel.watch.protocol.PanelConfig
@@ -228,6 +229,7 @@ class BleScanService : Service() {
         if (TelemetryCache(this).save(payload, snapshot.receivedAtMillis)) {
             lastCachedSequence = frame.sequence
             lastCachedPage = frame.page
+            TelemetryHistoryStore(this).record(frame, snapshot.receivedAtMillis)
             ClimateTileService.requestUpdate(this)
             ClimateComplicationService.requestUpdate(this)
         }

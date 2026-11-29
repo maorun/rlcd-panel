@@ -85,7 +85,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests for the month grouping, the gap month, a repeated date (the newer row wins) and the `daily_v5` rows with empty heat fields. Run `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
   Rank: Score 26/40 (Use 6, Setup 2, Harmony 8, Safety 10, Effort M)
 
-- [ ] Seven-day telemetry history on the Wear OS watch
+- [x] Seven-day telemetry history on the Wear OS watch
   Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/BleScanService.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/HistoryScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/
   Goal: The Android app keeps seven days of telemetry. The watch keeps a shorter room history. Keep one sample each 15 minutes for each tile for seven days in the local store. Drop older samples at each write. Add a `7 days` page to the history screen with the daily minimum and maximum of the focused room.
   Test: Add unit tests for the 15 minute gate, the drop of samples older than seven days, a clock that ran back and the daily minimum and maximum. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch`.

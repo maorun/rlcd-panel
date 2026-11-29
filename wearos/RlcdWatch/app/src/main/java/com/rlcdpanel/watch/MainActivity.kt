@@ -20,6 +20,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +89,8 @@ import com.rlcdpanel.watch.protocol.TwoPointCalibration
 import com.rlcdpanel.watch.protocol.WeekReply
 import com.rlcdpanel.watch.protocol.PanelConfig
 import com.rlcdpanel.watch.protocol.TelemetryCache
+import com.rlcdpanel.watch.protocol.TelemetryHistory
+import com.rlcdpanel.watch.protocol.TelemetryHistoryStore
 import com.rlcdpanel.watch.protocol.TelemetryFrame
 import com.rlcdpanel.watch.protocol.WallText
 import com.rlcdpanel.watch.protocol.WallWatch
@@ -544,7 +547,10 @@ class MainActivity : ComponentActivity() {
                     roomName = panelConfig.tileName(historyRoom),
                     sensor = historyRoom,
                     onRead = { readHistory() },
-                    panelConfig = panelConfig
+                    panelConfig = panelConfig,
+                    week = remember(historyRoom, historyState) {
+                        TelemetryHistory.daily(TelemetryHistoryStore(this@MainActivity).read(historyRoom), java.util.TimeZone.getDefault())
+                    }
                 )
                 return@setContent
             }
