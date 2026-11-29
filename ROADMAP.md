@@ -79,7 +79,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests for the text of each case and for the pixel position against the other diagnostics lines. Regenerate the previews with `./scripts/generate-display-preview.sh` and inspect `docs/display_preview_diagnostics.png`. Run the host unit tests and `arduino-cli compile rlcd_panel`.
   Rank: Score 27/40 (Use 4, Setup 7, Harmony 7, Safety 9, Effort S)
 
-- [ ] Year overview in the Android days screen
+- [x] Year overview in the Android days screen
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/DaysScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/, android/RlcdPhone/app/src/test/java/com/rlcdpanel/phone/protocol/
   Goal: The macOS daily charts have a year overview. Add a `Year` tab to the Android days screen. Keep each received `DAYS` row in the local store with its date. Show the monthly minimum, maximum, mold hours and heat hours of one sensor. Show a gap for a month without rows.
   Test: Add unit tests for the month grouping, the gap month, a repeated date (the newer row wins) and the `daily_v5` rows with empty heat fields. Run `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.

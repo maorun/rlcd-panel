@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity() {
     private var daysState by mutableStateOf(DaysState())
     private var daysRows by mutableStateOf(DaysReply.CHOICES.last())
     private var daysSensor by mutableStateOf(0)
+    private var daysStored by mutableStateOf<List<DaysRow>>(emptyList())
     private var tailRows by mutableStateOf(TailCommand.CHOICES.first())
     private var calibState by mutableStateOf(CalibrationState())
     private var pendingConsoleAction: (() -> Unit)? = null
@@ -385,6 +386,7 @@ class MainActivity : ComponentActivity() {
                     selectedRows = daysRows,
                     selectedSensor = daysSensor,
                     panelConfig = panelConfig,
+                    storedRows = daysStored,
                     onSelectRows = { daysRows = it },
                     onSelectSensor = { daysSensor = it },
                     onRead = { withConsolePermission { readDays() } },
@@ -690,7 +692,7 @@ class MainActivity : ComponentActivity() {
                 onOpenToday = { showToday = true },
                 onOpenPanelPreview = { showPanelPreview = true },
                 onOpenTail = { showTail = true },
-                onOpenDays = { showDays = true },
+                onOpenDays = { daysStored = DaysStore.load(this@MainActivity); showDays = true },
                 onOpenEvents = { showEvents = true },
                 recentEvents = recentEventState,
                 alertCauses = alertCausesState,
@@ -1068,7 +1070,10 @@ class MainActivity : ComponentActivity() {
         consoleClient.send(command) { reply ->
             daysState = when (reply) {
                 is ConsoleReply.Frame -> try {
-                    DaysState(rows = DaysReply.parse(reply.lines))
+                    DaysReply.parse(reply.lines).let { rows ->
+                        daysStored = DaysStore.add(this@MainActivity, rows)
+                        DaysState(rows = rows)
+                    }
                 } catch (e: ParseException) {
                     DaysState(message = "Antwort nicht lesbar: ${e.line.take(80)}")
                 }
