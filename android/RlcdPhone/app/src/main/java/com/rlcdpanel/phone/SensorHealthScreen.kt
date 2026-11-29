@@ -176,7 +176,8 @@ object SensorHealthText {
     fun firmware(v: VersionReply): String = "Firmware ${v.firmware} (${v.git}), Zustand ${v.state}, gebaut ${v.built}"
     /** Text of one reception strip: the counts and a warning below 50 %. */
     fun strip(row: ReceptionRow): String =
-        (if (row.isLow) "⚠ " else "") + "Scan-Muster ${row.received}/${row.scans}" + (row.percent?.let { " ($it %)" } ?: "")
+        (if (row.isLow) "⚠ " else "") + "Scan-Muster ${row.received}/${row.scans}" + (row.percent?.let { " ($it %)" } ?: "") +
+            (row.rssiMean?.let { " · Ø $it dBm" } ?: "")
     fun battery(row: SensorHealth): String = row.battery?.let { "Batterie ${it.toInt()} %" } ?: "Batterie --"
 }
 

@@ -30,4 +30,10 @@ class ReceptionTextTest {
     fun stripKeepsOnlyNewest12Cells() {
         assertEquals("··█·██·█··█·", ReceptionText.strip(row(1, "", "110100101101001011010010")))
     }
+
+    @Test
+    fun rssiTextShowsMeanOrNothing() {
+        assertEquals("-61 dBm", ReceptionText.rssi(row(1, "", "10").copy(rssiMin = -72, rssiMean = -61, rssiMax = -50)))
+        assertEquals("", ReceptionText.rssi(row(1, "", "10")))
+    }
 }
