@@ -4774,3 +4774,12 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `DiagnosticsView` shows a `Calibrate` button in each sensor health row with an age above 365 days. `AppModel.openCalibration(sensor:)` selects the sensor as `calibrationReference` and asks the view to show `CalibrationView`.
 - Tests: `CalibrationAgeWatchTests` (first notice, no notice inside 30 days, new notice after 30 days, empty slot, missing status, empty days, 365 days, separate dates per sensor).
 - Validation: `swift test` ran in a temporary copy of the `RlcdProtocol` target and its tests; `CalibrationAgeWatchTests` pass. The app target does not compile on this machine (`SwiftUIMacros` plugin missing, error in `ScannerView.swift`, not in this change); CI runs `swift test` and `swift build -c release`.
+
+## Signal strength statistics in the macOS reception strip
+
+- `ReceptionReply.parse` accepts the 6-column header and the 9-column header `ReceptionReply.rssiHeader` (`rssi_min,rssi_mean,rssi_max` after `mask`). `ReceptionRow.rssiMin`, `rssiMean` and `rssiMax` are `Int?`: `nil` for the old header and for three empty fields.
+- A bad number, a positive value, a leading zero, a partly empty triple, a wrong column count or a minimum above the mean or the mean above the maximum throws `ParseError.badLine`.
+- `DiagnosticsView` shows `<min> / <mean> / <max> dBm` (`ReceptionRow.rssiText`) beside each strip.
+- `ReceptionWatch.advice(for:rssi:)` gives the move advice and the strip shows the warning symbol also when the mean is below -90 dBm (`ReceptionWatch.weakMeanBelowDbm`, `hasWeakMean`), at any rate.
+- Tests: `ReceptionReplyTests` (new fixture `reception_rssi_reply_sample.txt`, old fixture, empty field, bad numbers, weak mean advice).
+- Validation: `swift test` ran in a temporary copy of the `RlcdProtocol` target and its tests; all `ReceptionReplyTests` pass. The only failing test in the copy is `appBundleInfoPlistHasRequiredKeys` (the copy has no `Info.plist`). The app target does not compile on this machine (`SwiftUIMacros` plugin missing), so `swift build -c release` did not run locally; CI runs it.

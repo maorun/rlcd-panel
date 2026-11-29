@@ -26,6 +26,58 @@ import Testing
         #expect(r.rows[1].isWeak == false)
     }
 
+    private static func fixtureLines(_ name: String) throws -> [String] {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("tests/fixtures/\(name)")
+        return try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
+            .filter { !$0.hasPrefix("CRC32") }
+    }
+
+    @Test func parsesRssiFixture() throws {
+        let r = try ReceptionReply.parse(lines: Self.fixtureLines("reception_rssi_reply_sample.txt"))
+        #expect(r.rows.map(\.slot) == [1, 2])
+        #expect(r.rows[0].rssiMin == -72 && r.rows[0].rssiMean == -61 && r.rows[0].rssiMax == -50)
+        #expect(r.rows[1].rssiText == "-80 / -75 / -70 dBm")
+        #expect(r.rows[1].received == 4)
+    }
+
+    @Test func oldFixtureHasNoRssi() throws {
+        let r = try ReceptionReply.parse(lines: Self.fixtureLines("reception_reply_sample.txt"))
+        #expect(r.rows.allSatisfy { $0.rssiMin == nil && $0.rssiMean == nil && $0.rssiMax == nil && $0.rssiText == nil })
+    }
+
+    @Test func emptyRssiFieldsGiveNil() throws {
+        let r = try ReceptionReply.parse(lines: ["BEGIN RECEPTION", ReceptionReply.rssiHeader, "1,\(Self.mac1),,6,0,000000,,,"])
+        #expect(r.rows[0].rssiMin == nil && r.rows[0].rssiMean == nil && r.rows[0].rssiMax == nil)
+        #expect(r.rows[0].rssiText == nil)
+    }
+
+    @Test func badRssiThrows() {
+        let bad = [
+            "1,\(Self.mac1),,6,4,101101,-80,-75,x",   // bad number
+            "1,\(Self.mac1),,6,4,101101,-80,,-70",    // partly empty
+            "1,\(Self.mac1),,6,4,101101,-80,-75",     // short column count
+            "1,\(Self.mac1),,6,4,101101,10,20,30",    // positive value
+            "1,\(Self.mac1),,6,4,101101,-70,-75,-80", // min above max
+            "1,\(Self.mac1),,6,4,101101,-080,-75,-70", // leading zero
+        ]
+        for line in bad {
+            #expect(throws: ParseError.badLine(line)) {
+                try ReceptionReply.parse(lines: ["BEGIN RECEPTION", ReceptionReply.rssiHeader, line])
+            }
+        }
+    }
+
+    @Test func weakMeanGivesAdviceAtGoodRate() throws {
+        let r = try ReceptionReply.parse(lines: ["BEGIN RECEPTION", ReceptionReply.rssiHeader,
+                                                 "1,\(Self.mac1),,6,6,111111,-95,-91,-88",
+                                                 "2,\(Self.mac2),,6,6,111111,-95,-90,-88"])
+        #expect(ReceptionWatch.advice(for: r.rows[0], rssi: nil) == "Move the sensor nearer to the panel")
+        #expect(ReceptionWatch.advice(for: r.rows[1], rssi: nil) == nil)
+    }
+
     @Test func cellsFollowTheMaskOldestFirst() throws {
         let r = try ReceptionReply.parse(lines: Self.head + ["2,\(Self.mac2),Cellar,6,4,101101"])
         #expect(r.rows[0].cells == [true, false, true, true, false, true])

@@ -22,12 +22,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 ## Priority 2: Configuration and Control (Score 28–33)
 
 
-- [ ] Signal strength statistics in the macOS reception strip
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/ReceptionReply.swift, macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, macos/RlcdCompanion/Tests/RlcdProtocolTests/
-  Goal: Needs "Signal strength statistics in the console command RECEPTION". Parse the optional columns `rssi_min`, `rssi_mean` and `rssi_max` (`nil` for an empty field and for the old 6-column header). Show `<min> / <mean> / <max> dBm` beside each strip. Show the weak signal advice also when the mean is below -90 dBm.
-  Test: Add parser tests for the new fixture, the old fixture, an empty field and a bad number (`ParseError.badLine`). Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
-  Rank: Score 33/40 (Use 6, Setup 8, Harmony 9, Safety 10, Effort S)
-
 - [ ] Command availability from HELP in the macOS app
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/HelpReply.swift, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, macos/RlcdCompanion/Tests/RlcdProtocolTests/HelpReplyTests.swift
   Goal: The app learns transport rules only from an `ERR` reply. Parse the `HELP` reply into `HelpReply` (word, `usb`, `ble`, `write`, `card`). Send `HELP` and `CONFIG ble_console` once after each new link. Disable each button whose command the active link refuses. Show the reason, for example `USB only` or `Needs ble_console=2`. Keep all buttons active when the panel gives no `HELP` reply.

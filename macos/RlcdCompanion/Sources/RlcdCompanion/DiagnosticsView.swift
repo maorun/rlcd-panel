@@ -526,7 +526,10 @@ struct DiagnosticsView: View {
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Slot \(row.slot): \(row.received) of \(row.scans) scans received")
                         Text(row.scans > 0 ? "\(row.received)/\(row.scans)" : "--").font(.caption.monospacedDigit())
-                        if row.isWeak {
+                        if let text = row.rssiText {
+                            Text(text).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        if row.isWeak || ReceptionWatch.hasWeakMean(row) {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                                 .accessibilityLabel("Weak reception")
                         }
