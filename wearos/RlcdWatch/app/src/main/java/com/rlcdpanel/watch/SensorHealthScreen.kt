@@ -28,6 +28,8 @@ import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import com.rlcdpanel.watch.console.BleConsoleClient
+import com.rlcdpanel.watch.protocol.CalibrationAgeRow
+import com.rlcdpanel.watch.protocol.CalibrationAgeSummary
 import com.rlcdpanel.watch.protocol.HelpReply
 import com.rlcdpanel.watch.protocol.ChimeCommand
 import com.rlcdpanel.watch.protocol.ConsoleReply
@@ -347,7 +349,9 @@ fun SensorHealthScreen(
     onReplaceSlot: () -> Unit = {},
     versionState: VersionReadState = VersionReadState(),
     onReadVersion: () -> Unit = {},
-    onShareReport: () -> Unit = {}
+    onShareReport: () -> Unit = {},
+    /** Rows of the last `CALIB AGE` read; null before a read. The oldest one shows above the `Calibrate` chip. */
+    calibrationAge: List<CalibrationAgeRow>? = null
 ) {
     val listState = rememberScalingLazyListState()
     MaterialTheme {
@@ -401,6 +405,16 @@ fun SensorHealthScreen(
                         colors = ChipDefaults.secondaryChipColors(),
                         label = { Text("Co-location check", fontSize = 12.sp, maxLines = 1) }
                     )
+                }
+                CalibrationAgeSummary.oldestLine(calibrationAge) { CalibrationAgeSummary.sensorName(it, panelConfig) }?.let { line ->
+                    item {
+                        Text(
+                            text = line,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(0.85f)
+                        )
+                    }
                 }
                 item {
                     Chip(

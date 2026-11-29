@@ -53,7 +53,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests with the fake `Storage`: a commit writes the old text to `config.bak`, a first commit without a file writes no backup, a restore applies the old values, a missing backup gives `ERR NO_BACKUP` and a failed write keeps both files. Update the `HELP` fixture. Run the host unit tests and `arduino-cli compile rlcd_panel`.
   Rank: Score 31/40 (Use 5, Setup 9, Harmony 8, Safety 9, Effort M)
 
-- [ ] Calibration age warning in the Android and Wear OS apps
+- [x] Calibration age warning in the Android and Wear OS apps
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/service/, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt
   Goal: Needs "Calibration age in the Android calibration screen". Post one Android notification `Calibrate <name>` for each sensor above 365 days, at most once in 30 days for each sensor. Open the calibration screen from the notification. On the watch, show the oldest age in the sensor health screen.
   Test: Add unit tests with an injected clock for the 30 day gate, an empty date and an empty slot. Run `gradle testDebugUnitTest assembleDebug` in both projects.
