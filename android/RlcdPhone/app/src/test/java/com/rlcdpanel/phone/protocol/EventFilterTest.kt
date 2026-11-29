@@ -40,7 +40,7 @@ class EventFilterTest {
     fun filtersFixtureByCategories() {
         assertEquals(EventFilter.Category.CLIMATE, EventFilter.category("HEAT_TILE"))
         val log = EventsReply.parse(fixtureLines())
-        assertEquals(23, log.rows.size)
+        assertEquals(24, log.rows.size)
         assertEquals(0, log.dropped)
 
         val alerts = EventFilter.apply(log.rows, setOf(EventFilter.Category.ALERTS))
@@ -53,7 +53,7 @@ class EventFilterTest {
         assertEquals(4, power.size)
 
         val config = EventFilter.apply(log.rows, setOf(EventFilter.Category.CONFIG))
-        assertEquals(2, config.size)
+        assertEquals(3, config.size)
 
         val other = EventFilter.apply(log.rows, setOf(EventFilter.Category.OTHER))
         assertEquals(3, other.size)
@@ -83,7 +83,7 @@ class EventFilterTest {
     fun emptySetKeepsAllRowsAndPreservesOrder() {
         val log = EventsReply.parse(fixtureLines())
         val filtered = EventFilter.apply(log.rows, emptySet())
-        assertEquals(23, filtered.size)
+        assertEquals(24, filtered.size)
         assertEquals(log.rows, filtered)
     }
 

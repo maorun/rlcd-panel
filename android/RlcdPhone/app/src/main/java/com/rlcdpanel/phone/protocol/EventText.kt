@@ -105,6 +105,11 @@ object EventText {
                 else if (key == null) "Config set: key #$index"
                 else "Config set: $key (${if (transport == 0) "USB" else "BLE"})"
             }
+            "CONFIG_RESTORE" -> when (d) {
+                0x0000 -> "Config restored (USB)"
+                0x0100 -> "Config restored (BLE)"
+                else -> raw
+            }
             "POWER_SOURCE" -> when (d) {
                 1 -> "USB power connected"
                 0 -> "Battery power"

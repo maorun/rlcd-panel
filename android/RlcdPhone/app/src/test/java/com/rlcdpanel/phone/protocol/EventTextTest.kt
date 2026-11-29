@@ -148,6 +148,13 @@ class EventTextTest {
     }
 
     @Test
+    fun configRestoreGivesTransport() {
+        assertEquals("Config restored (USB)", EventText.describe(row("CONFIG_RESTORE", 0x0000)))
+        assertEquals("Config restored (BLE)", EventText.describe(row("CONFIG_RESTORE", 0x0100)))
+        assertEquals("CONFIG_RESTORE,512", EventText.describe(row("CONFIG_RESTORE", 0x0200)))
+    }
+
+    @Test
     fun clockSetGivesActionAndTransport() {
         assertEquals("Clock set (USB)", EventText.describe(row("CLOCK_SET", 0x0000)))
         assertEquals("RTC trimmed (BLE)", EventText.describe(row("CLOCK_SET", 0x0101)))

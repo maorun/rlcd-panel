@@ -8,11 +8,11 @@ import Foundation
 
     @Test func rowCountOfEachCategory() throws {
         let rows = try sampleRows()
-        #expect(rows.count == 24)
+        #expect(rows.count == 25)
         #expect(EventFilter.apply(rows, [.alerts]).count == 3)
         #expect(EventFilter.apply(rows, [.sensors]).count == 10)
         #expect(EventFilter.apply(rows, [.power]).count == 4)
-        #expect(EventFilter.apply(rows, [.config]).count == 2)
+        #expect(EventFilter.apply(rows, [.config]).count == 3)
         #expect(EventFilter.apply(rows, [.other]).count == 4)
         #expect(EventFilter.apply(rows, [.alerts, .power]).count == 7)
     }

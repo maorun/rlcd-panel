@@ -16,7 +16,7 @@ public enum EventFilter {
         .sensors: ["SLOT_ASSIGN", "SLOT_RELEASE", "SLOT_STALE", "SHTC3_FAULT", "SENSOR_BATTERY", "JUMP_DROP", "SCAN_FAULT", "RECEPTION_LOW", "SENSOR_DRIFT", "SENSOR_STUCK"],
         .climate: ["WINDOW_OPEN", "WALL_DAMP", "DRY_AIR", "HEAT_TILE"],
         .power: ["RESET", "POWER_SOURCE", "SD_FAULT"],
-        .config: ["CONFIG_LOAD", "CONFIG_SET", "NTP_SYNC", "MUTE_CHANGE"],
+        .config: ["CONFIG_LOAD", "CONFIG_SET", "CONFIG_RESTORE", "NTP_SYNC", "MUTE_CHANGE"],
     ]
 
     /// The category of an event name; each name outside the lists is `other`.

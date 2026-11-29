@@ -135,6 +135,10 @@ public enum EventText {
             guard (0...0xFFFF).contains(d), transport <= 1 else { return raw }
             guard ConfigSchema.firmwareKeys.indices.contains(index) else { return "Config set: key #\(index)" }
             return "Config set: \(ConfigSchema.firmwareKeys[index]) (\(transport == 0 ? "USB" : "BLE"))"
+        case "CONFIG_RESTORE":
+            // Detail high byte is the transport (0 USB, 1 BLE); the low byte is unused and must be 0.
+            guard d == 0 || d == 0x0100 else { return raw }
+            return "Config restored (\(d == 0 ? "USB" : "BLE"))"
         case "SD_FAULT":
             guard let status = sdStatuses[d] else { return raw }
             return d == 1 ? "SD card OK" : "SD card fault: \(status)"

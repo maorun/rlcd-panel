@@ -164,6 +164,15 @@ private func row(_ event: String, _ detail: Int) -> EventRow {
         #expect(EventText.describe(row("MUTE_CHANGE", 0x0102)) == "Chime snoozed (USB)")
         #expect(EventText.describe(row("MUTE_CHANGE", 0x0302)) == "MUTE_CHANGE,770")
         #expect(EventText.describe(row("MUTE_CHANGE", 0x0003)) == "MUTE_CHANGE,3")
+    }
+
+    @Test func configRestoreShowsTheTransport() {
+        #expect(EventText.describe(row("CONFIG_RESTORE", 0x0000)) == "Config restored (USB)")
+        #expect(EventText.describe(row("CONFIG_RESTORE", 0x0100)) == "Config restored (BLE)")
+        #expect(EventText.describe(row("CONFIG_RESTORE", 0x0200)) == "CONFIG_RESTORE,512")
+    }
+
+    @Test func clockSetAndSensorFaultTexts() {
         #expect(EventText.describe(row("CLOCK_SET", 0x0000)) == "Clock set (USB)")
         #expect(EventText.describe(row("CLOCK_SET", 0x0101)) == "RTC trimmed (BLE)")
         #expect(EventText.describe(row("CLOCK_SET", 0x0002)) == "CLOCK_SET,2")
@@ -321,7 +330,7 @@ private func row(_ event: String, _ detail: Int) -> EventRow {
         let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
             .filter { !$0.hasPrefix("CRC32") }
         let rows = try EventsReply.parse(lines: lines)
-        #expect(rows.count == 24)
+        #expect(rows.count == 25)
         #expect(rows[0] == EventRow(time: "2026-11-18 09:00:00", event: "EVENTS_DROPPED", detail: 0))
         let texts = rows.dropFirst().map(EventText.describe)
         #expect(texts[0] == "reset PANIC (abnormal)")
@@ -339,6 +348,7 @@ private func row(_ event: String, _ detail: Int) -> EventRow {
         #expect(texts[19] == "Slot 3 reading jump dropped")
         #expect(texts[20] == "BLE scan start failed")
         #expect(texts[21] == "Window open in Slot 1")
-        #expect(texts[22] == "FUTURE_EVENT,7")
+        #expect(texts[22] == "Config restored (BLE)")
+        #expect(texts[23] == "FUTURE_EVENT,7")
     }
 }

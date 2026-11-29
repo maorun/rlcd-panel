@@ -113,6 +113,13 @@ class EventTextTest {
     }
 
     @Test
+    fun configRestoreGivesTransport() {
+        assertEquals("Config restored (USB)", EventText.describe(row("CONFIG_RESTORE", 0x0000)))
+        assertEquals("Config restored (BLE)", EventText.describe(row("CONFIG_RESTORE", 0x0100)))
+        assertEquals("CONFIG_RESTORE,512", EventText.describe(row("CONFIG_RESTORE", 0x0200)))
+    }
+
+    @Test
     fun clockSetGivesActionAndTransport() {
         assertEquals("Clock set (USB)", EventText.describe(row("CLOCK_SET", 0x0000)))
         assertEquals("RTC trimmed (BLE)", EventText.describe(row("CLOCK_SET", 0x0101)))
@@ -136,7 +143,7 @@ class EventTextTest {
         assertEquals(8, state.visibleRows.size)
         assertEquals(log.rows.last(), state.visibleRows.first())
         assertEquals(log.rows[log.rows.size - 8], state.visibleRows.last())
-        assertEquals(listOf("FUTURE_EVENT", "WINDOW_OPEN", "SCAN_FAULT"), state.visibleRows.take(3).map { it.event })
+        assertEquals(listOf("FUTURE_EVENT", "CONFIG_RESTORE", "WINDOW_OPEN"), state.visibleRows.take(3).map { it.event })
     }
 
     @Test
