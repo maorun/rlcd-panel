@@ -40,9 +40,20 @@ public struct ReceptionWatch {
         return "Check the sensor battery"
     }
 
+    /// A mean RSSI of the `RECEPTION` reply below this value (in dBm) gives the move advice at any rate.
+    public static let weakMeanBelowDbm = -90
+
+    /// True when the mean RSSI of the row is below `weakMeanBelowDbm`.
+    public static func hasWeakMean(_ row: ReceptionRow) -> Bool {
+        guard let mean = row.rssiMean else { return false }
+        return mean < weakMeanBelowDbm
+    }
+
     /// Advice for one `RECEPTION` row. The weak rule is `ReceptionRow.isWeak` (exact compare), so the strip
     /// warning symbol and the text always agree. An unknown RSSI (no `STATUS` read) gives the battery text.
+    /// A mean RSSI below -90 dBm gives the move advice also at a good rate.
     public static func advice(for row: ReceptionRow, rssi: Int?) -> String? {
+        if hasWeakMean(row) { return "Move the sensor nearer to the panel" }
         guard row.isWeak else { return nil }
         return advice(rate: row.percent, rssi: rssi)
     }
