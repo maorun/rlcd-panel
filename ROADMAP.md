@@ -41,7 +41,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add report tests with the shared fixture, with a missing reply and with an empty date. Run `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest` in both Android projects.
   Rank: Score 31/40 (Use 4, Setup 8, Harmony 9, Safety 10, Effort S)
 
-- [ ] Log file check in the macOS archive view
+- [x] Log file check in the macOS archive view
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/LogArchive.swift, macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift, macos/RlcdCompanion/Sources/RlcdCompanion/ArchiveView.swift, macos/RlcdCompanion/Tests/RlcdProtocolTests/LogArchiveTests.swift
   Goal: Add `VerifyReply` for `VERIFY name=<name> rows=<N> bad=<N> first_bad=<line|-->`. Add a `Check card files` button to `ArchiveView` on the USB link. Send `VERIFY` for each listed file in sequence. Show rows, bad rows and the first bad line in the file list. Mark a file with bad rows. Stop the run on a lost link.
   Test: Add parser tests against `tests/fixtures/verify_reply_sample.txt`, for `first_bad=--` and for a bad number. Add a plan test that sends one `VERIFY` for each listed file. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.

@@ -123,6 +123,8 @@ public enum SlotAssignment {
     public static let defaultTimeoutSeconds = 10
     /// `SELFTEST` runs a 1 s microphone window, a 1 s BLE scan and a card mount.
     public static let selfTestTimeoutSeconds = 20
+    /// `VERIFY` mounts the card and reads the whole file before the first reply byte.
+    public static let verifyTimeoutSeconds = 60
     /// `NTP SYNC` blocks the panel for about 14 s.
     public static let ntpSyncTimeoutSeconds = 30
     /// `NTP SYNC` answers `ERR NOT_OVER_BLE` on BLE: send it on the USB serial link only.
@@ -137,6 +139,7 @@ public enum SlotAssignment {
         case .scan: return scanTimeoutSeconds
         case .ntpSync: return ntpSyncTimeoutSeconds
         case .selfTest: return selfTestTimeoutSeconds
+        case .verify: return verifyTimeoutSeconds
         default: return defaultTimeoutSeconds
         }
     }

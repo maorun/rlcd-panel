@@ -43,6 +43,80 @@ public enum ListReply {
     }
 }
 
+/// The `VERIFY` reply: `VERIFY name=<name> rows=<N> bad=<N> first_bad=<line|-->`.
+public struct VerifyReply: Equatable, Sendable {
+    public let name: String
+    public let rows: Int
+    public let bad: Int
+    /// 1-based file line of the first bad row (the header is line 1); `nil` for `--`.
+    public let firstBad: Int?
+
+    public init(name: String, rows: Int, bad: Int, firstBad: Int?) {
+        self.name = name
+        self.rows = rows
+        self.bad = bad
+        self.firstBad = firstBad
+    }
+
+    public var hasBadRows: Bool { bad > 0 }
+
+    /// True when an `ERR` reply ends the whole check run. `ERR NO_FILE` and `ERR READ_FAILED` end one file only;
+    /// `ERR NO_CARD`, `ERR NOT_OVER_BLE` and the other errors would repeat for each file.
+    public static func errorEndsRun(_ status: String) -> Bool {
+        status != "ERR NO_FILE" && status != "ERR READ_FAILED"
+    }
+
+    /// One line after the `CRC32` check. A name outside the firmware patterns, a missing field and a
+    /// bad number throw `ParseError.badLine`; an empty reply or a second line throw too.
+    public static func parse(lines: [String]) throws -> VerifyReply {
+        guard let line = lines.first else { throw ParseError.missingLine("VERIFY") }
+        guard lines.count == 1 else { throw ParseError.badLine(lines[1]) }
+        let parts = line.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 5, parts[0] == "VERIFY" else { throw ParseError.badLine(line) }
+        var values: [String: String] = [:]
+        for part in parts.dropFirst() {
+            guard let eq = part.firstIndex(of: "=") else { throw ParseError.badLine(line) }
+            values[String(part[..<eq])] = String(part[part.index(after: eq)...])
+        }
+        guard let name = values["name"], LogArchive.isValidName(name),
+              let rows = number(values["rows"]), let bad = number(values["bad"]),
+              let first = values["first_bad"] else { throw ParseError.badLine(line) }
+        if first == "--" {
+            guard bad == 0 else { throw ParseError.badLine(line) } // bad rows need a first bad line
+            return VerifyReply(name: name, rows: rows, bad: bad, firstBad: nil)
+        }
+        guard let firstLine = number(first), firstLine >= 1, bad > 0 else { throw ParseError.badLine(line) }
+        return VerifyReply(name: name, rows: rows, bad: bad, firstBad: firstLine)
+    }
+
+    private static func number(_ text: String?) -> Int? {
+        guard let text, !text.isEmpty, text.utf8.count <= 9, text.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }) else { return nil }
+        return Int(text)
+    }
+}
+
+/// The state of one file in a card check run (`Check card files`).
+public enum ArchiveCheck: Equatable, Sendable {
+    case done(VerifyReply)
+    case failed(String)
+
+    /// Row text of the file list, for example `5 rows, 2 bad, first bad line 4`.
+    public var text: String {
+        switch self {
+        case let .done(r):
+            guard r.hasBadRows else { return "\(r.rows) rows, OK" }
+            let first = r.firstBad.map { ", first bad line \($0)" } ?? ""
+            return "\(r.rows) rows, \(r.bad) bad\(first)"
+        case let .failed(reason): return "not checked: \(reason)"
+        }
+    }
+
+    public var isBad: Bool {
+        if case let .done(r) = self { return r.hasBadRows }
+        return false
+    }
+}
+
 /// Names, download plan and safe storage of the SD card log archive on the Mac.
 public enum LogArchive {
     enum Period: Equatable {
@@ -90,6 +164,11 @@ public enum LogArchive {
             }
             return isCurrent || localSizes[file.name] != file.bytes
         }
+    }
+
+    /// One `VERIFY` for each listed file, in the order of the card.
+    public static func verifyCommands(for files: [LogFile]) -> [ConsoleCommand] {
+        files.filter { isValidName($0.name) }.map { .verify($0.name) }
     }
 
     /// Sizes of the archive files in a folder. Other files and temporary files are ignored.

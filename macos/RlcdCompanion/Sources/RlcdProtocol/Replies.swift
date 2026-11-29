@@ -725,6 +725,8 @@ public enum ConsoleCommand: Equatable {
     case selfTest
     case list
     case dump(String)
+    /// `VERIFY <name>`: checks the rows of one log file on the card (USB only).
+    case verify(String)
     case time
     case timeSet(Date)
     case beep(Int)
@@ -941,6 +943,7 @@ public enum ConsoleCommand: Equatable {
         case .screen: return "SCREEN"
         case .list: return "LIST"
         case let .dump(name): return LogArchive.isValidName(name) ? "DUMP \(name)" : nil
+        case let .verify(name): return LogArchive.isValidName(name) ? "VERIFY \(name)" : nil
         case .time: return "TIME"
         case let .timeSet(date):
             guard let formatted = PanelClock.format(date: date) else { return nil }

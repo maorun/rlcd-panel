@@ -15,6 +15,8 @@ struct ArchiveView: View {
                 HStack {
                     Button("List card files") { model.listArchive() }
                         .disabled(!model.canArchive)
+                    Button("Check card files") { model.verifyArchive() }
+                        .disabled(!model.canArchive || model.archiveFiles.isEmpty || model.isCheckingArchive)
                     Button("Choose folder…") { chooseFolder() }
                     Button("Show daily charts") { model.dailySource = .card; model.dailyFolder = model.archiveFolder.map(DailyLog.load(from:)) }
                         .disabled(model.archiveFolder == nil)
@@ -28,7 +30,7 @@ struct ArchiveView: View {
                     Button("Download selected") { model.downloadSelected() }
                         .disabled(!model.canArchive || model.archiveFolder == nil || model.archiveSelection.isEmpty)
                     if model.transport != .usb {
-                        Text("LIST and DUMP need the USB serial link.").font(.caption).foregroundStyle(.secondary)
+                        Text("LIST, DUMP and VERIFY need the USB serial link.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Text(model.archiveFolder?.path ?? "No folder chosen")
@@ -42,6 +44,10 @@ struct ArchiveView: View {
                         HStack {
                             Text(file.name).font(.system(.caption, design: .monospaced))
                             Spacer()
+                            if let check = model.archiveChecks[file.name] {
+                                Text((check.isBad ? "⚠ " : "") + check.text).font(.caption)
+                                    .foregroundStyle(check.isBad ? Color.orange : Color.secondary)
+                            }
                             Text("\(file.bytes) B").foregroundStyle(.secondary)
                         }
                     }
