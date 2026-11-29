@@ -826,7 +826,7 @@ class MainActivity : ComponentActivity() {
 
     /** Sends the diagnostics report as text. Names and MACs stay hidden; the report holds no Wi-Fi data. */
     private fun shareDiagnosticsReport() {
-        val text = DiagnosticsReport.build(versionState.reply, healthState.status, lastRejects, selfTest = selfTestState.reply, reception = receptionState.rows.takeIf { receptionState.hasReply })
+        val text = DiagnosticsReport.build(versionState.reply, healthState.status, lastRejects, selfTest = selfTestState.reply, reception = receptionState.rows.takeIf { receptionState.hasReply }, calibrationAge = calibState.age)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
@@ -1812,7 +1812,7 @@ class MainActivity : ComponentActivity() {
         stopSaltWatch(SaltProgress.StopReason.VIEW_CLOSED)
         consoleClient.cancel()
         pendingConsoleAction = null
-        calibState = CalibrationState(reference = calibState.reference, frsiRoom = calibState.frsiRoom, frsiWall = calibState.frsiWall, frsiHours = calibState.frsiHours, spreadHours = calibState.spreadHours, checks = calibState.checks, checkResults = calibState.checkResults)
+        calibState = CalibrationState(reference = calibState.reference, frsiRoom = calibState.frsiRoom, frsiWall = calibState.frsiWall, frsiHours = calibState.frsiHours, spreadHours = calibState.spreadHours, checks = calibState.checks, checkResults = calibState.checkResults, age = calibState.age, ageError = calibState.ageError)
         showCalib = false
         showHealth = true
     }
@@ -2202,6 +2202,8 @@ class MainActivity : ComponentActivity() {
         versionState = VersionState()
         selfTestState = SelfTestRunState()
         receptionState = ReceptionStripState()
+        // The age rows belong to this panel link; the diagnostics report must not show them after the health view closes.
+        calibState = calibState.copy(age = null, ageError = null)
         configState = configState.copy(isReading = false, message = null)
         showHealth = false
         if (!scanPermissionDenied && !BleScanService.isScanning.value) ensurePermissionAndStart()

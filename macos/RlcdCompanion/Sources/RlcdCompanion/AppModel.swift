@@ -825,7 +825,8 @@ final class AppModel: ConsoleLinkDelegate {
             appVersion: version, link: reportLink,
             includeNames: reportIncludeNamesAtStart,
             sections: reportSections + (selfTestResult == nil ? [] : [.init(command: ConsoleCommand.selfTest.line ?? "SELFTEST", result: .success(selfTestLines))]),
-            reception: receptionResult)
+            reception: receptionResult,
+            calibrationAge: calibAgeResult)
         reportSections = []
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

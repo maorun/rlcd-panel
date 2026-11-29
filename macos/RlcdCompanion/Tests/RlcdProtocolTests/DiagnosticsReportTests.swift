@@ -278,4 +278,39 @@ private func sections(
         #expect(l.contains("## RECEPTION"))
         #expect(l.last == "## RECEPTION")
     }
+
+    private func ageReply() throws -> CalibrationAgeReply {
+        try CalibrationAgeReply.parse(lines: fixture("calib_age_reply_sample.txt").filter { !$0.hasPrefix("CRC32") })
+    }
+
+    @Test func calibrationAgeSectionHoldsOneLineForEachSensor() throws {
+        let shown = lines(DiagnosticsReport.build(appVersion: "1.2", link: .usb, includeNames: true, sections: [], calibrationAge: try ageReply()))
+        let at = shown.firstIndex(of: "## Calibration age")!
+        #expect(shown[at + 1] == "Hall: 2026-11-20 (8 days)")
+        #expect(shown[at + 2] == "Cellar: 2026-11-28 (0 days)")
+        #expect(shown[at + 3] == "Sensor 2: 2025-11-27 (366 days)")
+        #expect(shown[at + 4] == "Sensor 3: not calibrated")
+        #expect(shown.count - at - 1 == 11)
+        let hidden = lines(DiagnosticsReport.build(appVersion: "1.2", link: .usb, includeNames: false, sections: [], calibrationAge: try ageReply()))
+        #expect(hidden.contains("<hidden>: 2026-11-20 (8 days)"))
+        #expect(!hidden.joined().contains("Cellar"))
+    }
+
+    @Test func calibrationAgeLineWithoutDayCountShowsDateOnly() throws {
+        let rows = ["BEGIN CALIB AGE", CalibrationAgeReply.header, "0,,2026-11-20,"] + (1...10).map { "\($0),,," }
+        let reply = try CalibrationAgeReply.parse(lines: rows)
+        let l = lines(DiagnosticsReport.build(appVersion: "1.2", link: .usb, includeNames: false, sections: [], calibrationAge: reply))
+        #expect(l[l.firstIndex(of: "## Calibration age")! + 1] == "Sensor 0: 2026-11-20")
+    }
+
+    @Test func reportWithoutCalibrationAgeHasNoSection() {
+        let text = DiagnosticsReport.build(appVersion: "1.2", link: .usb, includeNames: false, sections: sections())
+        #expect(!text.contains("Calibration age"))
+    }
+
+    @Test func calibrationAgeSectionFollowsReceptionSection() throws {
+        let rec = try ReceptionReply.parse(lines: fixture("reception_reply_sample.txt").filter { !$0.hasPrefix("CRC32") })
+        let l = lines(DiagnosticsReport.build(appVersion: "1.2", link: .usb, includeNames: false, sections: [], reception: rec, calibrationAge: try ageReply()))
+        #expect(l.firstIndex(of: "## RECEPTION")! < l.firstIndex(of: "## Calibration age")!)
+    }
 }

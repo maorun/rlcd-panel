@@ -163,4 +163,41 @@ class DiagnosticsReportTest {
         assertTrue(text.contains("slot 1 -- 12/24"))
         assertFalse(lines(text).takeLast(2).contains("not read"))
     }
+
+    @Test
+    fun calibrationAgeSectionHoldsOneLineForEachSensor() {
+        val rows = CalibrationAgeReply.parse(frame("calib_age_reply_sample.txt"))
+        val l = lines(DiagnosticsReport.build(version, status, rejects, includeNames = true, calibrationAge = rows))
+        val at = l.indexOf("## Calibration age")
+        assertEquals("Hall: 2026-11-20 (8 days)", l[at + 1])
+        assertEquals("Cellar: 2026-11-28 (0 days)", l[at + 2])
+        assertEquals("Sensor 2: 2025-11-27 (366 days)", l[at + 3])
+        assertEquals("Sensor 3: not calibrated", l[at + 4])
+        assertEquals(11, l.size - at - 1)
+        val hidden = DiagnosticsReport.build(version, status, rejects, calibrationAge = rows)
+        assertTrue(hidden.contains("<hidden>: 2026-11-20 (8 days)"))
+        assertFalse(hidden.contains("Cellar"))
+    }
+
+    @Test
+    fun reportWithoutCalibrationAgeHasNoSection() {
+        assertFalse(DiagnosticsReport.build(version, status, rejects).contains("Calibration age"))
+    }
+
+    @Test
+    fun calibrationAgeSectionFollowsReception() {
+        val text = DiagnosticsReport.build(
+            version, status, rejects,
+            reception = ReceptionReply.parse(frame("reception_reply_sample.txt")),
+            calibrationAge = CalibrationAgeReply.parse(frame("calib_age_reply_sample.txt"))
+        )
+        assertTrue(text.indexOf("## RECEPTION") < text.indexOf("## Calibration age"))
+    }
+
+    @Test
+    fun calibrationAgeLineWithoutDayCountShowsDateOnly() {
+        val rows = listOf(CalibrationAgeRow(sensor = 4, name = "", date = "2026-11-20", days = null))
+        val l = lines(DiagnosticsReport.build(version, status, rejects, calibrationAge = rows))
+        assertEquals("Sensor 4: 2026-11-20", l[l.indexOf("## Calibration age") + 1])
+    }
 }

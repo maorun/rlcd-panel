@@ -35,7 +35,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add `HelpReplyTest` in both projects against `tests/fixtures/help_reply_sample.txt` for each level and a missing reply. Run `gradle testDebugUnitTest assembleDebug` in both projects, `./scripts/check-protocol-sync.sh` and `./scripts/check-protocol-sync.sh --self-test`.
   Rank: Score 32/40 (Use 5, Setup 8, Harmony 10, Safety 9, Effort M)
 
-- [ ] Calibration age section in the companion diagnostics reports
+- [x] Calibration age section in the companion diagnostics reports
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/DiagnosticsReport.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/DiagnosticsReport.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/DiagnosticsReport.kt, the three `DiagnosticsReport` tests
   Goal: Add a section `Calibration age` to each diagnostics report. Write one line for each sensor (`<name>: <date> (<N> days)`, `not calibrated` for an empty date). Leave the section out when no `CALIB AGE` reply exists. Keep the order of the other sections.
   Test: Add report tests with the shared fixture, with a missing reply and with an empty date. Run `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest` in both Android projects.
