@@ -31568,6 +31568,16 @@ struct FakeCalibDates {
     ++writes;
     return true;
   }
+  int clears = 0;
+  bool fail_clear = false;
+  bool clear(uint8_t sensor) {
+    if (fail_clear) {
+      return false;
+    }
+    value[sensor] = 0;
+    ++clears;
+    return true;
+  }
 };
 
 static RtcTime calibNow(uint16_t year, uint8_t month, uint8_t day) {
@@ -31767,6 +31777,85 @@ void testCalibrationAge() {
     s5.limit = 30;
     TestRunner::showCalibAge(s5, cfg, nvs, calibNow(2026, 11, 28));
     assert(s5.out.find("CRC32") == std::string::npos);
+  }
+}
+
+// SLOT REPLACE removes the calibration date of the replaced slot only after the file write succeeded.
+void testSlotReplaceClearsCalibrationDate() {
+  const std::string old_config = "slot1_mac=AA:BB:CC:DD:EE:01\nslot2_mac=AA:BB:CC:DD:EE:02\n";
+  auto fill = [](FakeCalibDates& nvs) {
+    for (size_t i = 0; i < CalibrationAge::SENSOR_COUNT; ++i) {
+      nvs.value[i] = 20261100U + static_cast<uint32_t>(i) + 1U;
+    }
+  };
+  auto run = [&](FakeConsoleStorage& storage, FakeSink& sink, FakeCalibDates& nvs, const char* text) {
+    SerialCommand c;
+    assert(parseText(text, c) == SerialParseStatus::OK);
+    RtcTime now = calibNow(2026, 11, 28);
+    CalibrationAgeRecorder<FakeCalibDates> rec(nvs, now);
+    return TestRunner::replaceSlot(storage, sink, c, [](const char*, size_t) {}, &rec);
+  };
+  // success: only the date of slot 2 (sensor 2) goes, CALIB AGE shows it empty
+  {
+    FakeCalibDates nvs;
+    fill(nvs);
+    FakeConsoleStorage storage;
+    storage.has_config = true;
+    storage.config_text = old_config;
+    FakeSink sink;
+    assert(run(storage, sink, nvs, "SLOT REPLACE 2 AA:BB:CC:DD:EE:09"));
+    assert(nvs.clears == 1 && nvs.value[2] == 0);
+    for (size_t i = 0; i < CalibrationAge::SENSOR_COUNT; ++i) {
+      assert(i == 2 || nvs.value[i] == 20261100U + i + 1U);
+    }
+    DeviceConfig cfg;
+    FakeSink age;
+    TestRunner::showCalibAge(age, cfg, nvs, calibNow(2026, 11, 28));
+    assert(age.out.find("\n2,,,\n") != std::string::npos && age.out.find("\n1,,2026-11-02,") != std::string::npos);
+  }
+  // duplicate MAC, no card, failed writes: the date stays
+  {
+    FakeCalibDates nvs;
+    fill(nvs);
+    FakeConsoleStorage storage;
+    storage.has_config = true;
+    storage.config_text = old_config;
+    FakeSink dup;
+    assert(!run(storage, dup, nvs, "SLOT REPLACE 2 AA:BB:CC:DD:EE:01") && dup.out == "ERR DUPLICATE_MAC\n");
+    FakeConsoleStorage nocard;
+    nocard.card = false;
+    FakeSink nc;
+    assert(!run(nocard, nc, nvs, "SLOT REPLACE 2 AA:BB:CC:DD:EE:09") && nc.out == "ERR NO_CARD\n");
+    FakeConsoleStorage bad;
+    bad.has_config = true;
+    bad.config_text = old_config;
+    bad.fail = FakeConsoleStorage::Fail::WRITE;
+    FakeSink wf;
+    assert(!run(bad, wf, nvs, "SLOT REPLACE 2 AA:BB:CC:DD:EE:09") && wf.out == "ERR WRITE_FAILED\n");
+    assert(nvs.clears == 0 && nvs.value[2] == 20261103U);
+  }
+  // a failing NVS clear does not fail the command
+  {
+    FakeCalibDates nvs;
+    fill(nvs);
+    nvs.fail_clear = true;
+    FakeConsoleStorage storage;
+    storage.has_config = true;
+    storage.config_text = old_config;
+    FakeSink sink;
+    assert(run(storage, sink, nvs, "SLOT REPLACE 2 AA:BB:CC:DD:EE:09") && sink.out == "OK SLOT REPLACE 2\n");
+    assert(nvs.clears == 0 && nvs.value[2] == 20261103U && storage.config_text.find("AA:BB:CC:DD:EE:09") != std::string::npos);
+  }
+  // an oversized config.ini (ERR TOO_LARGE): the date stays
+  {
+    FakeCalibDates nvs;
+    fill(nvs);
+    FakeConsoleStorage storage;
+    storage.has_config = true;
+    storage.config_text.assign(DeviceConfigParser::MAX_FILE_SIZE + 8, '#');
+    FakeSink sink;
+    assert(!run(storage, sink, nvs, "SLOT REPLACE 2 AA:BB:CC:DD:EE:09") && sink.out == "ERR TOO_LARGE\n");
+    assert(nvs.clears == 0 && nvs.value[2] == 20261103U);
   }
 }
 
@@ -33102,6 +33191,7 @@ testSerialConfigNegativeSmallOffset();
   testRebootCommand();
   testCalibrationAge();
   testCalibrationAgeHelpers();
+  testSlotReplaceClearsCalibrationDate();
   testRtcTrimStatusLine();
   testRtcDriftIntervalPersistence();
   testDiagnosticsRtcDriftLine();

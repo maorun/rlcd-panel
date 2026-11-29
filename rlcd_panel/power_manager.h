@@ -1999,6 +1999,19 @@ public:
     prefs.end();
     return ok;
   }
+
+  // Removes the date of one sensor (SLOT REPLACE): the age reads as unknown. A missing key counts as success.
+  bool clear(uint8_t sensor) const {
+    Preferences prefs;
+    if (!prefs.begin("rlcd", false)) {
+      return false;
+    }
+    char key[16];
+    snprintf(key, sizeof(key), "cal_d%u", static_cast<unsigned>(sensor));
+    const bool ok = !prefs.isKey(key) || prefs.remove(key);
+    prefs.end();
+    return ok;
+  }
 };
 
 static_assert(ESP_SLEEP_WAKEUP_UNDEFINED == 0, "wakeup cause mapping");

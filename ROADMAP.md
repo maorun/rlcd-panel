@@ -19,7 +19,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [ ] Clear the calibration date of a slot in SLOT REPLACE
+- [x] Clear the calibration date of a slot in SLOT REPLACE
   Location: rlcd_panel/serial_console.h (`SerialConsoleRunner::replaceSlot`, `CalibrationStamper`), rlcd_panel/power_manager.h (`CalibDateStore`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp
   Goal: `SLOT REPLACE` writes the default offsets and the default gain of a new sensor, but the NVS key `cal_d<N>` keeps the date of the old sensor. `CALIB AGE`, `SELFTEST` and the `CAL <N>D` line then show a wrong age. Remove the key `cal_d<N>` after a successful file write, so the slot shows an unknown date. A failed write keeps the key. Add `bool clear(uint8_t sensor)` to `CalibDateStore` and to the fake store of the host tests.
   Test: Add host tests with the fake store: a successful replace clears only the date of slot N, `ERR DUPLICATE_MAC`, `ERR NO_CARD` and `ERR WRITE_FAILED` keep the date, and the next `CALIB AGE` reply has an empty `date` field for slot N. Run the host unit tests and `arduino-cli compile rlcd_panel`.
