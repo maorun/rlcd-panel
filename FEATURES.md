@@ -4764,3 +4764,13 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `tests/fixtures/reception_rssi_reply_sample.txt` holds the new reply. `reception_reply_sample.txt` stays the 6-column sample of the old app parsers.
 - Host tests cover the shift of the ring with the mask, the mean of the received scans only, the empty fields, the RTC round trip, each rejected byte and the fixture.
 - Validation: host unit tests (246 suites), `./scripts/generate-display-preview.sh` and `arduino-cli compile rlcd_panel` passed locally. The app parsers are not changed in this step.
+
+## Calibration age warning in the macOS app
+
+- **Code:** `macos/RlcdCompanion/Sources/RlcdProtocol/Calibration.swift` (`CalibrationAgeWatch`), `macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift`, `DiagnosticsView.swift`, `macos/RlcdCompanion/Tests/RlcdProtocolTests/CalibrationAgeWatchTests.swift`
+- The diagnostics refresh (`AppModel.refreshDiagnostics`) sends `CALIB AGE` as its last command, because older firmware answers `ERR UNKNOWN` and the handler clears the queue. Each parsed reply goes to `AppModel.checkCalibrationAgeNotifications`.
+- `CalibrationAgeWatch.due(reply:status:)` returns the sensors (0 to 10) that need a notice: the age is above 365 days (`CalibrationAgeRow.isOld`) and the `STATUS` state is `OK`, `STALE` or `BATLOW`. An empty slot, a row without days and a missing `STATUS` give no notice. A sensor that got a notice stays quiet for 30 days (`repeatDays`); the notice date of each sensor is stored as epoch seconds in `UserDefaults` (key `calibrationAgeNotice.<sensor>`, `PinStore`). A skipped sensor does not use up its notice. The clock is injected.
+- The notification (id `rlcd_panel_calib_age_<sensor>`, title `RLCD Panel Calibration`) names the room (`EventText.roomName`) and the age. It posts only with `notificationsEnabled`.
+- `DiagnosticsView` shows a `Calibrate` button in each sensor health row with an age above 365 days. `AppModel.openCalibration(sensor:)` selects the sensor as `calibrationReference` and asks the view to show `CalibrationView`.
+- Tests: `CalibrationAgeWatchTests` (first notice, no notice inside 30 days, new notice after 30 days, empty slot, missing status, empty days, 365 days, separate dates per sensor).
+- Validation: `swift test` ran in a temporary copy of the `RlcdProtocol` target and its tests; `CalibrationAgeWatchTests` pass. The app target does not compile on this machine (`SwiftUIMacros` plugin missing, error in `ScannerView.swift`, not in this change); CI runs `swift test` and `swift build -c release`.
