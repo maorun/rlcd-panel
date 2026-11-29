@@ -21,7 +21,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -36,6 +40,7 @@ import com.rlcdpanel.phone.protocol.DaysRow
 import com.rlcdpanel.phone.protocol.MoldRoomSummary
 import com.rlcdpanel.phone.protocol.MoldSummary
 import com.rlcdpanel.phone.protocol.PanelConfig
+import com.rlcdpanel.phone.protocol.YearOverview
 import java.util.Locale
 
 /** Result of one `DAYS` read: the rows (oldest first), or a text that tells why there are none. */
@@ -249,6 +254,7 @@ fun DaysScreen(
     selectedRows: Int,
     selectedSensor: Int,
     panelConfig: PanelConfig,
+    storedRows: List<DaysRow> = emptyList(),
     onSelectRows: (Int) -> Unit,
     onSelectSensor: (Int) -> Unit,
     onRead: () -> Unit,
@@ -259,6 +265,8 @@ fun DaysScreen(
     val outline = MaterialTheme.colorScheme.outline
     val markColor = MaterialTheme.colorScheme.tertiary
     val sensor = DaysChartModel.effectiveSensor(state.rows, selectedSensor)
+    var yearTab by rememberSaveable { mutableStateOf(false) }
+    var yearChoice by rememberSaveable { mutableStateOf<Int?>(null) }
     val moldCards = remember(state.rows, panelConfig) { DaysMoldCards.cards(state.rows, panelConfig) }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
@@ -288,12 +296,23 @@ fun DaysScreen(
                 }
             }
             item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !yearTab, onClick = { yearTab = false }, label = { Text("Tage") })
+                    FilterChip(selected = yearTab, onClick = { yearTab = true }, label = { Text("Jahr") })
+                }
+            }
+            item {
                 Text(
                     "Liest DAYS <N> über die BLE-Konsole, eine Zeile je Tag. Das Panel braucht USB-Strom, ble_console 1 oder 2 und eine MicroSD-Karte.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
             state.message?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+            if (yearTab) {
+                yearItems(storedRows, selectedSensor, yearChoice, panelConfig, onSelectSensor) { yearChoice = it }
+                item { Spacer(modifier = Modifier.height(24.dp)) }
+                return@LazyColumn
+            }
             items(moldCards, key = { it.sensor }) { room ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -361,6 +380,51 @@ fun DaysScreen(
                 item { Text("Keine Werte in den gelesenen Tagen", style = MaterialTheme.typography.bodyMedium) }
             }
             item { Spacer(modifier = Modifier.height(24.dp)) }
+        }
+    }
+}
+
+/** The `Jahr` tab: the months of one year for one sensor from the local store. A month without rows is a gap. */
+private fun androidx.compose.foundation.lazy.LazyListScope.yearItems(
+    stored: List<DaysRow>,
+    selectedSensor: Int,
+    selectedYear: Int?,
+    panelConfig: PanelConfig,
+    onSelectSensor: (Int) -> Unit,
+    onSelectYear: (Int) -> Unit
+) {
+    val sensor = DaysChartModel.effectiveSensor(stored, selectedSensor)
+    val years = YearOverview.years(stored)
+    val year = if (selectedYear in years) selectedYear else years.firstOrNull()
+    if (sensor == null || year == null) {
+        item { Text("Noch keine gespeicherten Tage. Erst Tage lesen.", style = MaterialTheme.typography.bodyMedium) }
+        return
+    }
+    item {
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DaysReply.sensors(stored).forEach { s ->
+                FilterChip(selected = s == sensor, onClick = { onSelectSensor(s) }, label = { Text(panelConfig.tileName(s)) })
+            }
+        }
+    }
+    if (years.size > 1) item {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            years.forEach { y -> FilterChip(selected = y == year, onClick = { onSelectYear(y) }, label = { Text("$y") }) }
+        }
+    }
+    val months = YearOverview.months(stored, sensor, year)
+    items(months, key = { it.month }) { m ->
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("%04d-%02d, %s".format(year, m.month, panelConfig.tileName(sensor)), style = MaterialTheme.typography.titleMedium)
+                if (m.isGap) {
+                    Text("Keine Daten", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text("${m.days} Tage, ${YearOverview.rangeText(m)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Schimmelstunden: ${YearOverview.hoursText(m.moldHours)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Hitzestunden: ${YearOverview.hoursText(m.heatHours)}", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
     }
 }
