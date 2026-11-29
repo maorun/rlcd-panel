@@ -1834,6 +1834,8 @@ inline SelfTestOutcome SelfTestChecks::calibration(const uint32_t* dates, size_t
 struct CalibrationStamper {
   virtual ~CalibrationStamper() = default;
   virtual void stamp(uint16_t sensor_mask) = 0;
+  // SLOT REPLACE: the new sensor of a slot has no calibration date. Called once after a successful file write.
+  virtual void forget(uint8_t sensor) = 0;
 };
 
 template <typename Store>
@@ -1842,6 +1844,7 @@ struct CalibrationAgeRecorder : CalibrationStamper {
   const RtcTime& now;
   CalibrationAgeRecorder(Store& s, const RtcTime& t) : store(s), now(t) {}
   void stamp(uint16_t sensor_mask) override { CalibrationAge::record(store, sensor_mask, now); }
+  void forget(uint8_t sensor) override { store.clear(sensor); }
 };
 
 template <typename Storage, typename Sink>
@@ -4121,8 +4124,10 @@ public:
   // one file write. `apply(const char* text, size_t len)` runs after the new file is in place and takes the new config over
   // (PersistentState::replaceSlotByUser); the reply "OK SLOT REPLACE <N>" follows it. "ERR DUPLICATE_MAC" when the file gives
   // the MAC to another slot, "ERR NO_CARD", "ERR WRITE_FAILED" or "ERR TOO_LARGE": no apply, no state change. True on success.
+  // With `stamper` set, the NVS calibration date of the slot is removed after the apply step (a failed clear does not fail the command).
   template <typename Apply>
-  static bool replaceSlot(Storage& storage, Sink& sink, const SerialCommand& command, Apply apply) {
+  static bool replaceSlot(Storage& storage, Sink& sink, const SerialCommand& command, Apply apply,
+                          CalibrationStamper* stamper = nullptr) {
     uint8_t mac[DeviceConfig::MAC_BYTES];
     if (command.kind != SerialCommandKind::SLOT_REPLACE || command.reference < 1 || command.reference > DeviceConfig::SLOT_COUNT ||
         !DeviceConfigParser::parseMac(command.set_value, strlen(command.set_value), mac) || DeviceConfig::macIsZero(mac)) {
@@ -4186,6 +4191,11 @@ public:
       return false;
     }
     apply(from, from_len);
+    if (stamper != nullptr) {
+      // Slot N is sensor N: its old date no longer applies. The date goes after apply(): a reset between the two steps keeps
+      // the old date (a stale age, no wrong state), and a failed NVS clear has no error channel (the reply stays OK).
+      stamper->forget(static_cast<uint8_t>(command.reference));
+    }
     char line[40];
     snprintf(line, sizeof(line), "OK SLOT REPLACE %u\n", static_cast<unsigned>(command.reference));
     send(sink, line);

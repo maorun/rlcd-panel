@@ -1974,6 +1974,8 @@ void setup() {
       if (!g_rtc.readTime(replace_now)) {
         replace_now = g_rtc_time;
       }
+      CalibDateStore replace_dates; // NVS: the date of the old sensor goes after the file write
+      CalibrationAgeRecorder<CalibDateStore> replace_stamper(replace_dates, replace_now);
       Runner::replaceSlot(console_storage, sink, command, [&replace_now, &command](const char* text, size_t len) {
         DeviceConfig loaded;
         const ConfigParseResult parsed = DeviceConfigParser::parse(text, len, loaded);
@@ -1983,7 +1985,7 @@ void setup() {
         portEXIT_CRITICAL(&g_registry_mux);
         setSdStatusLogged(SdStatus::OK, replace_now);
         g_power_config = PowerManager::powerConfig(config(), g_state.battery, quietHours(), g_rtc_time);
-      });
+      }, &replace_stamper);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::BEEP) {
       Es8311Hal beep_hal;
       Runner::beep(sink, beep_hal, command.reference,
