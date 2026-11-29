@@ -2262,7 +2262,7 @@ onApply = { applySpread(it) }
             pendingMoldRead || pendingTailRead || tailState.isReading || moldState.isReading || pendingSaltRead || saltState.isReading ||
             pendingFrsiRead || frsiState.isReading || frsiState.isApplying || pendingSpreadRead || spreadState.isReading || pendingCalibRead ||
             pendingTodayRead || todayState.isReading || selfTestState.isRunning || clockState.isReadingClock || chimeState.isTesting ||
-            rtcTrimState.isBusy || slotClearState.isSending || slotSwapState.isSending || calibState.isReading || calibState.isApplying || calibState.isReadingAge ||
+            rtcTrimState.isBusy || slotClearState.isSending || slotSwapState.isSending || calibState.isReading || calibState.isApplying || calibState.isReadingAge || calibState.isReadingAge ||
             spreadState.isApplying || alertLimitState.isBusy || eventState.isReading || consoleClient.isRunning
 
     private fun hasConsolePermission(): Boolean =
