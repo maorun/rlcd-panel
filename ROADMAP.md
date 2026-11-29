@@ -67,7 +67,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 3: Display and Logging (Score 22–27)
 
-- [ ] Full 31 rows in the console command DAYS
+- [x] Full 31 rows in the console command DAYS
   Location: rlcd_panel/sd_logger.h (`SdLogCodec::collectDailyTailRows`, `DAYS_BYTES`), rlcd_panel/serial_console.h (`SerialConsoleRunner::showDays`), tests/test_firmware_logic.cpp
   Goal: A `daily_v7` row has up to 580 bytes, so the 16384-byte window holds fewer than 31 rows. Read a second window before the first one when the first window gives fewer than N rows and does not reach the file start. Join a line that crosses the two windows. Keep the reply format and the read limit of 32768 bytes for each file.
   Test: Add host tests with a fake file of 31 rows of 580 bytes: assert `BEGIN DAYS 31`, the oldest-first order and no duplicated row at the window border. Keep the tests of the short file and the previous year. Run the host unit tests.
