@@ -51,6 +51,8 @@ struct SystemInfo {
   uint16_t heat_tiles = 0;      // PersistentState::heat_tiles: bit 0 onboard, bits 1 to 10 slots, shows the "H" badge
   uint16_t stuck_tiles = 0;     // PersistentState::stuck_tiles: bit 0 onboard, bits 1 to 10 slots, shows the "F" badge
   bool show_firmware = true;   // diagnostics view draws the "FW <version> <hash>" line (tests switch it off)
+  bool show_calibration = true; // diagnostics view draws the "CAL <N>D" line (tests switch it off)
+  int32_t calib_oldest_days = -1; // age in days of the oldest calibration date of a sensor with a reading; negative shows "CAL --"
   bool config_from_sd = false; // true: settings come from /sdcard/config.ini
   uint8_t config_rejected = 0; // rejected config.ini lines; above 0 shows "(N ERR)"
   LoopbackResult loopback;     // last speaker to microphone test of this wake cycle
@@ -189,6 +191,12 @@ public:
   static constexpr size_t FW_VERSION_CHARS = 12;
   static constexpr size_t FW_HASH_CHARS = 7;
   static constexpr size_t FW_LINE_CHARS = 24;
+  // Diagnostics: oldest calibration age "CAL <N>D" (scale 1, 7 px high) right-aligned to x = 392 at y = 138 to 144,
+  // below the firmware line (ends y = 133) and above the percentile line (y = 148); the heap line ends at x = 214
+  // and y = 138. Widest: "CAL 99999D" = 10 glyphs = 60 px (x = 332).
+  static constexpr uint16_t CAL_RIGHT = 392;
+  static constexpr uint16_t CAL_Y = 138;
+  static constexpr size_t CAL_LINE_CHARS = 10;
   static constexpr uint16_t LOOPBACK_Y = 260; // diagnostics: speaker to microphone test line
   static constexpr uint16_t MIC_TEST_Y = 224; // diagnostics: microphone self-test line
   static constexpr uint16_t PERCENTILE_X = 240; // diagnostics: "L10/L90" text (scale 1) right of "SD FREE"
@@ -1784,6 +1792,23 @@ public:
     return static_cast<size_t>(n) < capacity ? static_cast<size_t>(n) : capacity - 1;
   }
 
+  // "CAL <N>D" for the oldest calibration age in days (saturates at 99999); a negative value (no date, untrusted
+  // clock) gives "CAL --". Returns the text length; out has CAL_LINE_CHARS + 1 bytes at least.
+  static size_t formatCalibrationAge(int32_t days, char* out, size_t capacity) {
+    if (out == nullptr || capacity == 0) return 0;
+    int n;
+    if (days < 0) {
+      n = snprintf(out, capacity, "CAL --");
+    } else {
+      n = snprintf(out, capacity, "CAL %ldD", static_cast<long>(days > 99999 ? 99999 : days));
+    }
+    if (n < 0) {
+      out[0] = '\0';
+      return 0;
+    }
+    return static_cast<size_t>(n) < capacity ? static_cast<size_t>(n) : capacity - 1;
+  }
+
   // Left edge of the firmware line of a text with `length` glyphs (6 px each).
   static uint16_t firmwareLineX(size_t length) {
     const size_t width = length * 6;
@@ -1961,6 +1986,12 @@ public:
       char fw[FW_LINE_CHARS + 1];
       const size_t fw_len = formatFirmwareLine(FIRMWARE_VERSION, RLCD_GIT_HASH, fw, sizeof(fw));
       fb.drawText(firmwareLineX(fw_len), FW_Y, fw, 1, true);
+    }
+
+    if (info.show_calibration) {
+      char cal[CAL_LINE_CHARS + 1];
+      const size_t cal_len = formatCalibrationAge(info.calib_oldest_days, cal, sizeof(cal));
+      fb.drawText(static_cast<uint16_t>(CAL_RIGHT - cal_len * 6), CAL_Y, cal, 1, true);
     }
 
     // Active alerts (scale 1) in the free column right of the cycle, battery and runtime lines.

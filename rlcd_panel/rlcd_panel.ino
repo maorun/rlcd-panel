@@ -519,6 +519,12 @@ void renderDashboard() {
   info.alert_mask = g_state.alert_mask;
   if (g_mode_controller.mode() == DisplayMode::SYSTEM_DIAGNOSTICS) { // only this view draws the alert lines
     info.alert_tiles = AlertEvaluator::triggerTiles(g_onboard_reading, snapshot, MAX_SWITCHBOT_SENSORS, nowMs(), alertLimits());
+    // NVS dates of the calibration age: read only for this view, in one NVS session.
+    CalibDateStore calib_store;
+    uint32_t calib_dates[CalibrationAge::SENSOR_COUNT];
+    CalibrationAge::loadDates(calib_store, calib_dates);
+    const uint16_t calib_mask = CalibrationAge::readingMask(snapshot, MAX_SWITCHBOT_SENSORS);
+    info.calib_oldest_days = CalibrationAge::oldestDays(calib_dates, CalibrationAge::SENSOR_COUNT, g_rtc_time, calib_mask);
   }
 
   DashboardView::renderMode(
@@ -1842,16 +1848,13 @@ void setup() {
               calib_now.valid = false;
             }
             CalibDateStore calib_store; // NVS only
-            uint32_t dates[CalibrationAge::SENSOR_COUNT] = {0};
-            uint16_t mask = 1u; // the onboard sensor always has a reading
-            for (size_t s = 0; s < CalibrationAge::SENSOR_COUNT; ++s) {
-              if (!calib_store.load(static_cast<uint8_t>(s), dates[s])) {
-                dates[s] = 0;
-              }
-              if (s >= 1 && g_state.registry.slot(s - 1).valid) {
-                mask |= static_cast<uint16_t>(1u << s);
-              }
+            uint32_t dates[CalibrationAge::SENSOR_COUNT];
+            CalibrationAge::loadDates(calib_store, dates);
+            SwitchBotReading slots[MAX_SWITCHBOT_SENSORS];
+            for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
+              slots[i] = g_state.registry.slot(i);
             }
+            const uint16_t mask = CalibrationAge::readingMask(slots, MAX_SWITCHBOT_SENSORS);
             return SelfTestChecks::calibration(dates, CalibrationAge::SENSOR_COUNT, calib_now, mask);
           });
       if (!over_ble) {

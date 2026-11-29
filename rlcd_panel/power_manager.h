@@ -1972,6 +1972,22 @@ public:
     return true;
   }
 
+  // All dates in one NVS session (the diagnostics view and SELFTEST read every sensor). A missing key and a bad value both read
+  // as 0, like load().
+  bool loadAll(uint32_t* dates, size_t count) const {
+    Preferences prefs;
+    if (dates == nullptr || !prefs.begin("rlcd", false)) {
+      return false;
+    }
+    for (size_t s = 0; s < count; ++s) {
+      char key[16];
+      snprintf(key, sizeof(key), "cal_d%u", static_cast<unsigned>(s));
+      dates[s] = prefs.getUInt(key, 0);
+    }
+    prefs.end();
+    return true;
+  }
+
   bool save(uint8_t sensor, uint32_t ymd) const {
     Preferences prefs;
     if (!prefs.begin("rlcd", false)) {

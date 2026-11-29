@@ -5040,6 +5040,133 @@ void testDiagnosticsFirmwareLine() {
   assert(DashboardView::FW_Y + 7 <= DashboardView::PERCENTILE_Y);
 }
 
+void testDiagnosticsCalibrationAgeLine() {
+  char text[DashboardView::CAL_LINE_CHARS + 1];
+  // Text of each case: no date and an untrusted clock give "CAL --" (days -1).
+  assert(DashboardView::formatCalibrationAge(-1, text, sizeof(text)) == 6 && strcmp(text, "CAL --") == 0);
+  assert(DashboardView::formatCalibrationAge(-7, text, sizeof(text)) == 6 && strcmp(text, "CAL --") == 0);
+  assert(DashboardView::formatCalibrationAge(0, text, sizeof(text)) == 6 && strcmp(text, "CAL 0D") == 0);
+  assert(DashboardView::formatCalibrationAge(42, text, sizeof(text)) == 7 && strcmp(text, "CAL 42D") == 0);
+  assert(DashboardView::formatCalibrationAge(99999, text, sizeof(text)) == 10 && strcmp(text, "CAL 99999D") == 0);
+  assert(DashboardView::formatCalibrationAge(1000000, text, sizeof(text)) == 10 && strcmp(text, "CAL 99999D") == 0); // saturates
+  assert(DashboardView::formatCalibrationAge(5, text, 4) == 3 && strcmp(text, "CAL") == 0); // short buffer
+
+  // Oldest age of the sensors with a reading.
+  RtcTime now;
+  now.valid = true;
+  now.year = 2026;
+  now.month = 11;
+  now.day = 29;
+  uint32_t dates[CalibrationAge::SENSOR_COUNT] = {0};
+  dates[0] = 20261119; // 10 days
+  dates[3] = 20250101; // oldest, but no reading in the mask below
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, now, 0x005) == 10); // sensor 2 has no date
+  dates[2] = 20261029; // 31 days
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, now, 0x005) == 31);
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, now, 0x001) == 10);
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, now, 0x008) == 697); // sensor 3 with a reading
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, now, 0x000) == -1);  // no reading at all
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, now, 0x002) == -1);  // reading without a date
+  assert(CalibrationAge::oldestDays(nullptr, CalibrationAge::SENSOR_COUNT, now, 0x001) == -1);
+  RtcTime bad = now;
+  bad.valid = false;
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, bad, 0x005) == -1); // untrusted time
+  bad = now;
+  bad.oscillator_stopped = true;
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, bad, 0x005) == -1);
+  uint32_t future[CalibrationAge::SENSOR_COUNT] = {0};
+  future[0] = 20271231; // a date in the future counts as today
+  assert(CalibrationAge::oldestDays(future, CalibrationAge::SENSOR_COUNT, now, 0x001) == 0);
+  future[0] = 20261332; // an impossible date is no date
+  assert(CalibrationAge::oldestDays(future, CalibrationAge::SENSOR_COUNT, now, 0x001) == -1);
+  RtcTime early = now;
+  early.year = 2024; // before the trusted years
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, early, 0x005) == -1);
+  RtcTime late = now;
+  late.year = 2100; // after the trusted years
+  assert(CalibrationAge::oldestDays(dates, CalibrationAge::SENSOR_COUNT, late, 0x005) == -1);
+
+  // Pixel position: the box lies between the firmware line and the percentile line; only the box differs.
+  BatteryReading battery;
+  battery.valid = true;
+  battery.voltage_v = 3.9f;
+  battery.percentage = 70;
+  SystemInfo off;
+  off.shtc3.nack = 65535;
+  off.shtc3.crc = 65535;
+  off.shtc3.short_reads = 65535;
+  off.cycle_tenths = 99999;
+  off.alert_mask = 0xFF;
+  off.show_calibration = false;
+  SystemInfo wide = off;
+  wide.show_calibration = true;
+  wide.calib_oldest_days = 99999; // widest text
+  SystemInfo none = wide;
+  none.calib_oldest_days = -1;
+  St7305Framebuffer a, b, c;
+  DashboardView::renderDiagnostics(a, battery, off, "12:00");
+  DashboardView::renderDiagnostics(b, battery, wide, "12:00");
+  DashboardView::renderDiagnostics(c, battery, none, "12:00");
+  const uint16_t right = DashboardView::CAL_RIGHT;
+  const uint16_t y0 = DashboardView::CAL_Y, y1 = y0 + 7;
+  assert(y0 > DashboardView::FW_Y + 7);                  // below the firmware line
+  assert(y1 <= DashboardView::PERCENTILE_Y);             // above the percentile line
+  assert(y0 >= 124 + 14);                                // below the heap line (scale 2)
+  assert(right - DashboardView::CAL_LINE_CHARS * 6 > 10 + 17 * 12); // right of "HEAP: 9999 KB FREE"
+  // Worst case for the neighbours: SD fault text and the longest noise, alert and runtime texts. Only the CAL box differs.
+  SystemInfo busy = off;
+  busy.sd_status = SdStatus::MOUNT_FAILED;
+  busy.noise.valid = true;
+  busy.noise.levels_valid = true;
+  busy.noise.l10_rms = 32767;
+  busy.noise.l90_rms = 32767;
+  busy.show_calibration = false;
+  SystemInfo busy_cal = busy;
+  busy_cal.show_calibration = true;
+  busy_cal.calib_oldest_days = 99999;
+  St7305Framebuffer d, e;
+  DashboardView::renderDiagnostics(d, battery, busy, "12:00");
+  DashboardView::renderDiagnostics(e, battery, busy_cal, "12:00");
+  {
+    char busy_text[DashboardView::CAL_LINE_CHARS + 1];
+    const size_t busy_len = DashboardView::formatCalibrationAge(99999, busy_text, sizeof(busy_text));
+    const uint16_t bx0 = static_cast<uint16_t>(DashboardView::CAL_RIGHT - busy_len * 6);
+    for (uint16_t y = 0; y < St7305Framebuffer::HEIGHT; ++y) {
+      for (uint16_t x = 0; x < St7305Framebuffer::WIDTH; ++x) {
+        const bool inside = x >= bx0 && x < DashboardView::CAL_RIGHT && y >= DashboardView::CAL_Y && y < DashboardView::CAL_Y + 7;
+        if (!inside) assert(d.getPixel(x, y) == e.getPixel(x, y));
+        const bool margin = x + 1 >= bx0 && x < DashboardView::CAL_RIGHT + 1 && y + 1 >= DashboardView::CAL_Y && y < DashboardView::CAL_Y + 8;
+        if (margin && !inside) assert(!d.getPixel(x, y)); // no other text in the margin of the box
+      }
+    }
+  }
+  struct Case { const SystemInfo* info; const St7305Framebuffer* fb; };
+  const Case cases[2] = {{&wide, &b}, {&none, &c}};
+  for (const Case& k : cases) {
+    const size_t len = DashboardView::formatCalibrationAge(k.info->calib_oldest_days, text, sizeof(text));
+    const uint16_t x0 = static_cast<uint16_t>(right - len * 6);
+    St7305Framebuffer ref;
+    ref.clear(false);
+    ref.drawText(x0, y0, text, 1, true);
+    size_t ink = 0;
+    for (uint16_t y = 0; y < St7305Framebuffer::HEIGHT; ++y) {
+      for (uint16_t x = 0; x < St7305Framebuffer::WIDTH; ++x) {
+        const bool inside = x >= x0 && x < right && y >= y0 && y < y1;
+        if (inside) {
+          assert(k.fb->getPixel(x, y) == ref.getPixel(x, y)); // exactly the glyphs of the text
+          ink += k.fb->getPixel(x, y) ? 1 : 0;
+        } else {
+          assert(k.fb->getPixel(x, y) == a.getPixel(x, y)); // nothing else changes
+        }
+        // the box with a 1 px margin holds no other text of the view
+        const bool margin = x + 1 >= x0 && x < right + 1 && y + 1 >= y0 && y < y1 + 1;
+        if (margin && !inside) assert(!a.getPixel(x, y));
+      }
+    }
+    assert(ink > 20);
+  }
+}
+
 void testDiagnosticsPercentileLineBounds() {
   BatteryReading battery;
   battery.valid = true;
@@ -7883,7 +8010,7 @@ void testDiagnosticsNtpLine() {
           preview::PREVIEW_SCENES[i].muted, preview::PREVIEW_SCENES[i].window, preview::PREVIEW_SCENES[i].wall, preview::PREVIEW_SCENES[i].identify, preview::PREVIEW_SCENES[i].weak);
     }
   }
-  assert(scene.crc32() == 0x2628b641u); // includes the "FW 1.0.0 unknown" line
+  assert(scene.crc32() == 0x5a17e914u); // includes the "FW 1.0.0 unknown" and "CAL 47D" lines
 }
 
 void testDiagnosticsSdFreeLine() {
@@ -31425,6 +31552,14 @@ struct FakeCalibDates {
     ymd = value[sensor];
     return readable;
   }
+  int load_all_calls = 0;
+  bool loadAll(uint32_t* dates, size_t count) {
+    ++load_all_calls;
+    for (size_t i = 0; i < count; ++i) {
+      dates[i] = value[i];
+    }
+    return readable;
+  }
   bool save(uint8_t sensor, uint32_t ymd) {
     if (fail_writes) {
       return false;
@@ -31442,6 +31577,25 @@ static RtcTime calibNow(uint16_t year, uint8_t month, uint8_t day) {
   t.month = month;
   t.day = day;
   return t;
+}
+
+void testCalibrationAgeHelpers() {
+  // loadDates reads once; an unreadable store gives all 0, so the age is unknown
+  FakeCalibDates fake;
+  fake.value[0] = 20261119;
+  uint32_t loaded[CalibrationAge::SENSOR_COUNT];
+  CalibrationAge::loadDates(fake, loaded);
+  assert(fake.load_all_calls == 1 && loaded[0] == 20261119 && loaded[1] == 0);
+  fake.readable = false;
+  CalibrationAge::loadDates(fake, loaded);
+  assert(fake.load_all_calls == 2 && loaded[0] == 0);
+  // readingMask: onboard always, slot s at bit s for a valid reading
+  SwitchBotReading slots[MAX_SWITCHBOT_SENSORS] = {};
+  assert(CalibrationAge::readingMask(slots, MAX_SWITCHBOT_SENSORS) == 0x001);
+  slots[0].valid = true;
+  slots[9].valid = true;
+  assert(CalibrationAge::readingMask(slots, MAX_SWITCHBOT_SENSORS) == (0x001 | 0x002 | 0x400));
+  assert(CalibrationAge::readingMask(nullptr, 0) == 0x001);
 }
 
 void testCalibrationAge() {
@@ -32552,6 +32706,7 @@ int main() {
   testNoisePercentilesText();
   testDiagnosticsPercentileLineBounds();
   testDiagnosticsFirmwareLine();
+  testDiagnosticsCalibrationAgeLine();
   testSdLogPercentileColumns();
   testSdLogV4FileNames();
   testSdLogNoiseColumns();
@@ -32946,6 +33101,7 @@ testSerialConfigNegativeSmallOffset();
   testNtpSyncCommand();
   testRebootCommand();
   testCalibrationAge();
+  testCalibrationAgeHelpers();
   testRtcTrimStatusLine();
   testRtcDriftIntervalPersistence();
   testDiagnosticsRtcDriftLine();
