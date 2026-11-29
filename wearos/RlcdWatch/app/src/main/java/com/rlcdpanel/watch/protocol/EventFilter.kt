@@ -18,7 +18,7 @@ object EventFilter {
         Category.SENSORS to setOf("SLOT_ASSIGN", "SLOT_RELEASE", "SLOT_STALE", "SHTC3_FAULT", "SENSOR_BATTERY", "JUMP_DROP", "SCAN_FAULT", "RECEPTION_LOW", "SENSOR_DRIFT", "SENSOR_STUCK"),
         Category.CLIMATE to setOf("WINDOW_OPEN", "WALL_DAMP", "DRY_AIR", "HEAT_TILE"),
         Category.POWER to setOf("RESET", "POWER_SOURCE", "SD_FAULT"),
-        Category.CONFIG to setOf("CONFIG_LOAD", "CONFIG_SET", "NTP_SYNC", "MUTE_CHANGE")
+        Category.CONFIG to setOf("CONFIG_LOAD", "CONFIG_SET", "CONFIG_RESTORE", "NTP_SYNC", "MUTE_CHANGE")
     )
 
     /** The category of an event name; each name outside the lists is `OTHER`. */

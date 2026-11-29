@@ -27,7 +27,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: Configuration and Control (Score 28–33)
 
-- [ ] Event text for CONFIG_RESTORE in the three apps
+- [x] Event text for CONFIG_RESTORE in the three apps
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/EventText.swift, macos/RlcdCompanion/Sources/RlcdProtocol/EventFilter.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/EventText.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/EventFilter.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/EventText.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/EventFilter.kt, tests/fixtures/events_reply_sample.txt
   Goal: The firmware records `EventCode::CONFIG_RESTORE` 29, but the three event logs show the raw text. Show `Config restored (<USB|BLE>)` from the high byte of the detail. Put the code in the `config` filter category with `CONFIG_SET`. Add one `CONFIG_RESTORE` row to the shared events fixture. Keep the Kotlin copies equal except the `package` line.
   Test: Add `EventText` tests in the three apps for detail `0x0000`, `0x0100` and an unknown transport byte (raw text). Run `swift test` in `macos/RlcdCompanion`, `gradle testDebugUnitTest` in both Android projects and `./scripts/check-protocol-sync.sh`.
