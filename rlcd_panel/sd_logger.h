@@ -1030,6 +1030,16 @@ public:
     return true;
   }
 
+  // The index after the first LF of a window that starts inside a line (the partial first line ends there); `len` when the window
+  // holds no LF. forEachTailLine and olderWindowSkip share it, so both agree on the line that crosses a window border.
+  static size_t afterFirstLineEnd(const char* buf, size_t len) {
+    size_t pos = 0;
+    while (pos < len && buf[pos] != '\n') {
+      ++pos;
+    }
+    return pos < len ? pos + 1 : len;
+  }
+
   // Walks the complete lines of a file tail and calls `visit(start, end)` for each (`end` is the newline position). `from_start` is
   // true when the buffer starts at the file start, else the first line is partial and skipped. A line without a newline at the
   // end is partial and skipped. One walker serves the history restore and the console command TAIL, so both apply the same rules.
@@ -1038,15 +1048,7 @@ public:
     if (buf == nullptr) {
       return;
     }
-    size_t pos = 0;
-    if (!from_start) {
-      while (pos < len && buf[pos] != '\n') {
-        ++pos;
-      }
-      if (pos < len) {
-        ++pos;
-      }
-    }
+    size_t pos = from_start ? 0 : afterFirstLineEnd(buf, len);
     while (pos < len) {
       size_t eol = pos;
       while (eol < len && buf[eol] != '\n') {
@@ -1343,7 +1345,19 @@ public:
   // ---- Console command DAYS: the newest rows of the daily files ----
 
   static constexpr size_t DAYS_MAX_ROWS = 31;  // largest N of "DAYS <N>"
-  static constexpr size_t DAYS_BYTES = 16384;  // read limit from the end of each file
+  static constexpr size_t DAYS_BYTES = 16384;  // one read window; DAYS reads up to two windows of each file (32768 bytes)
+
+  // The bytes that a second, older window skips from the file end: the first window (`len` bytes at the file end) starts inside a
+  // line, and collectRows skips that partial line up to its first LF. The older window ends right after this LF, so it holds the
+  // whole line that crosses the border and no row is read twice. Returns false when the first window holds no LF (no join).
+  static bool olderWindowSkip(const char* buf, size_t len, size_t& skip) {
+    const size_t after = afterFirstLineEnd(buf, len);
+    if (after == len) {
+      return false; // no LF, or the only LF ends the window: an older window would repeat the first one
+    }
+    skip = len - after;
+    return true;
+  }
 
   // Finds the valid daily rows of a file tail (same line rules as collectTailRows, row check by parseDailyRow) and keeps the
   // newest `capacity` of them in `spans`, oldest first. The span excludes the line end. Returns the count kept.
@@ -1917,16 +1931,22 @@ public:
 
   // The last `capacity` bytes of /<name> for the console command TAIL (see readFileTail). The card must be mounted.
   static int readTailBytes(const char* name, char* buf, size_t capacity, size_t& len, bool& whole) {
+    return readTailBytesAt(name, 0, buf, capacity, len, whole);
+  }
+
+  // Like readTailBytes, but the window ends `skip_from_end` bytes before the file end (the second window of DAYS).
+  static int readTailBytesAt(const char* name, size_t skip_from_end, char* buf, size_t capacity, size_t& len, bool& whole) {
     char path[SdLogCodec::MAX_PATH_SIZE];
     snprintf(path, sizeof(path), "/%s", name);
-    return readFileTail(path, buf, capacity, len, whole);
+    return readFileTail(path, skip_from_end, buf, capacity, len, whole);
   }
 
 private:
   // Reads the last `capacity` bytes of the file at `sd_path` (for example "/climate_v6_202611.csv", without the mount point) into
   // `buf`. Returns 0 for a read, 1 for a missing file or a directory and 2 for a read error. `len` is the byte count read;
   // `whole` is true when the bytes start at the file start. Mounts nothing: the caller holds the card.
-  static int readFileTail(const char* sd_path, char* buf, size_t capacity, size_t& len, bool& whole) {
+  // With `skip_from_end` above 0 the window ends that many bytes before the file end; `whole` is true when it reaches the file start.
+  static int readFileTail(const char* sd_path, size_t skip_from_end, char* buf, size_t capacity, size_t& len, bool& whole) {
     len = 0;
     whole = false;
     File file = SD_MMC.open(sd_path, FILE_READ);
@@ -1934,15 +1954,16 @@ private:
       return 1;
     }
     const size_t size = file.size();
-    const size_t want = size < capacity ? size : capacity;
+    const size_t end = skip_from_end >= size ? 0 : size - skip_from_end;
+    const size_t want = end < capacity ? end : capacity;
     int result = 0;
     if (want == 0) {
       whole = true;
-    } else if (!file.seek(size - want) || file.read(reinterpret_cast<uint8_t*>(buf), want) != want) {
+    } else if (!file.seek(end - want) || file.read(reinterpret_cast<uint8_t*>(buf), want) != want) {
       result = 2;
     } else {
       len = want;
-      whole = want == size;
+      whole = want == end;
     }
     file.close();
     return result;
@@ -1952,7 +1973,7 @@ private:
   static size_t readTail(const char* path, char* buf, size_t capacity, SdLogCodec::ClimateRowBuffer& out) {
     size_t n = 0;
     bool whole = false;
-    if (readFileTail(path + strlen(SdLogCodec::MOUNT_POINT), buf, capacity, n, whole) != 0) {
+    if (readFileTail(path + strlen(SdLogCodec::MOUNT_POINT), 0, buf, capacity, n, whole) != 0) {
       return 0;
     }
     return SdLogCodec::parseClimateTail(buf, n, whole, out);

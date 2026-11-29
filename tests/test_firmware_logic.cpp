@@ -11136,6 +11136,10 @@ struct FakeConsoleStorage {
   std::map<std::string, int> tail_read_count;
   int tail_reads = 0;
   int readTail(const char* name, char* buf, size_t capacity, size_t& len, bool& whole) {
+    return readTailAt(name, 0, buf, capacity, len, whole);
+  }
+  // The window of `capacity` bytes that ends `skip_from_end` bytes before the file end (DAYS reads a second, older window)
+  int readTailAt(const char* name, size_t skip_from_end, char* buf, size_t capacity, size_t& len, bool& whole) {
     ++tail_reads;
     len = 0;
     whole = false;
@@ -11154,11 +11158,16 @@ struct FakeConsoleStorage {
       it->second = swap_text;
     }
     const std::string& text = it->second;
-    len = std::min(capacity, text.size());
-    memcpy(buf, text.data() + (text.size() - len), len);
-    whole = len == text.size();
+    const size_t end = skip_from_end >= text.size() ? 0 : text.size() - skip_from_end;
+    len = std::min(capacity, end);
+    if (len > 0) {
+      memcpy(buf, text.data() + (end - len), len);
+    }
+    whole = len == end;
+    max_window_skip = std::max(max_window_skip, skip_from_end + len);
     return 0;
   }
+  size_t max_window_skip = 0; // the farthest byte from the file end that a read reached
   bool has_config = false;
   std::string config_text;
   bool has_tmp = false;
@@ -19375,6 +19384,133 @@ void testSerialDaysNonWholeWindowStopsTheChain() {
   const std::string body = "BEGIN DAYS 2\n" + header + daysRow(2026, 3, 4) + daysRow(2026, 3, 5);
   assert(out == body + crcLine(body));
   assert(storage.tail_read_count.count("daily_v5_2026.csv") == 0 && storage.tail_read_count.count("daily_v7_2025.csv") == 0);
+}
+
+namespace {
+// A daily_v7 row of `size` bytes (the LF included, 115 to 580): the first noise column holds filler that the parser ignores
+std::string wideDaysRow(int year, int month, int day, size_t size = 580) {
+  char t[24];
+  snprintf(t, sizeof(t), "%04d-%02d-%02d", year, month, day);
+  std::string row = std::string(t);
+  for (size_t c = 1; c < SdLogCodec::DAILY_COLUMNS; ++c) {
+    row += ',';
+    if (c == 1 + 6 * LOG_SOURCE_COUNT) {
+      row += std::string(size - 115, 'x');
+    }
+  }
+  row += "\n";
+  assert(row.size() == size);
+  WeekHistory::RestoreRow parsed;
+  assert(SdLogCodec::parseDailyRow(row.data(), row.size(), parsed));
+  return row;
+}
+} // namespace
+
+void testSerialDaysFullRowsAcrossTwoWindows() {
+  const std::string header = daysHeader();
+  // 31 rows of 580 bytes do not fit the first 16384-byte window: the second window adds the older rows
+  {
+    FakeConsoleStorage storage;
+    std::string file = header;
+    std::string expect = "BEGIN DAYS 31\n" + header;
+    for (int d = 1; d <= 31; ++d) {
+      file += wideDaysRow(2026, 3, d);
+      expect += wideDaysRow(2026, 3, d);
+    }
+    assert(file.size() > SdLogCodec::DAYS_BYTES);
+    storage.tail_files["daily_v7_2026.csv"] = file;
+    const std::string out = daysOutput(storage, 31, daysNow(2026));
+    assert(out == expect + crcLine(expect));
+    assert(storage.max_window_skip <= 2 * SdLogCodec::DAYS_BYTES); // at most 32768 bytes of the file
+    assert(storage.tail_read_count.count("daily_v7_2025.csv") == 0);
+  }
+  // The window border cuts a row at many byte offsets: the cut row joins, no row repeats or goes missing
+  for (size_t size = 540; size <= 580; ++size) {
+    FakeConsoleStorage storage;
+    std::string file = header;
+    std::string expect = "BEGIN DAYS 31\n" + header;
+    for (int d = 1; d <= 31; ++d) {
+      file += wideDaysRow(2026, 3, d, size);
+      expect += wideDaysRow(2026, 3, d, size);
+    }
+    storage.tail_files["daily_v7_2026.csv"] = file;
+    const std::string out = daysOutput(storage, 31, daysNow(2026));
+    assert(out == expect + crcLine(expect));
+  }
+  // A file above 32768 bytes: the newest 31 rows, the oldest rows stay unread
+  {
+    FakeConsoleStorage storage;
+    std::string file = header;
+    for (int d = 1; d <= 60; ++d) {
+      file += wideDaysRow(2026, 1 + (d - 1) / 28, 1 + (d - 1) % 28);
+    }
+    assert(file.size() > 2 * SdLogCodec::DAYS_BYTES);
+    storage.tail_files["daily_v7_2026.csv"] = file;
+    std::string expect = "BEGIN DAYS 31\n" + header;
+    for (int d = 30; d <= 60; ++d) {
+      expect += wideDaysRow(2026, 1 + (d - 1) / 28, 1 + (d - 1) % 28);
+    }
+    assert(daysOutput(storage, 31, daysNow(2026)) == expect + crcLine(expect));
+    assert(storage.max_window_skip <= 2 * SdLogCodec::DAYS_BYTES);
+  }
+  // CR LF rows join across the border like LF rows; the reply keeps LF
+  {
+    FakeConsoleStorage storage;
+    std::string file = header;
+    std::string expect = "BEGIN DAYS 31\n" + header;
+    for (int d = 1; d <= 31; ++d) {
+      std::string row = wideDaysRow(2026, 3, d, 579);
+      file += row.substr(0, row.size() - 1) + "\r\n";
+      expect += row;
+    }
+    storage.tail_files["daily_v7_2026.csv"] = file;
+    assert(daysOutput(storage, 31, daysNow(2026)) == expect + crcLine(expect));
+  }
+  // A failed read of the second window gives ERR READ_FAILED and unmounts the card
+  {
+    FakeConsoleStorage storage;
+    std::string file = header;
+    for (int d = 1; d <= 31; ++d) {
+      file += wideDaysRow(2026, 3, d);
+    }
+    storage.tail_files["daily_v7_2026.csv"] = file;
+    storage.fail_second_read_name = "daily_v7_2026.csv";
+    int open_mounts = -1;
+    assert(daysOutput(storage, 31, daysNow(2026), &open_mounts) == "ERR READ_FAILED\n");
+    assert(open_mounts == 0);
+  }
+  // A smaller N needs no second window
+  {
+    FakeConsoleStorage storage;
+    std::string file = header;
+    for (int d = 1; d <= 31; ++d) {
+      file += wideDaysRow(2026, 3, d);
+    }
+    storage.tail_files["daily_v7_2026.csv"] = file;
+    std::string expect = "BEGIN DAYS 5\n" + header;
+    for (int d = 27; d <= 31; ++d) {
+      expect += wideDaysRow(2026, 3, d);
+    }
+    assert(daysOutput(storage, 5, daysNow(2026)) == expect + crcLine(expect));
+    assert(storage.max_window_skip <= SdLogCodec::DAYS_BYTES);
+    assert(storage.tail_read_count["daily_v7_2026.csv"] == 2); // count and output, one window each
+  }
+  // The previous year file also uses the second window
+  {
+    FakeConsoleStorage storage;
+    storage.tail_files["daily_v7_2026.csv"] = header + wideDaysRow(2026, 1, 1);
+    std::string old_file = header;
+    for (int d = 1; d <= 40; ++d) {
+      old_file += wideDaysRow(2025, 11 + (d - 1) / 20, 1 + (d - 1) % 20);
+    }
+    storage.tail_files["daily_v7_2025.csv"] = old_file;
+    std::string expect = "BEGIN DAYS 31\n" + header;
+    for (int d = 11; d <= 40; ++d) {
+      expect += wideDaysRow(2025, 11 + (d - 1) / 20, 1 + (d - 1) % 20);
+    }
+    expect += wideDaysRow(2026, 1, 1);
+    assert(daysOutput(storage, 31, daysNow(2026)) == expect + crcLine(expect));
+  }
 }
 
 void testSerialDaysErrors() {
@@ -32845,6 +32981,7 @@ testSerialConfigNegativeSmallOffset();
   testSerialDaysRows();
   testSerialDaysDailyV5Fallback();
   testSerialDaysNonWholeWindowStopsTheChain();
+  testSerialDaysFullRowsAcrossTwoWindows();
   testSerialDaysErrors();
   testSerialDaysFixture();
   testSerialTailFixture();

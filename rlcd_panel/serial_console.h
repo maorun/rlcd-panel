@@ -1518,6 +1518,8 @@ struct SerialStatusSnapshot {
 // path. Interfaces:
 //   Storage: bool mount(); void unmount(); size_t listLogs(SerialLogEntry*, size_t cap);
 //            int readTail(const char* name, char* buf, size_t capacity, size_t& len, bool& whole) (TAIL and DAYS only);
+//            int readTailAt(const char* name, size_t skip_from_end, char* buf, size_t capacity, size_t& len, bool& whole)
+//            (DAYS only: the same read for a window that ends skip_from_end bytes before the file end);
 //            bool openLog(const char* name, uint32_t& size); size_t read(uint8_t*, size_t);
 //            void closeLog(); uint64_t totalBytes(); uint64_t usedBytes();
 //   Sink:    size_t write(const uint8_t*, size_t); returns the count written. A short count
@@ -2695,10 +2697,13 @@ public:
 
   // Sends the newest `count` rows (1 to 31) of the daily files as CSV (see DAYS above). The sources run from the newest to the
   // oldest: daily_v7, daily_v6 and daily_v5 of the current year, then the same three of the previous year. The next source is read
-  // only while fewer than `count` rows are found and the window of the last file that exists reaches its start (no gap). A missing
-  // file is skipped; a read error ends the command. One file sits in the buffer at a time, so the rows are sent oldest source first
-  // and each source except the last read one is read again. A daily_v6 row (94 columns) gets 11 empty heat_h fields, a daily_v5 row
-  // (83 columns) gets 22 empty dry_h and heat_h fields.
+  // only while fewer than `count` rows are found and the windows of the last file that exists reach its start (no gap). A missing
+  // file is skipped; a read error ends the command. A full daily row has up to 580 bytes, so the first 16384-byte window of a file
+  // can hold fewer than 31 rows: while it gives fewer rows than needed and does not reach the file start, a second window before
+  // it (SdLogCodec::olderWindowSkip joins the line that crosses the border) adds the older rows, 32768 bytes of the file at most.
+  // One window sits in the buffer at a time, so the rows are sent oldest source first, the older window of a source before the
+  // newer one, and each window except the last one read is read again. A daily_v6 row (94 columns) gets 11 empty heat_h fields,
+  // a daily_v5 row (83 columns) gets 22 empty dry_h and heat_h fields.
   static void showDays(Storage& storage, Sink& sink, uint8_t count, const RtcTime& now) {
     constexpr size_t SOURCE_COUNT = 6; // daily_v7, daily_v6, daily_v5 of this year and of the year before
     if (count < 1 || count > SdLogCodec::DAYS_MAX_ROWS) {
@@ -2722,11 +2727,14 @@ public:
     static char buf[SdLogCodec::DAYS_BYTES];
     struct Source {
       char path[SdLogCodec::MAX_PATH_SIZE];
-      SdLogCodec::TailSpan spans[SdLogCodec::DAYS_MAX_ROWS];
+      SdLogCodec::TailSpan spans[SdLogCodec::DAYS_MAX_ROWS];       // rows of the newer window (at the file end)
+      SdLogCodec::TailSpan older_spans[SdLogCodec::DAYS_MAX_ROWS]; // rows of the older window
       size_t rows;
+      size_t older_rows;
+      size_t older_skip; // bytes between the file end and the end of the older window
       bool read;
     };
-    Source sources[SOURCE_COUNT]; // about 1.1 KB of stack; only the 16 KB read buffer is static
+    Source sources[SOURCE_COUNT]; // about 1.9 KB of stack; only the 16 KB read buffer is static
     for (size_t i = 0; i < SOURCE_COUNT; ++i) {
       const uint16_t year = static_cast<uint16_t>(now.year - (i / 3));
       const size_t n = (i % 3 == 0)   ? SdLogCodec::formatDailyFilename(year, sources[i].path, sizeof(sources[i].path))
@@ -2736,6 +2744,8 @@ public:
         sources[i].path[0] = '\0';
       }
       sources[i].rows = 0;
+      sources[i].older_rows = 0;
+      sources[i].older_skip = 0;
       sources[i].read = false;
     }
     if (!now.valid || sources[0].path[0] == '\0') {
@@ -2747,6 +2757,7 @@ public:
     size_t total = 0;
     size_t read_count = 0;
     size_t last_read = 0;
+    bool last_read_older = false; // the buffer holds the older window of the last read source
     bool read_failed = false;
     for (size_t i = 0; i < SOURCE_COUNT && total < count && !read_failed; ++i) {
       if (sources[i].path[0] == '\0') {
@@ -2763,8 +2774,23 @@ public:
         total += sources[i].rows;
         ++read_count;
         last_read = i;
+        last_read_older = false;
+        if (!whole && total < count && SdLogCodec::olderWindowSkip(buf, len, sources[i].older_skip)) {
+          // The first window gives too few rows and does not reach the file start: read the window before it.
+          size_t older_len = 0;
+          bool older_whole = false;
+          if (storage.readTailAt(nameOf(sources[i]), sources[i].older_skip, buf, sizeof(buf), older_len, older_whole) != 0) {
+            read_failed = true;
+            break;
+          }
+          sources[i].older_rows =
+              SdLogCodec::collectDailyTailRows(buf, older_len, older_whole, sources[i].older_spans, count - total);
+          total += sources[i].older_rows;
+          last_read_older = true;
+          whole = older_whole;
+        }
         if (!whole) {
-          break; // the window does not reach the file start: older rows would leave a gap
+          break; // the windows do not reach the file start: older rows would leave a gap
         }
       }
     }
@@ -2786,30 +2812,47 @@ public:
     char header[SdLogCodec::DAILY_HEADER_SIZE];
     const size_t header_len = SdLogCodec::formatDailyHeader(header, sizeof(header));
     bool ok = emit(head, strlen(head)) && header_len > 0 && emit(header, header_len);
-    for (size_t k = SOURCE_COUNT; ok && k-- > 0;) {
-      Source& s = sources[k];
-      if (!s.read || s.rows == 0) {
-        continue;
+    // Sends the rows of one window; the window is read again unless the buffer holds it.
+    auto sendWindow = [&](Source& s, bool older, bool buffer_holds_it) {
+      SdLogCodec::TailSpan* spans = older ? s.older_spans : s.spans;
+      const size_t rows = older ? s.older_rows : s.rows;
+      if (rows == 0) {
+        return true;
       }
-      if (!(k == last_read && read_count > 1)) {
-        // The buffer holds another file: read this one again and check that the rows did not change.
+      if (!buffer_holds_it) {
+        // The buffer holds another window: read this one again and check that the rows did not change.
         size_t len = 0;
         bool whole = false;
         SdLogCodec::TailSpan again[SdLogCodec::DAYS_MAX_ROWS];
-        if (storage.readTail(nameOf(s), buf, sizeof(buf), len, whole) != 0 ||
-            SdLogCodec::collectDailyTailRows(buf, len, whole, again, s.rows) != s.rows) {
-          storage.unmount();
-          send(sink, "ERR READ_FAILED\n");
-          return;
+        const int status = older ? storage.readTailAt(nameOf(s), s.older_skip, buf, sizeof(buf), len, whole)
+                                 : storage.readTail(nameOf(s), buf, sizeof(buf), len, whole);
+        if (status != 0 || SdLogCodec::collectDailyTailRows(buf, len, whole, again, rows) != rows) {
+          return false;
         }
-        memcpy(s.spans, again, s.rows * sizeof(again[0]));
+        memcpy(spans, again, rows * sizeof(again[0]));
       }
-      for (size_t i = 0; ok && i < s.rows; ++i) {
-        const size_t fields = rowFields(buf + s.spans[i].start, s.spans[i].len);
+      for (size_t i = 0; ok && i < rows; ++i) {
+        const size_t fields = rowFields(buf + spans[i].start, spans[i].len);
         const char* padding = fields == SdLogCodec::DAILY_COLUMNS_V6 ? HEAT_PADDING
                               : fields == SdLogCodec::DAILY_COLUMNS_V5 ? DRY_HEAT_PADDING
                                                                        : "";
-        ok = emit(buf + s.spans[i].start, s.spans[i].len) && emit(padding, strlen(padding)) && emit("\n", 1);
+        ok = emit(buf + spans[i].start, spans[i].len) && emit(padding, strlen(padding)) && emit("\n", 1);
+      }
+      return true;
+    };
+    for (size_t k = SOURCE_COUNT; ok && k-- > 0;) {
+      Source& s = sources[k];
+      if (!s.read || (s.rows == 0 && s.older_rows == 0)) {
+        continue;
+      }
+      // The older window goes out first. After the count loop the buffer holds the older window of the last read source
+      // (when it read one) or its only window.
+      const bool held = k == last_read && read_count > 1;
+      if (!sendWindow(s, true, held && last_read_older) ||
+          !sendWindow(s, false, held && !last_read_older)) {
+        storage.unmount();
+        send(sink, "ERR READ_FAILED\n");
+        return;
       }
     }
     storage.unmount();
@@ -4643,6 +4686,9 @@ public:
   // `whole` is true when the bytes start at the file start.
   int readTail(const char* name, char* buf, size_t capacity, size_t& len, bool& whole) {
     return SdLogger::readTailBytes(name, buf, capacity, len, whole);
+  }
+  int readTailAt(const char* name, size_t skip_from_end, char* buf, size_t capacity, size_t& len, bool& whole) {
+    return SdLogger::readTailBytesAt(name, skip_from_end, buf, capacity, len, whole);
   }
 
   void closeLog() {
