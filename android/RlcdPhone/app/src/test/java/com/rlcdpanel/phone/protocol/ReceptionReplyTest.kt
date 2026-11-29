@@ -134,4 +134,73 @@ class ReceptionReplyTest {
     fun headerOnlyGivesEmptyList() {
         assertEquals(0, ReceptionReply.parse(reply()).size)
     }
+
+    private fun rssiLines(): List<String> =
+        Fixtures.file("reception_rssi_reply_sample.txt").readLines().filter { !it.startsWith("CRC32") }
+
+    private fun rssiReply(vararg rows: String) = listOf("BEGIN RECEPTION", ReceptionReply.HEADER_RSSI) + rows
+
+    @Test
+    fun rssiFixtureGivesStatistics() {
+        val rows = ReceptionReply.parse(rssiLines())
+        assertEquals(
+            listOf(
+                ReceptionRow(1, "A1:A1:A1:A1:A1:A1", "", 24, 12, "110100101101001011010010", -72, -61, -50),
+                ReceptionRow(2, "A2:A2:A2:A2:A2:A2", "Cellar", 6, 4, "101101", -80, -75, -70)
+            ),
+            rows
+        )
+    }
+
+    @Test
+    fun rssiFixtureCrcMatches() {
+        val text = Fixtures.file("reception_rssi_reply_sample.txt").readText()
+        assertEquals(ConsoleReply.Frame(rssiLines()), ReplyAssembler().append(text.toByteArray()))
+    }
+
+    @Test
+    fun oldHeaderGivesNullRssi() {
+        val row = ReceptionReply.parse(fixtureLines())[0]
+        assertNull(row.rssiMin)
+        assertNull(row.rssiMean)
+        assertNull(row.rssiMax)
+    }
+
+    @Test
+    fun emptyRssiFieldsGiveNull() {
+        val row = ReceptionReply.parse(rssiReply("1,A1:A1:A1:A1:A1:A1,,2,0,00,,,")).single()
+        assertNull(row.rssiMin)
+        assertNull(row.rssiMean)
+        assertNull(row.rssiMax)
+    }
+
+    @Test
+    fun badRssiNumberThrows() {
+        assertThrows(ParseException::class.java) { ReceptionReply.parse(rssiReply("1,A1:A1:A1:A1:A1:A1,,2,1,10,-8x,-70,-60")) }
+        assertThrows(ParseException::class.java) { ReceptionReply.parse(rssiReply("1,A1:A1:A1:A1:A1:A1,,2,1,10,-80,-70,5")) }
+        assertThrows(ParseException::class.java) { ReceptionReply.parse(rssiReply("1,A1:A1:A1:A1:A1:A1,,2,1,10,-60,-70,-80")) }
+        assertThrows(ParseException::class.java) { ReceptionReply.parse(rssiReply("1,A1:A1:A1:A1:A1:A1,,2,1,10,-80,,-60")) }
+    }
+
+    @Test
+    fun rssiRowWithOldColumnCountThrows() {
+        assertThrows(ParseException::class.java) { ReceptionReply.parse(rssiReply("1,A1:A1:A1:A1:A1:A1,,2,1,10")) }
+        assertThrows(ParseException::class.java) { ReceptionReply.parse(reply("1,A1:A1:A1:A1:A1:A1,,2,1,10,-80,-70,-60")) }
+    }
+
+    @Test
+    fun rssiBoundaryValuesAreChecked() {
+        val ok = ReceptionReply.parse(rssiReply("1,A1:A1:A1:A1:A1:A1,,2,1,10,-128,-64,0")).single()
+        assertEquals(-128, ok.rssiMin)
+        assertEquals(-64, ok.rssiMean)
+        assertEquals(0, ok.rssiMax)
+        for (bad in listOf("-129,-100,-90", "-80,-70,-0", "00,00,00", "-80,-70,1", "-080,-70,-60")) {
+            assertThrows(ParseException::class.java) { ReceptionReply.parse(rssiReply("1,A1:A1:A1:A1:A1:A1,,2,1,10,$bad")) }
+        }
+    }
+
+    @Test
+    fun rssiWithoutReceivedScanThrows() {
+        assertThrows(ParseException::class.java) { ReceptionReply.parse(rssiReply("1,A1:A1:A1:A1:A1:A1,,2,0,00,-80,-70,-60")) }
+    }
 }

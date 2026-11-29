@@ -23,7 +23,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 
 
-- [ ] Signal strength statistics in the Android and Wear OS reception strips
+- [x] Signal strength statistics in the Android and Wear OS reception strips
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ReceptionReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ReceptionReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ReceptionScreen.kt, scripts/check-protocol-sync.sh
   Goal: Needs "Signal strength statistics in the console command RECEPTION". Parse the three RSSI columns in the shared `ReceptionReply.kt` (`null` for an empty field and for the old header). Show the mean RSSI beside each strip on the phone and on the watch. Keep both copies equal except the `package` line.
   Test: Add parser tests for both fixtures, an empty field and a bad number (`ParseException`). Run `gradle testDebugUnitTest assembleDebug` in both projects and `./scripts/check-protocol-sync.sh`.

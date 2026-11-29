@@ -164,4 +164,11 @@ class SensorHealthTextTest {
         assertEquals("Weckgrund TIMER", SensorHealthText.wakeCause(WakeState("TIMER", 1, 600)))
         assertEquals("Weckgrund --", SensorHealthText.wakeCause(null))
     }
+
+    @Test
+    fun receptionStripShowsMeanRssi() {
+        val row = com.rlcdpanel.phone.protocol.ReceptionRow(1, "A1:A1:A1:A1:A1:A1", "", 2, 1, "10", -72, -61, -50)
+        assertEquals("Scan-Muster 1/2 (50 %) · Ø -61 dBm", SensorHealthText.strip(row))
+        assertEquals("Scan-Muster 1/2 (50 %)", SensorHealthText.strip(row.copy(rssiMin = null, rssiMean = null, rssiMax = null)))
+    }
 }

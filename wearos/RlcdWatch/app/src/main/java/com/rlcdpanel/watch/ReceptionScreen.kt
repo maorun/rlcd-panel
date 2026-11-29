@@ -46,6 +46,9 @@ object ReceptionText {
     /** `12/24`, with the warning sign below 50 %. */
     fun counts(row: ReceptionRow): String = "${row.received}/${row.scans}" + if (row.isLow) " ⚠" else ""
 
+    /** `-61 dBm` (mean RSSI of the received scans), empty without a value. */
+    fun rssi(row: ReceptionRow): String = row.rssiMean?.let { "$it dBm" } ?: ""
+
     /** The newest 12 scans: `█` for a packet, `·` for a gap. Empty without a counted scan. */
     fun strip(row: ReceptionRow): String =
         row.newestCells().map { if (it == '1') '█' else '·' }.joinToString("")
@@ -107,7 +110,7 @@ fun ReceptionScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(ReceptionText.title(row), fontSize = 12.sp, maxLines = 1)
                             Text(
-                                ReceptionText.counts(row),
+                                ReceptionText.counts(row) + ReceptionText.rssi(row).let { if (it.isEmpty()) "" else " · $it" },
                                 fontSize = 10.sp,
                                 color = if (row.isLow) Color(0xFFFFB74D) else Color(0xFFB0BEC5)
                             )
