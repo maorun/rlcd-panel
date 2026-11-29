@@ -113,6 +113,7 @@ struct DiagnosticsView: View {
                     HStack(spacing: 12) {
                         Button("Sync clock") { model.syncClock() }
                             .disabled(!model.canTimeSet || !model.isIdle)
+                        if model.consoleConnected, let why = model.unavailableReason(of: "TIME SET") { Text(why).font(.caption).foregroundStyle(.secondary) }
                         Button("Read clock") { model.readTime() }
                             .disabled(!model.consoleConnected || !model.isIdle)
 
@@ -151,13 +152,13 @@ struct DiagnosticsView: View {
                     }
                     HStack {
                         Button("Identify panel") { model.identifyPanel() }
-                            .disabled(!model.consoleConnected || !model.isIdle)
+                            .disabled(!model.consoleConnected || !model.isIdle || !model.availability(of: "IDENTIFY").isAvailable)
                         if let r = model.identifyResult { Text(r).font(.caption.monospaced()) }
                     }
                     HStack {
                         Button("Restart panel") { model.showingRebootAlert = true }
-                            .disabled(!model.consoleConnected || !model.canSet || !model.isIdle || model.transport != .usb)
-                        if model.consoleConnected, model.transport != .usb { Text("USB only").font(.caption).foregroundStyle(.secondary) }
+                            .disabled(!model.consoleConnected || !model.canSet || !model.isIdle || model.transport != .usb || !model.availability(of: "REBOOT").isAvailable)
+                        if model.consoleConnected, let why = model.unavailableReason(of: "REBOOT") ?? (model.transport != .usb ? "USB only" : nil) { Text(why).font(.caption).foregroundStyle(.secondary) }
                     }
                     if let r = model.lastPatternResult {
                         Text("Display pattern reply: \(r)").font(.caption.monospaced())

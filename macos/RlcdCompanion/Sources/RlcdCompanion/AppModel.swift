@@ -222,10 +222,22 @@ final class AppModel: ConsoleLinkDelegate {
 
     /// Level of `ble_console` from the last `CONFIG` reply (0 until read).
     var consoleLevel: Int { config?.bleConsoleLevel ?? 0 }
-    var canSet: Bool { consoleConnected && (transport == .usb || consoleLevel == 2) }
-    var canTimeSet: Bool { consoleConnected && PanelClock.isTimeSetAllowed(onUsb: transport == .usb, bleConsoleLevel: consoleLevel) }
-    var canBeep: Bool { consoleConnected }
-    var canPattern: Bool { consoleConnected }
+    /// Transport rules of the panel from the `HELP` reply of this link; `nil` until read and for a panel without `HELP`.
+    var help: HelpReply?
+    /// `HELP` and `CONFIG` run once after each new link.
+    private var helpLoaded = false
+
+    /// Verdict of the `HELP` rules for a command line on the active link; available without a `HELP` reply.
+    func availability(of line: String) -> CommandAvailability {
+        HelpReply.availability(help, of: line, onUsb: transport == .usb, bleConsoleLevel: consoleLevel)
+    }
+    /// Why the active link refuses the command (`USB only`, `Needs ble_console=2`), `nil` when it accepts it.
+    func unavailableReason(of line: String) -> String? { availability(of: line).reason }
+
+    var canSet: Bool { consoleConnected && (transport == .usb || consoleLevel == 2) && availability(of: "SET").isAvailable }
+    var canTimeSet: Bool { consoleConnected && PanelClock.isTimeSetAllowed(onUsb: transport == .usb, bleConsoleLevel: consoleLevel) && availability(of: "TIME SET").isAvailable }
+    var canBeep: Bool { consoleConnected && availability(of: "BEEP").isAvailable }
+    var canPattern: Bool { consoleConnected && availability(of: "PATTERN").isAvailable }
     var isIdle: Bool { consoleConnected && pendingCommand == nil && queue.isEmpty && batch == nil }
     /// A discovered peripheral leaves the list after this time without a packet.
     static let discoveryKeepSeconds: TimeInterval = 120
@@ -620,6 +632,7 @@ final class AppModel: ConsoleLinkDelegate {
         stuckWatch = StuckWatch()
         receptionWatch = ReceptionWatch()
         config = nil
+        help = nil; helpLoaded = false
         lastConfig = nil // names and unit belong to the old panel
         diagnostics = nil
         diagnosticsConfig = nil
@@ -673,6 +686,7 @@ final class AppModel: ConsoleLinkDelegate {
         scanner.setConsoleWanted(false)
         serial.close()
         config = nil // the ble_console level of the old link must not gate SET on the new link
+        help = nil; helpLoaded = false // the rules belong to the old link
         status = nil // the sensor list of the old panel must not feed the slot choice
         draft = [:] // edits belong to the panel that was read
         alertLimitEdits = [:]
@@ -1973,6 +1987,11 @@ final class AppModel: ConsoleLinkDelegate {
             guard link === activeLink else { return }
             consoleState = state
             consoleConnected = connected
+            if connected, !helpLoaded, pendingCommand == nil, batch == nil {
+                helpLoaded = true
+                queue.append(contentsOf: [.help, .config]) // the rules and the ble_console level, once for each link
+                sendNext()
+            }
             if !connected {
                 status = nil // the sensor list of a lost link must not feed the slot choice of the next one
                 setup?.linkLost(state)
@@ -1988,6 +2007,7 @@ final class AppModel: ConsoleLinkDelegate {
                 daysResult = nil
                 today = nil
                 config = nil // the ble_console level of a lost link must not gate SET on the next link
+                help = nil; helpLoaded = false
                 diagnosticsConfig = nil // the runtime preview needs the schedule of the same link
                 draft = [:]
                 abandonCommands()
@@ -2039,7 +2059,7 @@ final class AppModel: ConsoleLinkDelegate {
                 finishDownload(cmd, text: "rejected: \(e)")
                 batch?.receive(status: "ERR CORRUPT")
             case (_, let .status(text)):
-                if cmd != .setBegin { message = text } // an ERR to SET BEGIN only selects the single SET lines
+                if cmd != .setBegin, cmd != .help { message = text } // ERR to HELP: an old firmware, every button stays active // an ERR to SET BEGIN only selects the single SET lines
                 if case .ack = cmd { message = ConsoleCommand.ackMessage(text) }
                 if cmd == .ackAll { message = ConsoleCommand.ackMessage(text) }
                 if cmd == .identify {
@@ -2191,7 +2211,8 @@ final class AppModel: ConsoleLinkDelegate {
                 daysResult = nil // a reply that fails to parse must not leave the old rows
                 daysResult = try DaysReply.parse(lines: lines)
             case (.days, .file): message = "Unexpected file reply"
-            case (.help, .frame): break // the app has no HELP view yet; the reply ends the command
+            case let (.help, .frame(lines)):
+                help = try? HelpReply.parse(lines: lines) // an unreadable reply keeps every button active
             case (.help, .file): message = "Unexpected file reply"
             case let (.selfTest, .frame(lines)):
                 selfTestResult = nil // a reply that fails to parse must not leave an old result

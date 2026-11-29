@@ -22,11 +22,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 ## Priority 2: Configuration and Control (Score 28–33)
 
 
-- [ ] Command availability from HELP in the macOS app
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/HelpReply.swift, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, macos/RlcdCompanion/Tests/RlcdProtocolTests/HelpReplyTests.swift
-  Goal: The app learns transport rules only from an `ERR` reply. Parse the `HELP` reply into `HelpReply` (word, `usb`, `ble`, `write`, `card`). Send `HELP` and `CONFIG ble_console` once after each new link. Disable each button whose command the active link refuses. Show the reason, for example `USB only` or `Needs ble_console=2`. Keep all buttons active when the panel gives no `HELP` reply.
-  Test: Add tests against `tests/fixtures/help_reply_sample.txt` for each `ble` value at each `ble_console` level, for USB links, for an unknown word and for a missing reply. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
-  Rank: Score 32/40 (Use 5, Setup 8, Harmony 9, Safety 10, Effort S)
 
 - [ ] Signal strength statistics in the Android and Wear OS reception strips
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ReceptionReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ReceptionReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ReceptionScreen.kt, scripts/check-protocol-sync.sh
