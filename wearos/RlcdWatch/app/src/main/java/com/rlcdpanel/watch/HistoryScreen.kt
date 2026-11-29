@@ -34,10 +34,12 @@ import com.rlcdpanel.watch.console.BleConsoleClient
 import com.rlcdpanel.watch.protocol.ChartLimit
 import com.rlcdpanel.watch.protocol.ChartLimits
 import com.rlcdpanel.watch.protocol.ConsoleReply
+import com.rlcdpanel.watch.protocol.DayRange
 import com.rlcdpanel.watch.protocol.PanelConfig
 import com.rlcdpanel.watch.protocol.PanelHistoryRow
 import com.rlcdpanel.watch.protocol.ReplyError
 import java.util.Locale
+import java.util.TimeZone
 
 /** Result of one `HISTORY <N>` read: the rows of the room, or a text that tells why there are none. */
 data class HistoryState(
@@ -91,6 +93,25 @@ object HistoryText {
     fun humidityRange(rows: List<PanelHistoryRow>, sensor: Int): String {
         val v = rowsOf(rows, sensor).mapNotNull { it.humidityPct }
         return if (v.isEmpty()) "RH $NO_VALUE" else String.format(Locale.ROOT, "RH %.0f .. %.0f %%", v.min(), v.max())
+    }
+}
+
+/** Texts of the 7 days page. */
+object WeekHistoryText {
+    const val TITLE = "7 days"
+    const val NO_DATA = "Keine Daten"
+    private val DAYS = arrayOf("So", "Mo", "Di", "Mi", "Do", "Fr", "Sa")
+
+    /** `Mo 18.0 .. 22.5 °C 40 .. 55 %`; a missing range gives `--`. */
+    fun dayText(day: DayRange, zone: TimeZone = TimeZone.getDefault()): String {
+        val cal = java.util.Calendar.getInstance(zone, Locale.ROOT)
+        cal.timeInMillis = day.dayStartMillis + 12L * 60L * 60L * 1000L
+        val name = DAYS[cal.get(java.util.Calendar.DAY_OF_WEEK) - 1]
+        val t = if (day.tempMin != null && day.tempMax != null)
+            String.format(Locale.ROOT, "%.1f .. %.1f °C", day.tempMin, day.tempMax) else "-- °C"
+        val h = if (day.rhMin != null && day.rhMax != null)
+            String.format(Locale.ROOT, "%.0f .. %.0f %%", day.rhMin, day.rhMax) else "-- %"
+        return "$name $t $h"
     }
 }
 
@@ -178,7 +199,8 @@ fun HistoryScreen(
     roomName: String,
     sensor: Int,
     onRead: () -> Unit,
-    panelConfig: PanelConfig
+    panelConfig: PanelConfig,
+    week: List<DayRange> = emptyList()
 ) {
     val listState = rememberScalingLazyListState()
     val hours = HistoryText.newestRows(state.rows, sensor)
@@ -242,6 +264,12 @@ fun HistoryScreen(
                     item { MetricChart(state.rows, sensor, "°C", Color(0xFFFF8A65), ChartLimits.temperature(limits)) { it.temperatureC } }
                     item { MetricChart(state.rows, sensor, "%RH", Color(0xFF4FC3F7), ChartLimits.humidity(limits)) { it.humidityPct } }
                     items(hours) { text -> Text(text, fontSize = 12.sp, maxLines = 1) }
+                }
+                item { Text(WeekHistoryText.TITLE, fontSize = 10.sp, color = Color(0xFFB0BEC5)) }
+                if (week.isEmpty()) {
+                    item { Text(WeekHistoryText.NO_DATA, fontSize = 10.sp, color = Color(0xFFB0BEC5)) }
+                } else {
+                    items(week.takeLast(7).reversed()) { day -> Text(WeekHistoryText.dayText(day), fontSize = 11.sp, maxLines = 1) }
                 }
             }
         }
