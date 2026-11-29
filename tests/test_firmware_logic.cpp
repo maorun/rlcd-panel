@@ -11205,6 +11205,36 @@ struct FakeConsoleStorage {
     has_tmp = false;
     tmp_text.clear();
   }
+  // config.bak: the copy of config.ini before each commit
+  bool has_bak = false;
+  std::string bak_text;
+  bool fail_bak_write = false;
+  bool fail_bak_read = false;
+  int bak_writes = 0;
+  bool writeBackup(const char* d, size_t n) {
+    if (fail_bak_write) {
+      has_bak = false; // the contract: a failed write leaves no partial config.bak
+      bak_text.clear();
+      return false;
+    }
+    has_bak = true;
+    bak_text.assign(d, n);
+    ++bak_writes;
+    return true;
+  }
+  bool readBackup(char* buf, size_t cap, size_t& len, bool& exists) {
+    len = 0;
+    exists = has_bak;
+    if (fail_bak_read) {
+      return false;
+    }
+    if (!has_bak) {
+      return true;
+    }
+    len = std::min(cap, bak_text.size());
+    memcpy(buf, bak_text.data(), len);
+    return true;
+  }
   bool fail_restore = false;
   bool restoreConfig(const char* d, size_t n) {
     if (fail_restore) {
@@ -12160,6 +12190,214 @@ void testSerialSetBatch() {
     int applied = 0;
     assert(!TestRunner::commitBatch(st, sink, batch, [&](const char*, size_t) { ++applied; }));
     assert(sink.out == "ERR TOO_LARGE\n" && applied == 0 && !st.has_tmp && batch.active() && batch.count() == 1);
+  }
+}
+
+// ---- config.bak backup and console command CONFIG RESTORE ----
+void testConfigBackupAndRestore() {
+  static_assert(static_cast<uint8_t>(EventCode::CONFIG_RESTORE) == 29, "CONFIG_RESTORE is event 29");
+  assert(EventRing::MAX_CODE == 29);
+  assert(std::string(SdLogCodec::eventName(EventCode::CONFIG_RESTORE)) == "CONFIG_RESTORE");
+  // parser and rules
+  SerialCommand cmd;
+  assert(parseText("CONFIG RESTORE", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::CONFIG_RESTORE);
+  assert(parseText("CONFIG RESTOREX", cmd) != SerialParseStatus::OK);
+  assert(parseText("CONFIG RESTORE 1", cmd) == SerialParseStatus::BAD_ARG);
+  assert(parseText("CONFIG", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::CONFIG);
+  parseText("CONFIG RESTORE", cmd);
+  const SerialCommandRule* rule = SerialCommandRules::find(cmd);
+  assert(rule != nullptr && rule->ble == 2 && rule->write && rule->card);
+  assert(std::string(BleConsoleBridge::gate(cmd, 1)) == "ERR READ_ONLY\n");
+  assert(std::string(BleConsoleBridge::gate(cmd, 2)).empty());
+  // a SET writes the old text to config.bak
+  assert(parseText("SET wake_interval_s=90", cmd) == SerialParseStatus::OK);
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=30\n";
+    assert(TestRunner::setConfig(st, sink, cmd, [](const char*, size_t) {}));
+    assert(st.has_bak && st.bak_text == "wake_interval_s=30\n" && st.config_text == "wake_interval_s=90\n");
+  }
+  // a first commit without a file writes no backup
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    assert(TestRunner::setConfig(st, sink, cmd, [](const char*, size_t) {}));
+    assert(!st.has_bak && st.bak_writes == 0 && st.config_text == "wake_interval_s=90\n");
+  }
+  // a failed backup write stops the commit: config.ini stays, no apply
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=30\n";
+    st.fail_bak_write = true;
+    int applied = 0;
+    assert(!TestRunner::setConfig(st, sink, cmd, [&](const char*, size_t) { ++applied; }));
+    assert(sink.out == "ERR WRITE_FAILED\n" && applied == 0 && st.config_text == "wake_interval_s=30\n" && !st.has_bak &&
+           st.unmounts == 1);
+  }
+  // SET COMMIT and SLOT REPLACE write the backup too
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text = "display_invert=0\n";
+    SetBatch batch;
+    batch.begin(0, 0);
+    SerialCommand set;
+    assert(parseText("SET display_invert=1", set) == SerialParseStatus::OK);
+    assert(TestRunner::queueSet(sink, batch, set, 1));
+    assert(TestRunner::commitBatch(st, sink, batch, [](const char*, size_t) {}));
+    assert(st.bak_text == "display_invert=0\n");
+  }
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=30\n";
+    SerialCommand rep;
+    assert(parseText("SLOT REPLACE 1 AA:BB:CC:DD:EE:FF", rep) == SerialParseStatus::OK);
+    assert(TestRunner::replaceSlot(st, sink, rep, [](const char*, size_t) {}));
+    assert(st.bak_text == "wake_interval_s=30\n");
+  }
+  // restore applies the old values and records one event
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=30\n";
+    assert(TestRunner::setConfig(st, sink, cmd, [](const char*, size_t) {}));
+    FakeSink reply;
+    PersistentState state;
+    EventRing events;
+    RtcTime now;
+    int applied = 0;
+    assert(TestRunner::restoreConfig(st, reply, [&](const char* text, size_t len) {
+      DeviceConfig loaded;
+      const ConfigParseResult pr = DeviceConfigParser::parse(text, len, loaded);
+      state.applyConfig(loaded, pr.file_ok, pr.rejects());
+      ++applied;
+    }, &events, &now, 1));
+    assert(reply.out == "OK CONFIG RESTORE\n" && applied == 1);
+    assert(st.config_text == "wake_interval_s=30\n" && !st.has_tmp && state.config.wake_interval_s == 30);
+    assert(events.size() == 1 && events.at(0).code == EventCode::CONFIG_RESTORE && events.at(0).detail == 0x0100);
+    assert(st.mounts == 2 && st.unmounts == 2);
+    // the undone text is the new backup: a second restore returns to 90
+    assert(st.bak_text == "wake_interval_s=90\n");
+  }
+  // missing backup
+  {
+    FakeConsoleStorage st;
+    FakeSink reply;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=30\n";
+    int applied = 0;
+    EventRing events;
+    RtcTime now;
+    assert(!TestRunner::restoreConfig(st, reply, [&](const char*, size_t) { ++applied; }, &events, &now, 0));
+    assert(reply.out == "ERR NO_BACKUP\n" && applied == 0 && events.size() == 0 && st.config_text == "wake_interval_s=30\n" &&
+           st.unmounts == 1);
+  }
+  // no card
+  {
+    FakeConsoleStorage st;
+    FakeSink reply;
+    st.card = false;
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    int applied = 0;
+    assert(!TestRunner::restoreConfig(st, reply, [&](const char*, size_t) { ++applied; }));
+    assert(reply.out == "ERR NO_CARD\n" && applied == 0);
+  }
+  // unreadable backup and each failing write step: both files stay, no apply, no event
+  const FakeConsoleStorage::Fail steps[] = {FakeConsoleStorage::Fail::WRITE, FakeConsoleStorage::Fail::REMOVE,
+                                            FakeConsoleStorage::Fail::RENAME};
+  for (int variant = 0; variant < 4; ++variant) {
+    FakeConsoleStorage st;
+    FakeSink reply;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=90\n";
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    if (variant == 3) {
+      st.fail_bak_read = true;
+    } else {
+      st.fail = steps[variant];
+    }
+    int applied = 0;
+    EventRing events;
+    RtcTime now;
+    assert(!TestRunner::restoreConfig(st, reply, [&](const char*, size_t) { ++applied; }, &events, &now, 0));
+    assert(reply.out == "ERR WRITE_FAILED\n" && applied == 0 && events.size() == 0 && st.unmounts == 1);
+    assert(st.has_config && st.config_text == "wake_interval_s=90\n" && st.has_bak && st.bak_text == "wake_interval_s=30\n");
+  }
+  // a failed backup write after the restore swap: the restore still succeeds and leaves no partial config.bak
+  {
+    FakeConsoleStorage st;
+    FakeSink reply;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=90\n";
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    st.fail_bak_write = true;
+    int applied = 0;
+    assert(TestRunner::restoreConfig(st, reply, [&](const char*, size_t) { ++applied; }));
+    assert(reply.out == "OK CONFIG RESTORE\n" && applied == 1 && st.config_text == "wake_interval_s=30\n" && !st.has_bak);
+  }
+  // an empty config.ini is a valid backup: the restore writes the empty file
+  {
+    FakeConsoleStorage st;
+    FakeSink reply;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=90\n";
+    st.has_bak = true;
+    assert(TestRunner::restoreConfig(st, reply, [](const char*, size_t) {}));
+    assert(st.has_config && st.config_text.empty() && st.bak_text == "wake_interval_s=90\n");
+  }
+  // USB transport: detail 0; absent config.ini: the restore creates it; no second backup without a replaced file
+  {
+    FakeConsoleStorage st;
+    FakeSink reply;
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    EventRing events;
+    RtcTime now;
+    assert(TestRunner::restoreConfig(st, reply, [](const char*, size_t) {}, &events, &now, 0));
+    assert(st.has_config && st.config_text == "wake_interval_s=30\n" && st.bak_text == "wake_interval_s=30\n");
+    assert(events.size() == 1 && events.at(0).detail == 0x0000);
+  }
+  // a failed read of config.ini and an oversized config.ini: nothing changes
+  {
+    FakeConsoleStorage st;
+    FakeSink reply;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=90\n";
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    st.fail = FakeConsoleStorage::Fail::READ;
+    assert(!TestRunner::restoreConfig(st, reply, [](const char*, size_t) {}));
+    assert(reply.out == "ERR WRITE_FAILED\n" && st.config_text == "wake_interval_s=90\n" && st.bak_text == "wake_interval_s=30\n");
+    FakeConsoleStorage big;
+    FakeSink big_reply;
+    big.has_config = true;
+    big.config_text.assign(DeviceConfigParser::MAX_FILE_SIZE + 50, '#');
+    big.has_bak = true;
+    big.bak_text = "wake_interval_s=30\n";
+    assert(!TestRunner::restoreConfig(big, big_reply, [](const char*, size_t) {}));
+    assert(big_reply.out == "ERR TOO_LARGE\n" && big.bak_text == "wake_interval_s=30\n" && big.unmounts == 1);
+  }
+  // oversized backup: ERR TOO_LARGE
+  {
+    FakeConsoleStorage st;
+    FakeSink reply;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=90\n";
+    st.has_bak = true;
+    st.bak_text.assign(DeviceConfigParser::MAX_FILE_SIZE + 50, '#');
+    assert(!TestRunner::restoreConfig(st, reply, [](const char*, size_t) {}));
+    assert(reply.out == "ERR TOO_LARGE\n" && st.config_text == "wake_interval_s=90\n");
   }
 }
 
@@ -17096,7 +17334,7 @@ void testSerialHelpTableMatchesParser() {
     // the card flag is exact: the commands that mount the card in execute() or in the sketch
     const bool mounts_card = r.kind == SerialCommandKind::LIST || r.kind == SerialCommandKind::INFO ||
                              r.kind == SerialCommandKind::DUMP || r.kind == SerialCommandKind::SET ||
-                             r.kind == SerialCommandKind::SLOT_REPLACE || r.kind == SerialCommandKind::SET_COMMIT || r.kind == SerialCommandKind::SELFTEST ||
+                             r.kind == SerialCommandKind::SLOT_REPLACE || r.kind == SerialCommandKind::CONFIG_RESTORE || r.kind == SerialCommandKind::SET_COMMIT || r.kind == SerialCommandKind::SELFTEST ||
                              r.kind == SerialCommandKind::TAIL || r.kind == SerialCommandKind::DAYS ||
                              r.kind == SerialCommandKind::VERIFY;
     assert(r.card == mounts_card);
@@ -17108,7 +17346,7 @@ void testSerialHelpGateClosedWithoutRow() {
   assert(none.kind == SerialCommandKind::NONE);
   assert(std::string(BleConsoleBridge::gate(none, 1)).empty());
   SerialCommand unknown;
-  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::CALIB_AGE) + 1); // a kind without a row
+  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::CONFIG_RESTORE) + 1); // a kind without a row
   assert(SerialCommandRules::find(unknown) == nullptr);
   for (uint8_t level = 0; level < 3; ++level) {
     assert(std::string(BleConsoleBridge::gate(unknown, level)) == "ERR NOT_OVER_BLE\n");
@@ -24387,7 +24625,7 @@ void testEventLog() {
       {0, 17},                        // count above 16
       {3 + 0, 2},                     // time flag above 1
       {3 + 8, 0},                     // code NONE in a used entry
-      {3 + 8, 29},                    // code above the last
+      {3 + 8, 30},                    // code above the last
       {3 + 3, 13},                    // month 13
       {3 + 4, 32},                    // day 32
       {3 + 5, 24},                    // hour 24
@@ -24527,7 +24765,7 @@ void testResetAndSlotEvents() {
   PersistentState back;
   assert(PowerManager::deserialize(buf, sizeof(buf), back) && back.events.at(0).code == EventCode::SLOT_RELEASE);
   const size_t base = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE;
-  buf[base + 3 + 8] = 29;
+  buf[base + 3 + 8] = 30;
   const uint32_t crc = PowerManager::crc32(buf, PowerManager::SERIALIZED_SIZE - 4);
   for (int i = 0; i < 4; ++i) buf[PowerManager::SERIALIZED_SIZE - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
   PersistentState bad;
@@ -24628,12 +24866,12 @@ void testConfigSetEvents() {
   assert(back.restore(1, 0, items) && back.at(0).code == EventCode::DRY_AIR);
   items[0].code = static_cast<EventCode>(27);
   assert(back.restore(1, 0, items) && back.at(0).code == EventCode::HEAT_TILE);
-  items[0].code = static_cast<EventCode>(29);
+  items[0].code = static_cast<EventCode>(30);
   assert(!back.restore(1, 0, items));
 }
 
 void testSensorBatteryEvents() {
-  assert(static_cast<uint8_t>(EventCode::SENSOR_BATTERY) == 19 && EventRing::MAX_CODE == 28);
+  assert(static_cast<uint8_t>(EventCode::SENSOR_BATTERY) == 19 && EventRing::MAX_CODE == 29);
   RtcTime t;
   t.valid = true;
   t.year = 2026;
@@ -24924,7 +25162,7 @@ void testWindowLatchLogic() {
 }
 
 void testWindowLatchEvents() {
-  assert(static_cast<uint8_t>(EventCode::WINDOW_OPEN) == 22 && EventRing::MAX_CODE == 28);
+  assert(static_cast<uint8_t>(EventCode::WINDOW_OPEN) == 22 && EventRing::MAX_CODE == 29);
   assert(strcmp(SdLogCodec::eventName(EventCode::WINDOW_OPEN), "WINDOW_OPEN") == 0);
   RtcTime t;
   t.valid = true;
@@ -24956,7 +25194,7 @@ void testWindowLatchEvents() {
 
 void testWallDryAirEvents() {
   assert(static_cast<uint8_t>(EventCode::WALL_DAMP) == 24 && static_cast<uint8_t>(EventCode::DRY_AIR) == 25);
-  assert(EventRing::MAX_CODE == 28);
+  assert(EventRing::MAX_CODE == 29);
   assert(strcmp(SdLogCodec::eventName(EventCode::WALL_DAMP), "WALL_DAMP") == 0);
   assert(strcmp(SdLogCodec::eventName(EventCode::DRY_AIR), "DRY_AIR") == 0);
   RtcTime t;
@@ -24997,7 +25235,7 @@ void testWallDryAirEvents() {
 
 void testSensorDriftLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_DRIFT) == 26, "SENSOR_DRIFT is event 26");
-  assert(EventRing::MAX_CODE == 28 && PowerManager::STATE_VERSION == 91);
+  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 91);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_DRIFT)) == "SENSOR_DRIFT");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 25; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -25382,7 +25620,7 @@ void testSensorDriftLatch() {
 
 void testHeatLatch() {
   static_assert(static_cast<uint8_t>(EventCode::HEAT_TILE) == 27, "HEAT_TILE is event 27");
-  assert(EventRing::MAX_CODE == 28 && PowerManager::STATE_VERSION == 91);
+  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 91);
   assert(std::string(SdLogCodec::eventName(EventCode::HEAT_TILE)) == "HEAT_TILE");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 27; t1.hour = 14; t1.minute = 0; t1.second = 0;
@@ -26370,7 +26608,7 @@ void testBootDisplayMode() {
 
 void testStuckLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_STUCK) == 28, "SENSOR_STUCK is event 28");
-  assert(EventRing::MAX_CODE == 28 && PowerManager::STATE_VERSION == 91 && DeviceConfigParser::KEY_COUNT == 107);
+  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 91 && DeviceConfigParser::KEY_COUNT == 107);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_STUCK)) == "SENSOR_STUCK");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 28; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -26639,7 +26877,7 @@ void testStuckBadge() {
 }
 
 void testScanFaultEvents() {
-  assert(static_cast<uint8_t>(EventCode::SCAN_FAULT) == 21 && EventRing::MAX_CODE == 28);
+  assert(static_cast<uint8_t>(EventCode::SCAN_FAULT) == 21 && EventRing::MAX_CODE == 29);
   assert(PowerManager::STATE_VERSION == 91);
   RtcTime t;
   t.valid = true;
@@ -26694,7 +26932,7 @@ void testScanFaultEvents() {
 }
 
 void testJumpDropEvents() {
-  assert(static_cast<uint8_t>(EventCode::JUMP_DROP) == 20 && EventRing::MAX_CODE == 28);
+  assert(static_cast<uint8_t>(EventCode::JUMP_DROP) == 20 && EventRing::MAX_CODE == 29);
   RtcTime t;
   t.valid = true;
   t.year = 2026;
@@ -26778,7 +27016,7 @@ void testJumpDropEvents() {
 }
 
 void testShtc3FaultEvents() {
-  assert(static_cast<uint8_t>(EventCode::SHTC3_FAULT) == 18 && EventRing::MAX_CODE == 28);
+  assert(static_cast<uint8_t>(EventCode::SHTC3_FAULT) == 18 && EventRing::MAX_CODE == 29);
   auto step = [](Shtc3Health& h, Shtc3Result r) {
     const uint8_t previous = h.run;
     h.record(r);
@@ -26802,7 +27040,7 @@ void testShtc3FaultEvents() {
 void testPowerSourceEvents() {
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 19; t1.hour = 9; t1.minute = 0; t1.second = 0;
-  assert(static_cast<uint8_t>(EventCode::POWER_SOURCE) == 15 && EventRing::MAX_CODE == 28);
+  assert(static_cast<uint8_t>(EventCode::POWER_SOURCE) == 15 && EventRing::MAX_CODE == 29);
   auto reading = [](bool valid, bool usb) {
     BatteryReading r;
     r.valid = valid;
@@ -26826,7 +27064,7 @@ void testPowerSourceEvents() {
 void testSlotStaleEvents() {
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 18; t1.hour = 9; t1.minute = 0; t1.second = 0;
-  assert(static_cast<uint8_t>(EventCode::SLOT_STALE) == 14 && EventRing::MAX_CODE == 28);
+  assert(static_cast<uint8_t>(EventCode::SLOT_STALE) == 14 && EventRing::MAX_CODE == 29);
   auto reading = [](uint8_t last) {
     SwitchBotReading r;
     r.valid = true;
@@ -27280,7 +27518,7 @@ void testReceptionLowPctLatch() {
 void testReceptionLowEvents() {
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 24; t1.hour = 9; t1.minute = 0; t1.second = 0;
-  assert(static_cast<uint8_t>(EventCode::RECEPTION_LOW) == 23 && EventRing::MAX_CODE == 28);
+  assert(static_cast<uint8_t>(EventCode::RECEPTION_LOW) == 23 && EventRing::MAX_CODE == 29);
   assert(std::string(SdLogCodec::eventName(EventCode::RECEPTION_LOW)) == "RECEPTION_LOW");
   auto reading = [](uint8_t last) {
     SwitchBotReading r;
@@ -27374,7 +27612,7 @@ void testReceptionLowEvents() {
 void testSdFaultEvents() {
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 15; t1.hour = 9; t1.minute = 0; t1.second = 0;
-  assert(static_cast<uint8_t>(EventCode::SD_FAULT) == 12 && static_cast<uint8_t>(EventCode::ALERT_ACK) == 13 && EventRing::MAX_CODE == 28);
+  assert(static_cast<uint8_t>(EventCode::SD_FAULT) == 12 && static_cast<uint8_t>(EventCode::ALERT_ACK) == 13 && EventRing::MAX_CODE == 29);
   const int32_t ok = static_cast<int32_t>(SdStatus::OK);
   assert(SdStatusCodec::faultEventDetail(SdStatus::OK, SdStatus::WRITE_FAILED) ==
          static_cast<int32_t>(SdStatus::WRITE_FAILED));
@@ -27408,7 +27646,7 @@ void testSdFaultEvents() {
   items[0].detail = 1;
   EventRing ring;
   assert(ring.restore(1, 0, items) && ring.at(0).code == EventCode::SD_FAULT);
-  items[0].code = static_cast<EventCode>(29);
+  items[0].code = static_cast<EventCode>(30);
   assert(!ring.restore(1, 0, items));
 }
 
@@ -28344,7 +28582,7 @@ void testSerialMuteCommand() {
     TestRunner::setMute(s5, flag, 1, nullptr, nullptr, 1); // no ring: the flag changes, no event
     assert(flag && mute_events.size() == 2);
     // EventRing accepts code 17 and rejects code 18
-    assert(EventRing::MAX_CODE == 28);
+    assert(EventRing::MAX_CODE == 29);
   }
   TestRunner::execute(storage, sink, cmd);
   assert(storage.mounts == 0); // execute() ignores MUTE
@@ -32428,6 +32666,7 @@ testSerialConfigRunsWithoutMountingCard();
 testSerialSetParser();
 testDeviceConfigEditor();
 testSerialSetConfigFlow();
+testConfigBackupAndRestore();
 testSerialSetBatch();
 testSerialConfigRoundTrip();
 testSerialConfigRejectedLines();

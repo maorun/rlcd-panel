@@ -41,7 +41,7 @@ private:
   uint32_t crc_ = 0xFFFFFFFFU;
 };
 
-enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE };
+enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE, CONFIG_RESTORE };
 
 enum class SerialParseStatus : uint8_t {
   OK = 0,
@@ -139,6 +139,7 @@ struct SerialCommandRules {
       {"HELP", "HELP", SerialCommandKind::HELP, false, 1, false, false},
       {"REBOOT", "REBOOT", SerialCommandKind::REBOOT, false, 0, false, false},
       {"CALIB AGE", "CALIB AGE", SerialCommandKind::CALIB_AGE, false, 1, false, false},
+      {"CONFIG RESTORE", "CONFIG RESTORE", SerialCommandKind::CONFIG_RESTORE, false, 2, true, true},
   };
   static constexpr size_t COUNT = sizeof(ROWS) / sizeof(ROWS[0]);
 
@@ -764,6 +765,14 @@ public:
         }
         out.kind = SerialCommandKind::CONFIG;
         out.config_changed = true;
+        return SerialParseStatus::OK;
+      }
+      if (key_len >= 7 && memcmp(key, "RESTORE", 7) == 0) {
+        // "CONFIG RESTORE": no key starts with RESTORE, so any further text is an argument error
+        if (key_len != 7) {
+          return SerialParseStatus::BAD_ARG;
+        }
+        out.kind = SerialCommandKind::CONFIG_RESTORE;
         return SerialParseStatus::OK;
       }
       if (memchr(key, ' ', key_len) != nullptr) {
@@ -1569,7 +1578,10 @@ struct SerialStatusSnapshot {
 //   ignores SET. A failed restore keeps config.tmp, which then holds the new text. Storage for SET:
 //   bool readConfig(char* buf, size_t cap, size_t& len, bool& exists) (false: read error; an absent file gives true with
 //   exists false); bool writeTemp(const char*, size_t); bool removeConfig(); bool renameTemp(); void removeTemp();
-//   bool restoreConfig(const char*, size_t).
+//   bool restoreConfig(const char*, size_t); bool writeBackup(const char*, size_t) (config.bak, before each commit of an existing
+//   file; a failed backup write stops the commit and leaves no config.bak, never a partial one); bool readBackup(...) like readConfig.
+//   CONFIG RESTORE -> "OK CONFIG RESTORE" after config.bak was written through config.tmp to config.ini and applied (one CONFIG_RESTORE
+//   event); "ERR NO_BACKUP", "ERR NO_CARD", "ERR TOO_LARGE" or "ERR WRITE_FAILED" change nothing. execute() ignores it.
 //   CALIB N -> "REFERENCE <name>", one "SENSOR <name> hours=<n> temp_offset=<x> rh_offset=<x> temp_diff=<x> rh_diff=<x>" or
 //   "SKIP <name> hours=<n>" per other sensor (the onboard SENSOR line is followed by "USB hours=<n> bat_hours=<n>
 //   usb_temp_offset=<x> usb_temp_diff=<x|-->", the USB mean difference minus the battery mean difference; the onboard
@@ -3921,12 +3933,15 @@ public:
     return buffers[which % 2];
   }
 
-  // Writes `next` as /sdcard/config.ini through config.tmp: the old file stays when a step fails. Unmounts the card on
+  // Writes `next` as /sdcard/config.ini through config.tmp: the old file stays when a step fails. An existing file is copied to
+  // /sdcard/config.bak first (a failed copy stops the commit; a failed commit afterwards leaves the backup equal to the unchanged file); `restoring` copies it after the swap instead, so a failed restore keeps both files. Unmounts the card on
   // each path and sends "ERR WRITE_FAILED" for a failure. `current` is the old text (exists: the file was there).
   static bool commitConfig(Storage& storage, Sink& sink, const char* current, size_t current_len, bool exists,
-                           const char* next, size_t next_len) {
+                           const char* next, size_t next_len, bool restoring = false) {
     bool failed = false;
-    if (!storage.writeTemp(next, next_len)) {
+    if (!restoring && exists && !storage.writeBackup(current, current_len)) {
+      failed = true; // the backup is the undo copy: without it nothing changes
+    } else if (!storage.writeTemp(next, next_len)) {
       storage.removeTemp();
       failed = true; // the old file is untouched
     } else if (exists && !storage.removeConfig()) {
@@ -3941,11 +3956,70 @@ public:
       storage.removeTemp();
       failed = true;
     }
+    if (!failed && restoring && exists) {
+      storage.writeBackup(current, current_len); // best effort: the replaced text lets a second restore undo the first
+    }
     storage.unmount();
     if (failed) {
       send(sink, "ERR WRITE_FAILED\n");
       return false;
     }
+    return true;
+  }
+
+  // Console CONFIG RESTORE: writes /sdcard/config.bak (the text before the last commit) through config.tmp to config.ini.
+  // `apply(text, len)` runs after the new file is in place (like SET); then one CONFIG_RESTORE event follows (with `events` and
+  // `now`; detail: transport in the high byte, 0 USB, 1 BLE). The replaced text becomes the new backup, so a second restore undoes
+  // the first. Reply "OK CONFIG RESTORE", "ERR NO_BACKUP" (no config.bak), "ERR NO_CARD", "ERR TOO_LARGE" or "ERR WRITE_FAILED":
+  // no apply, no event, no RTC state change, and both files stay. True on success.
+  // config.bak holds only the text before the last commit. A restore stamps no calibration date (CALIB AGE counts SET writes only).
+  template <typename Apply>
+  static bool restoreConfig(Storage& storage, Sink& sink, Apply apply, EventRing* events = nullptr,
+                            const RtcTime* now = nullptr, uint8_t transport = 0) {
+    if (!storage.mount()) {
+      send(sink, "ERR NO_CARD\n");
+      return false;
+    }
+    char* const backup = configScratch(1);
+    char* const current = configScratch(0);
+    size_t backup_len = 0;
+    bool has_backup = false;
+    if (!storage.readBackup(backup, DeviceConfigParser::MAX_FILE_SIZE + 1, backup_len, has_backup)) {
+      storage.unmount();
+      send(sink, "ERR WRITE_FAILED\n");
+      return false;
+    }
+    if (!has_backup) {
+      storage.unmount();
+      send(sink, "ERR NO_BACKUP\n");
+      return false;
+    }
+    if (backup_len > DeviceConfigParser::MAX_FILE_SIZE) {
+      storage.unmount();
+      send(sink, "ERR TOO_LARGE\n");
+      return false;
+    }
+    size_t current_len = 0;
+    bool exists = false;
+    if (!storage.readConfig(current, DeviceConfigParser::MAX_FILE_SIZE + 1, current_len, exists)) {
+      storage.unmount();
+      send(sink, "ERR WRITE_FAILED\n");
+      return false;
+    }
+    if (current_len > DeviceConfigParser::MAX_FILE_SIZE) {
+      storage.unmount();
+      send(sink, "ERR TOO_LARGE\n");
+      return false;
+    }
+    // The backup stays untouched until the new file is in place: a failed step keeps both files.
+    if (!commitConfig(storage, sink, current, current_len, exists, backup, backup_len, true)) {
+      return false;
+    }
+    apply(static_cast<const char*>(backup), backup_len);
+    if (events != nullptr && now != nullptr) {
+      events->record(*now, EventCode::CONFIG_RESTORE, static_cast<uint16_t>(transport << 8));
+    }
+    send(sink, "OK CONFIG RESTORE\n");
     return true;
   }
 
@@ -4250,7 +4324,8 @@ public:
         command.kind == SerialCommandKind::TAIL || command.kind == SerialCommandKind::TODAY ||
         command.kind == SerialCommandKind::DAYS || command.kind == SerialCommandKind::RECEPTION ||
         command.kind == SerialCommandKind::ALERTS || command.kind == SerialCommandKind::HELP ||
-        command.kind == SerialCommandKind::REBOOT || command.kind == SerialCommandKind::CALIB_AGE) {
+        command.kind == SerialCommandKind::REBOOT || command.kind == SerialCommandKind::CALIB_AGE ||
+        command.kind == SerialCommandKind::CONFIG_RESTORE) {
       return;
     }
     if (!storage.mount()) {
@@ -4296,6 +4371,7 @@ public:
       case SerialCommandKind::HELP:
       case SerialCommandKind::REBOOT:
       case SerialCommandKind::CALIB_AGE:
+      case SerialCommandKind::CONFIG_RESTORE:
       case SerialCommandKind::VERSION:
       case SerialCommandKind::SET:
       case SerialCommandKind::SET_BEGIN:
@@ -4611,6 +4687,40 @@ public:
 
   bool renameTemp() {
     return SD_MMC.rename("/config.tmp", "/config.ini");
+  }
+
+  // config.bak: the text of config.ini before the last commit (the undo copy of CONFIG RESTORE).
+  // A failed or short write removes config.bak: FILE_WRITE truncates the file first, and a partial copy must not become config.ini.
+  bool writeBackup(const char* data, size_t len) {
+    File f = SD_MMC.open("/config.bak", FILE_WRITE);
+    if (!f) {
+      SD_MMC.remove("/config.bak");
+      return false;
+    }
+    const size_t n = f.write(reinterpret_cast<const uint8_t*>(data), len);
+    f.close();
+    if (n != len) {
+      SD_MMC.remove("/config.bak");
+      return false;
+    }
+    return true;
+  }
+
+  bool readBackup(char* buf, size_t cap, size_t& len, bool& exists) {
+    len = 0;
+    exists = SD_MMC.exists("/config.bak");
+    if (!exists) {
+      return true;
+    }
+    File f = SD_MMC.open("/config.bak", FILE_READ);
+    if (!f || f.isDirectory()) {
+      return false;
+    }
+    const size_t size = static_cast<size_t>(f.size());
+    const size_t n = f.read(reinterpret_cast<uint8_t*>(buf), cap);
+    f.close();
+    len = n;
+    return n == (size < cap ? size : cap);
   }
 
   bool restoreConfig(const char* data, size_t len) {

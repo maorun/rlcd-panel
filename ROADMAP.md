@@ -47,7 +47,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add parser tests against `tests/fixtures/verify_reply_sample.txt`, for `first_bad=--` and for a bad number. Add a plan test that sends one `VERIFY` for each listed file. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
   Rank: Score 31/40 (Use 5, Setup 8, Harmony 8, Safety 10, Effort S)
 
-- [ ] Backup of config.ini before each write and console command CONFIG RESTORE
+- [x] Backup of config.ini before each write and console command CONFIG RESTORE
   Location: rlcd_panel/serial_console.h (`SerialConsoleRunner::commitConfig`, `SerialCommandRules`), rlcd_panel/sd_logger.h (`EventCode`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt
   Goal: A wrong `SET`, `SET COMMIT` or `SLOT REPLACE` overwrites the only copy of `config.ini`. Write the previous text to `/sdcard/config.bak` before each commit. Add the console command `CONFIG RESTORE`: write `config.bak` through `config.tmp` to `config.ini`, apply the config once and record `EventCode::CONFIG_RESTORE` 29 (`EventRing::MAX_CODE` 29). Reply `OK CONFIG RESTORE`, `ERR NO_BACKUP`, `ERR NO_CARD` or `ERR WRITE_FAILED`. Add the `SerialCommandRules` row (`ble` 2, `write` 1, `card` 1). A failed step changes no RTC state.
   Test: Add host tests with the fake `Storage`: a commit writes the old text to `config.bak`, a first commit without a file writes no backup, a restore applies the old values, a missing backup gives `ERR NO_BACKUP` and a failed write keeps both files. Update the `HELP` fixture. Run the host unit tests and `arduino-cli compile rlcd_panel`.

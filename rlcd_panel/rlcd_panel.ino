@@ -1572,6 +1572,15 @@ void setup() {
       Runner::batchBegin(sink, g_set_batch, nowMs(), transport); // RAM only: no card access, no state change
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET_ABORT) {
       Runner::batchAbort(sink, g_set_batch, transport);
+    } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CONFIG_RESTORE) {
+      RtcTime restore_now = g_rtc_time; // the wakeup time is old in a long USB session: read the clock again
+      if (!g_rtc.readTime(restore_now)) {
+        restore_now = g_rtc_time;
+      }
+      Runner::restoreConfig(
+          console_storage, sink,
+          [&restore_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(restore_now, text, len); },
+          &g_state.events, &restore_now, transport);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET_COMMIT) {
       RtcTime commit_now = g_rtc_time; // the wakeup time is old in a long USB session: read the clock again
       if (!g_rtc.readTime(commit_now)) {
