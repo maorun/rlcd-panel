@@ -1761,7 +1761,7 @@ inline SelfTestOutcome SelfTestChecks::calibration(const uint32_t* dates, size_t
     snprintf(detail, sizeof(detail), "OLD=%d", first_old);
     return SelfTestOutcome::of(Status::FAIL, detail);
   }
-  snprintf(detail, sizeof(detail), "oldest=%lldd", static_cast<long long>(oldest));
+  snprintf(detail, sizeof(detail), "oldest=%dd", static_cast<int>(oldest > 99999 ? 99999 : oldest));
   return SelfTestOutcome::of(Status::OK, detail);
 }
 
