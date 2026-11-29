@@ -690,7 +690,7 @@ private:
 class PowerManager {
 public:
   static constexpr uint32_t STATE_MAGIC = 0x52504C43; // 'RPLC'
-  static constexpr uint8_t STATE_VERSION = 90;
+  static constexpr uint8_t STATE_VERSION = 91;
   static constexpr uint64_t MIN_SLEEP_US = 1000000ULL;
   // Sleep time while the empty battery protection is set: one hour, then the voltage is checked.
   static constexpr uint64_t PROTECTED_SLEEP_US = 3600ULL * 1000000ULL;
@@ -736,7 +736,7 @@ public:
   static constexpr size_t SHTC3_SIZE = Shtc3Health::SERIALIZED_SIZE;
   static constexpr size_t AWAKE_SIZE = AwakeTimeStats::SERIALIZED_SIZE;
   static constexpr size_t FRAME_SIZE = FrameRefresh::SERIALIZED_SIZE;
-  // BLE reception trailer (just before the checksum): for each registry slot a 24-bit mask (3 bytes, little-endian) and the scan count.
+  // BLE reception trailer (just before the checksum): for each registry slot a 24-bit mask (3 bytes, little-endian) and the scan count, then 24 int8 RSSI values for each slot.
   static constexpr size_t RECEPTION_SIZE = ReceptionHistory::SERIALIZED_SIZE;
   // Dry air badge latch (uint16, bits 0..10, just before the checksum).
   static constexpr size_t DRY_SIZE = 2;
@@ -1142,6 +1142,11 @@ public:
       out[pos++] = static_cast<uint8_t>((m >> 8) & 0xFF);
       out[pos++] = static_cast<uint8_t>((m >> 16) & 0xFF);
       out[pos++] = state.reception.scans(i);
+    }
+    for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
+      for (size_t age = 0; age < ReceptionHistory::WINDOW; ++age) {
+        out[pos++] = static_cast<uint8_t>(state.reception.rssi(i, age));
+      }
     }
     out[pos++] = static_cast<uint8_t>(state.dry_tiles & 0xFF);
     out[pos++] = static_cast<uint8_t>((state.dry_tiles >> 8) & 0xFF);
@@ -1579,6 +1584,14 @@ public:
         return false; // a count above 24 or a mask beyond the counted scans is corrupt
       }
       pos += 4;
+    }
+    for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
+      int8_t values[ReceptionHistory::WINDOW];
+      memcpy(values, data + pos, ReceptionHistory::WINDOW);
+      if (!s.reception.restoreRssi(i, values)) {
+        return false; // an RSSI above 0 dBm, or a value for a missed or uncounted scan, is corrupt
+      }
+      pos += ReceptionHistory::WINDOW;
     }
     s.dry_tiles = static_cast<uint16_t>(data[pos] | (data[pos + 1] << 8));
     pos += 2;

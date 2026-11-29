@@ -1,0 +1,5 @@
+BEGIN RECEPTION
+slot,mac,name,scans,received,mask,rssi_min,rssi_mean,rssi_max
+1,A1:A1:A1:A1:A1:A1,,24,12,110100101101001011010010,-72,-61,-50
+2,A2:A2:A2:A2:A2:A2,Cellar,6,4,101101,-80,-75,-70
+CRC32 5e743504
