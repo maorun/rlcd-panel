@@ -28,6 +28,7 @@ import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import com.rlcdpanel.watch.console.BleConsoleClient
+import com.rlcdpanel.watch.protocol.HelpReply
 import com.rlcdpanel.watch.protocol.ChimeCommand
 import com.rlcdpanel.watch.protocol.ConsoleReply
 import com.rlcdpanel.watch.protocol.LatchState
@@ -679,7 +680,7 @@ fun SensorHealthScreen(
                             label = { Text(if (state.jumpBusy) "Sende ..." else "Anwenden", fontSize = 12.sp, maxLines = 1) }
                         )
                         if (!panelConfig.canWrite) {
-                            Text("Set ble_console=2 to apply", fontSize = 10.sp, color = Color(0xFFB0BEC5), textAlign = TextAlign.Center)
+                            Text(HelpReply.NEEDS_LEVEL_2, fontSize = 10.sp, color = Color(0xFFB0BEC5), textAlign = TextAlign.Center)
                         }
                     }
                 }
@@ -716,7 +717,7 @@ fun SensorHealthScreen(
                                 label = { Text(if (setupState.isApplying) "Sende ..." else "Apply", fontSize = 12.sp, maxLines = 1) }
                             )
                             if (!panelConfig.canWrite) {
-                                Text("Set ble_console=2 to apply", fontSize = 10.sp, color = Color(0xFFB0BEC5), textAlign = TextAlign.Center)
+                                Text(HelpReply.NEEDS_LEVEL_2, fontSize = 10.sp, color = Color(0xFFB0BEC5), textAlign = TextAlign.Center)
                             }
                         }
                     }

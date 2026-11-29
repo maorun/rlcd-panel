@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.rlcdpanel.phone.protocol.HelpReply
 import com.rlcdpanel.phone.protocol.DriftWatch
 import com.rlcdpanel.phone.protocol.StuckWatch
 import com.rlcdpanel.phone.protocol.RtcTrimReply
@@ -364,7 +365,7 @@ fun SensorHealthScreen(
                             Text(if (state.jumpBusy) "Sende…" else "Anwenden")
                         }
                         if (!panelConfig.canWrite) {
-                            Text("Set ble_console=2 to apply", style = MaterialTheme.typography.bodySmall)
+                            Text(HelpReply.NEEDS_LEVEL_2, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

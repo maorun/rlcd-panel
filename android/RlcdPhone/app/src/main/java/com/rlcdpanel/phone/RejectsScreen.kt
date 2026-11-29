@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rlcdpanel.phone.finder.SlotAssignment
+import com.rlcdpanel.phone.protocol.HelpReply
 import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.RejectAction
 import com.rlcdpanel.phone.protocol.RejectRow
@@ -82,7 +83,7 @@ fun RejectsScreen(
             state.message?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
             state.info?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium) } }
             if (state.rows.any { it.action != null } && !panelConfig.canWrite) {
-                item { Text(SlotAssignment.READ_ONLY_TEXT, color = MaterialTheme.colorScheme.error) }
+                item { Text(HelpReply.NEEDS_LEVEL_2, color = MaterialTheme.colorScheme.error) }
             }
             RejectsReply.droppedText(state.dropped)?.let { text ->
                 item { Text(text, style = MaterialTheme.typography.bodySmall) }

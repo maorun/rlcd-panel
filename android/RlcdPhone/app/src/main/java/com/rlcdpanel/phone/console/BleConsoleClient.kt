@@ -18,6 +18,8 @@ import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import com.rlcdpanel.phone.protocol.ConsoleReply
+import com.rlcdpanel.phone.protocol.HelpReply
+import com.rlcdpanel.phone.protocol.ParseException
 import com.rlcdpanel.phone.protocol.ConsoleWire
 import com.rlcdpanel.phone.protocol.ReplyAssembler
 import com.rlcdpanel.phone.protocol.ReplyError
@@ -39,7 +41,7 @@ object ConsoleUuids {
  * `BLUETOOTH_CONNECT` and `BLUETOOTH_SCAN` permissions (SDK 31 and later; `ACCESS_FINE_LOCATION` before).
  */
 @SuppressLint("MissingPermission")
-class BleConsoleClient(private val context: Context) {
+class BleConsoleClient(private val context: Context, private val readSession: Boolean = false) {
     private val main = Handler(Looper.getMainLooper())
     private var scanner: android.bluetooth.le.BluetoothLeScanner? = null
     private var gatt: BluetoothGatt? = null
@@ -58,8 +60,63 @@ class BleConsoleClient(private val context: Context) {
 
     val isRunning: Boolean get() = running
 
-    /** Starts one [command]. [callback] runs once on the main thread; a second call while running is ignored. */
+    /** True after `HELP` and `CONFIG ble_console` ran, or while they run. [endSession] starts a new session. */
+    private var sessionRead = false
+
+    /** True while the `HELP` and `CONFIG ble_console` chain runs. */
+    private var sessionPending = false
+
+    /** `HELP` reply of the session; `null` before it ran, after a failed read and after [cancel]. */
+    var help: HelpReply? = null
+        private set
+
+    /** `ble_console` level (0 to 2) of the session; `null` before it ran and after a failed read. */
+    var bleConsoleLevel: Int? = null
+        private set
+
+    /** Runs on the main thread after each session start, with the new [help] and [bleConsoleLevel]. */
+    var onSession: ((HelpReply?, Int?) -> Unit)? = null
+
+    /**
+     * Starts one [command]. With [readSession] the first command of a session sends `HELP` and `CONFIG ble_console`
+     * before it, so the app knows which actions the active `ble_console` level refuses. One-shot clients (receivers,
+     * tiles) keep [readSession] off: their 8 s watchdog has no room for two more connections. A dead link ends the
+     * start with its own reply.
+     * [callback] runs once on the main thread; a second call while running is ignored.
+     */
     fun send(command: String, callback: (ConsoleReply) -> Unit) {
+        if (running) return
+        if (!readSession || sessionRead || command == HelpReply.COMMAND || command == HelpReply.LEVEL_COMMAND) {
+            start(command, callback)
+            return
+        }
+        sessionRead = true
+        sessionPending = true
+        help = null
+        bleConsoleLevel = null
+        start(HelpReply.COMMAND) { helpReply ->
+            if (HelpReply.isLinkFailure(helpReply)) {
+                sessionRead = false
+                sessionPending = false
+                callback(helpReply)
+                return@start
+            }
+            help = (helpReply as? ConsoleReply.Frame)?.let { try { HelpReply.parse(it.lines) } catch (_: ParseException) { null } }
+            start(HelpReply.LEVEL_COMMAND) { levelReply ->
+                bleConsoleLevel = (levelReply as? ConsoleReply.Frame)?.let { HelpReply.bleConsoleLevel(it.lines) }
+                sessionPending = false
+                onSession?.invoke(help, bleConsoleLevel)
+                if (HelpReply.isLinkFailure(levelReply)) {
+                    sessionRead = false
+                    callback(levelReply)
+                } else {
+                    start(command, callback)
+                }
+            }
+        }
+    }
+
+    private fun start(command: String, callback: (ConsoleReply) -> Unit) {
         if (running) return
         if (command.isEmpty() || '\n' in command || '\r' in command) {
             callback(ConsoleReply.Status("ERR BAD_COMMAND"))
@@ -96,8 +153,20 @@ class BleConsoleClient(private val context: Context) {
         }
     }
 
+    /** Ends the session: the next command reads `HELP` and `CONFIG ble_console` again (the link was lost or the screen closed). */
+    fun endSession() {
+        sessionRead = false
+    }
+
     /** Aborts a running read without a callback. */
     fun cancel() {
+        if (sessionPending) {
+            // The chain did not finish: drop the half-read state, so the next command reads it again.
+            sessionPending = false
+            sessionRead = false
+            help = null
+            bleConsoleLevel = null
+        }
         if (!running) return
         onResult = null
         finish(null)

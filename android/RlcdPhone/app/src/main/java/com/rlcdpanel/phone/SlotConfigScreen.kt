@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rlcdpanel.phone.finder.SlotAssignment
+import com.rlcdpanel.phone.protocol.HelpReply
 import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.SlotConfig
 
@@ -87,7 +88,7 @@ fun SlotConfigScreen(
                 }
             }
             if (state.readOnly || !panelConfig.canWrite) {
-                item { Text(SlotAssignment.READ_ONLY_TEXT, color = MaterialTheme.colorScheme.error) }
+                item { Text(HelpReply.NEEDS_LEVEL_2, color = MaterialTheme.colorScheme.error) }
             }
             state.message?.takeIf { !state.readOnly }?.let {
                 item { Text(it, color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground) }

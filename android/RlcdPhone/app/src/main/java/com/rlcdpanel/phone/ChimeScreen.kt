@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.rlcdpanel.phone.protocol.HelpReply
 import com.rlcdpanel.phone.protocol.AckCommand
 import com.rlcdpanel.phone.protocol.ChimeCommand
 import com.rlcdpanel.phone.protocol.ChimeText
@@ -91,6 +92,9 @@ fun ChimeScreen(
             }
             state.snoozeSeconds?.let {
                 item { Text("Stumm noch ${ChimeText.snoozeRemaining(it)}", style = MaterialTheme.typography.bodyMedium) }
+            }
+            if (!panelConfig.canWrite) {
+                item { Text(HelpReply.NEEDS_LEVEL_2, color = MaterialTheme.colorScheme.error) }
             }
             if (panelConfig.canWrite) {
                 item {

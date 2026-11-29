@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.rlcdpanel.phone.protocol.HelpReply
 import com.rlcdpanel.phone.protocol.ConfigRestorePlan
 
 /** State of the backup screen: the busy flag, the loaded restore review and the last message. */
@@ -90,7 +91,7 @@ fun ConfigBackupScreen(
                     }
                 }
                 if (!consoleWritable) {
-                    item { Text("Set ble_console=2 to apply", color = MaterialTheme.colorScheme.error) }
+                    item { Text(HelpReply.NEEDS_LEVEL_2, color = MaterialTheme.colorScheme.error) }
                 }
                 item {
                     Button(onClick = onRestore, enabled = !state.isBusy && plan.canRestore(consoleWritable)) {

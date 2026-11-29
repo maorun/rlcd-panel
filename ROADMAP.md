@@ -29,7 +29,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add parser tests for both fixtures, an empty field and a bad number (`ParseException`). Run `gradle testDebugUnitTest assembleDebug` in both projects and `./scripts/check-protocol-sync.sh`.
   Rank: Score 32/40 (Use 6, Setup 8, Harmony 9, Safety 9, Effort M)
 
-- [ ] Command availability from HELP in the Android and Wear OS apps
+- [x] Command availability from HELP in the Android and Wear OS apps
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/HelpReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/HelpReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, scripts/check-protocol-sync.sh
   Goal: Both apps use the BLE console only. Add the shared `HelpReply.kt` with the same rules as the macOS entry. Send `HELP` and `CONFIG ble_console` once after each connection. Disable each write action that the active `ble_console` level refuses and show `Needs ble_console=2`. Hide each action with `ble` 0. Add `HelpReply.kt` to `FILES` of `scripts/check-protocol-sync.sh`.
   Test: Add `HelpReplyTest` in both projects against `tests/fixtures/help_reply_sample.txt` for each level and a missing reply. Run `gradle testDebugUnitTest assembleDebug` in both projects, `./scripts/check-protocol-sync.sh` and `./scripts/check-protocol-sync.sh --self-test`.
