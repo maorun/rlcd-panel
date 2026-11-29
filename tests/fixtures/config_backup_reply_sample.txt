@@ -1,0 +1,6 @@
+BEGIN CONFIG BACKUP
+key,current,backup
+temp_offset_c,-1.5,-1.9
+mold_alert_limit_rh,65,70
+END CONFIG BACKUP 2
+CRC32 ed6211e2
