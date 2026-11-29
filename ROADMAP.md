@@ -21,11 +21,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: Configuration and Control (Score 28–33)
 
-- [ ] Calibration age warning in the macOS app
-  Location: macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/Calibration.swift, macos/RlcdCompanion/Tests/RlcdProtocolTests/CalibrationAgeTests.swift
-  Goal: Send `CALIB AGE` with each diagnostics refresh. Post one macOS notification for each sensor with a reading and an age above 365 days. Post it again only after 30 days. Store the last notice date of each sensor in `UserDefaults`. Add a `Calibrate` action that opens `CalibrationView` with the sensor selected.
-  Test: Add tests with an injected clock for the first notice, no notice inside 30 days, a new notice after 30 days, no notice for an empty slot and no notice for empty days. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
-  Rank: Score 33/40 (Use 5, Setup 9, Harmony 9, Safety 10, Effort S)
 
 - [ ] Signal strength statistics in the macOS reception strip
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/ReceptionReply.swift, macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, macos/RlcdCompanion/Tests/RlcdProtocolTests/

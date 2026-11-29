@@ -633,3 +633,42 @@ public struct CalibrationAgeReply: Equatable, Sendable {
         return d <= length
     }
 }
+
+/// Decides which sensors get a calibration age notice. A sensor needs a reading (state `OK`, `STALE` or `BATLOW`)
+/// and an age above `CalibrationAgeRow.warnAboveDays`. After a notice the sensor stays quiet for `repeatDays`.
+/// The last notice date of each sensor lives in a key-value store (`UserDefaults` in the app).
+public final class CalibrationAgeWatch {
+    public static let repeatDays = 30
+    public static let keyPrefix = "calibrationAgeNotice."
+    private static let readingStates: Set<String> = ["OK", "STALE", "BATLOW"]
+
+    private let store: PinStore
+    private let clock: () -> Date
+
+    public init(store: PinStore, clock: @escaping () -> Date = Date.init) {
+        self.store = store
+        self.clock = clock
+    }
+
+    /// The sensors (0 to 10, ascending) that need a notice now; each one is stored as noticed.
+    /// Without a `status` no sensor has a known reading, so the result is empty.
+    public func due(reply: CalibrationAgeReply, status: [StatusSensor]?) -> [Int] {
+        guard let status else { return [] }
+        let now = clock().timeIntervalSince1970
+        var result: [Int] = []
+        for row in reply.rows where row.isOld {
+            guard status.contains(where: { $0.index == row.sensor && Self.readingStates.contains($0.state) }) else { continue }
+            let key = Self.keyPrefix + String(row.sensor)
+            if let text = store.string(forKey: key), let last = TimeInterval(text),
+               now - last < Double(Self.repeatDays) * 86_400, now >= last { continue }
+            store.set(String(Int(now)), forKey: key)
+            result.append(row.sensor)
+        }
+        return result
+    }
+
+    /// Text of the notification for one sensor.
+    public static func notificationBody(sensor: Int, days: Int, config: ConfigReply?) -> String {
+        "Calibration is \(days) days old: \(EventText.roomName(tile: sensor, config: config)). Open the calibration."
+    }
+}

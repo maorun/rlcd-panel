@@ -457,6 +457,12 @@ struct DiagnosticsView: View {
                         .help("Sensor drift: open the calibration and read the spread")
                         .accessibilityLabel("Sensor drift, open calibration")
                     }
+                    if let age = model.calibAgeResult?.rows.first(where: { $0.sensor == r.slot }), age.isOld {
+                        Button("Calibrate") { model.openCalibration(sensor: r.slot) }
+                            .buttonStyle(.borderless)
+                            .help("\(age.text): open the calibration with this sensor selected")
+                            .accessibilityLabel("Calibration over a year old, open calibration")
+                    }
                     if model.diagnostics?.latch?.hasHeat(sensor: r.slot) == true {
                         Image(systemName: "thermometer.sun.fill").foregroundStyle(.red)
                             .help("Hot room (heat badge)")

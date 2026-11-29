@@ -156,6 +156,8 @@ final class AppModel: ConsoleLinkDelegate {
     private var driftWatch = DriftWatch()
     private var stuckWatch = StuckWatch()
     private var receptionWatch = ReceptionWatch()
+    /// Posts one calibration age notice for each sensor above 365 days, at most once in 30 days (`UserDefaults`).
+    private let calibrationAgeWatch = CalibrationAgeWatch(store: UserDefaults.standard)
     private static let silenceNotificationId = "rlcd_panel_silence"
     /// Login item logic; the state comes from `SMAppService` on each refresh.
     private var loginItem = LoginItem(service: MainAppLoginItemService())
@@ -462,6 +464,19 @@ final class AppModel: ConsoleLinkDelegate {
         }
     }
 
+    /// Posts one notification for each sensor with a reading and a calibration older than 365 days, then none for 30 days.
+    /// The watch stores the notice date, so it runs on each reply and a read while notifications are off uses no notice.
+    private func checkCalibrationAgeNotifications(_ reply: CalibrationAgeReply) {
+        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        for sensor in calibrationAgeWatch.due(reply: reply, status: status?.sensors) {
+            let content = UNMutableNotificationContent()
+            content.title = "RLCD Panel Calibration"
+            content.body = CalibrationAgeWatch.notificationBody(sensor: sensor, days: reply.rows[sensor].days ?? 0, config: lastConfig)
+            content.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "rlcd_panel_calib_age_\(sensor)", content: content, trigger: nil))
+        }
+    }
+
     /// Feeds `StuckWatch` with the `stuck=` mask of each `STATUS` reply and posts one notification for each rising bit.
     private func checkStuckNotifications(_ latch: LatchMetrics?) {
         let tiles = stuckWatch.update(mask: latch?.stuck)
@@ -735,7 +750,7 @@ final class AppModel: ConsoleLinkDelegate {
         panelTime = nil
         panelOffsetSeconds = nil
         recentEvents = .empty // a failed read must not leave the lines of an older reply
-        queue = [.config] + diagnosticsRefreshCommands + [.time, .eventsNewest(RecentEvents.count)] // CONFIG first, see `diagnosticsConfig`
+        queue = [.config] + diagnosticsRefreshCommands + [.time, .eventsNewest(RecentEvents.count), .calibAge] // CONFIG first, see `diagnosticsConfig`; CALIB AGE last, older firmware answers ERR UNKNOWN
         sendNext()
     }
 
@@ -1605,6 +1620,12 @@ final class AppModel: ConsoleLinkDelegate {
         calibrationFocusRequest = true
     }
 
+    /// `Calibrate` action of the calibration age warning: selects the sensor as reference and shows `CalibrationView`.
+    func openCalibration(sensor: Int) {
+        calibrationReference = sensor
+        calibrationFocusRequest = true
+    }
+
     /// Reads the co-location check of `SPREAD`. Runs only on the user's button press; the firmware reads the RTC copy.
     /// Returns false when the command did not start.
     @discardableResult
@@ -2160,6 +2181,7 @@ final class AppModel: ConsoleLinkDelegate {
             case let (.calibAge, .frame(lines)):
                 calibAgeResult = nil // a reply that fails to parse must not leave the old rows
                 calibAgeResult = try CalibrationAgeReply.parse(lines: lines)
+                if let r = calibAgeResult { checkCalibrationAgeNotifications(r) }
             case (.calibAge, .file): message = "Unexpected file reply"
             case let (.tail, .frame(lines)):
                 tailResult = nil // a reply that fails to parse must not leave the old rows
