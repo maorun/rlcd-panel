@@ -11,12 +11,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rlcdpanel.phone.protocol.HelpReply
@@ -44,9 +50,21 @@ fun ConfigBackupScreen(
     onSave: () -> Unit,
     onPickFile: () -> Unit,
     onRestore: () -> Unit,
+    /** Sends `CONFIG RESTORE` (the screen asks for the confirmation first), then `CONFIG`. */
+    onUndo: () -> Unit,
     onBack: () -> Unit
 ) {
     val plan = state.plan
+    var confirmUndo by rememberSaveable { mutableStateOf(false) }
+    if (confirmUndo) {
+        AlertDialog(
+            onDismissRequest = { confirmUndo = false },
+            title = { Text("Letzte Änderung rückgängig machen?") },
+            text = { Text("Das Panel tauscht config.ini gegen das Backup von vor dem letzten Schreiben.") },
+            confirmButton = { TextButton(onClick = { confirmUndo = false; onUndo() }) { Text("Undo") } },
+            dismissButton = { TextButton(onClick = { confirmUndo = false }) { Text("Abbrechen") } }
+        )
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -60,6 +78,11 @@ fun ConfigBackupScreen(
                         Text(if (state.isBusy) "Lese…" else "Save backup")
                     }
                     OutlinedButton(onClick = onPickFile, enabled = !state.isBusy) { Text("Restore backup") }
+                }
+            }
+            item {
+                OutlinedButton(onClick = { confirmUndo = true }, enabled = !state.isBusy && consoleWritable) {
+                    Text("Undo last change")
                 }
             }
             item {

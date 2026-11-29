@@ -26,6 +26,8 @@ struct ConfigEditorView: View {
                         Button("Discard") { model.draft = [:] }.disabled(model.draft.isEmpty)
                         Button("Save backup…") { model.saveBackup() }
                         Button("Restore backup…") { model.loadBackup() }
+                        Button("Undo last change") { model.showingUndoConfigAlert = true }
+                            .disabled(!model.canUndoConfigChange)
                     }
                     profilesSection
                     if !model.canSet {
@@ -41,6 +43,16 @@ struct ConfigEditorView: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .disabled(model.batch != nil) // a running batch must not lose edits
+        .confirmationDialog(
+            "Undo the last change?",
+            isPresented: $model.showingUndoConfigAlert,
+            titleVisibility: .visible
+        ) {
+            Button("Undo", role: .destructive) { model.undoLastConfigChange() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The panel swaps config.ini with its backup from before the last write.")
+        }
         .sheet(isPresented: $model.showDiff) { diffSheet }
         .sheet(isPresented: $model.showRestore) { restoreSheet }
         .sheet(isPresented: Binding(get: { model.profileReview != nil }, set: { if !$0 { model.closeProfileReview() } })) { profileSheet }

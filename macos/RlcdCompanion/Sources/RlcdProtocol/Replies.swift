@@ -776,6 +776,8 @@ public enum ConsoleCommand: Equatable {
     case reboot
     /// `CALIB AGE`: the date of the last offset or gain `SET` of each sensor (NVS and RTC clock, no card access; USB and BLE).
     case calibAge
+    /// `CONFIG RESTORE`: swaps `config.bak` back to `config.ini` (undo of the last write; a second restore undoes the first). The firmware answers `OK CONFIG RESTORE`, `ERR NO_BACKUP`, `ERR NO_CARD`, `ERR TOO_LARGE`, `ERR WRITE_FAILED` or `ERR READ_ONLY` (BLE with `ble_console` 1).
+    case configRestore
     /// `TODAY`: minimum, maximum and mean of each sensor since local midnight (RTC copy only, USB and BLE).
     case today
     /// `TODAY N` (N 0 to 10): the row of one sensor only. An older firmware answers `ERR BAD_ARG`.
@@ -856,6 +858,19 @@ public enum ConsoleCommand: Equatable {
         case "ERR WRITE_FAILED": return "The panel could not write config.ini"
         case "ERR TOO_LARGE": return "config.ini would be too large"
         case "ERR BAD_ARG": return "The panel rejected the slot or the MAC"
+        case "ERR READ_ONLY": return "Set ble_console=2 to apply"
+        default: return reply
+        }
+    }
+
+    /// Text for the replies of `CONFIG RESTORE`; other text stays as it is.
+    public static func configRestoreMessage(_ reply: String) -> String {
+        switch reply {
+        case "OK CONFIG RESTORE": return "Last change undone"
+        case "ERR NO_BACKUP": return "No backup to restore"
+        case "ERR NO_CARD": return "The panel found no MicroSD card"
+        case "ERR WRITE_FAILED": return "The panel could not write config.ini"
+        case "ERR TOO_LARGE": return "config.ini would be too large"
         case "ERR READ_ONLY": return "Set ble_console=2 to apply"
         default: return reply
         }
@@ -966,6 +981,7 @@ public enum ConsoleCommand: Equatable {
         case .ntpSync: return "NTP SYNC"
         case .reboot: return "REBOOT"
         case .calibAge: return "CALIB AGE"
+        case .configRestore: return "CONFIG RESTORE"
         case .identify: return "IDENTIFY"
         case let .slotClear(slot):
             guard SlotAssignment.slots.contains(slot) else { return nil }
