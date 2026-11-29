@@ -19,12 +19,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [ ] Calibration age check in the console command SELFTEST
-  Location: rlcd_panel/serial_console.h (`SelfTestChecks`, `SerialConsoleRunner::selfTest`), rlcd_panel/power_manager.h (`CalibDateStore`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp, tests/fixtures/selftest_reply_sample.txt
-  Goal: Add the eighth row `CHECK calib` after `reception`. `SelfTestChecks::calibration(dates, count, today)` reads the 11 `CalibrationAge` dates. Give `OK oldest=<N>d` when each sensor with a reading has a date of 365 days or less. Give `FAIL OLD=<sensor>` for the first sensor with an older date. Give `SKIP NO_TIME` for an untrusted RTC time and `SKIP NO_DATE` when no sensor has a date. Ignore empty slots. Read NVS only. Do not mount the card. Do not change the RTC layout or `STATE_VERSION`.
-  Test: Add host tests for each verdict, for a date of exactly 365 days (`OK`) and 366 days (`FAIL`), and for an empty slot with an old date (ignored). Assert that `pass` and `fail` of the `END SELFTEST` line count the new row. Update the fixture and run the macOS, Android and Wear OS `SelfTestReply` tests against it. Run the host unit tests and `arduino-cli compile rlcd_panel`.
-  Rank: Score 35/40 (Use 6, Setup 10, Harmony 9, Safety 10, Effort S)
-
 - [ ] Calibration age in the Android calibration screen
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/CalibrationScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/CalibrationReply.kt, android/RlcdPhone/app/src/test/java/com/rlcdpanel/phone/protocol/CalibrationAgeReplyTest.kt
   Goal: The Kotlin parser reads `CALIB AGE`, but no Android screen shows the result. Send `CALIB AGE` when the calibration screen opens and after each applied proposal. Show one row for each sensor with `CalibrationAgeRow.text`. Show a warning symbol above 365 days. Show `Not calibrated` for an empty date and `Clock not set` for empty days.

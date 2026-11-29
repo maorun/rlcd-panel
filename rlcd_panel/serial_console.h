@@ -1220,6 +1220,14 @@ struct SelfTestChecks {
     return SelfTestOutcome::of(SelfTestOutcome::Status::OK, detail);
   }
 
+  // Calibration age of the sensors 0 to 10 (CalibrationAge dates as YYYYMMDD, 0 is unknown). `reading_mask` has bit s set for the
+  // sensors with a reading (onboard and each occupied slot); an empty slot is ignored, also with an old date. SKIP NO_TIME for an
+  // untrusted RTC time, SKIP NO_DATE without a date of a sensor with a reading, FAIL OLD=<sensor 0..10> for the first sensor
+  // whose date is more than MAX_CALIB_AGE_DAYS (365) days old, else OK oldest=<N>d. NVS values only, no card access.
+  // Defined after CalibrationAge.
+  static constexpr int64_t MAX_CALIB_AGE_DAYS = 365;
+  static SelfTestOutcome calibration(const uint32_t* dates, size_t count, const RtcTime& today, uint16_t reading_mask);
+
   // One window of the StereoAnalyzer: both channels must be OK and within the imbalance limit.
   static SelfTestOutcome microphone(const NoiseReading& reading) {
     if (!reading.mic.valid) {
@@ -1719,6 +1727,44 @@ struct CalibrationAge {
   }
 };
 
+inline SelfTestOutcome SelfTestChecks::calibration(const uint32_t* dates, size_t count, const RtcTime& today, uint16_t reading_mask) {
+  using Status = SelfTestOutcome::Status;
+  if (!CalibrationAge::trusted(today)) {
+    return SelfTestOutcome::of(Status::SKIP, "NO_TIME");
+  }
+  const int64_t now_days = NtpTime::daysFromCivil(today.year, today.month, today.day);
+  int64_t oldest = -1;
+  int first_old = -1;
+  for (size_t s = 0; s < count && s < CalibrationAge::SENSOR_COUNT; ++s) {
+    int32_t y = 0;
+    uint8_t m = 0;
+    uint8_t d = 0;
+    if (((reading_mask >> s) & 1u) == 0 || dates == nullptr || dates[s] == 0 || !CalibrationAge::decode(dates[s], y, m, d)) {
+      continue;
+    }
+    int64_t age = now_days - NtpTime::daysFromCivil(y, m, d);
+    if (age < 0) {
+      age = 0; // a date in the future counts as today
+    }
+    if (age > MAX_CALIB_AGE_DAYS && first_old < 0) {
+      first_old = static_cast<int>(s);
+    }
+    if (age > oldest) {
+      oldest = age;
+    }
+  }
+  if (oldest < 0) {
+    return SelfTestOutcome::of(Status::SKIP, "NO_DATE");
+  }
+  char detail[24];
+  if (first_old >= 0) {
+    snprintf(detail, sizeof(detail), "OLD=%d", first_old);
+    return SelfTestOutcome::of(Status::FAIL, detail);
+  }
+  snprintf(detail, sizeof(detail), "oldest=%lldd", static_cast<long long>(oldest));
+  return SelfTestOutcome::of(Status::OK, detail);
+}
+
 // Hook of setConfig and commitBatch: called once after a successful write with the sensors whose offset or gain key changed.
 struct CalibrationStamper {
   virtual ~CalibrationStamper() = default;
@@ -2035,21 +2081,21 @@ public:
     send(sink, line);
   }
 
-  // SELFTEST: runs each check once in the fixed order shtc3, rtc, sd, battery, mic, ble, reception and replies
+  // SELFTEST: runs each check once in the fixed order shtc3, rtc, sd, battery, mic, ble, reception, calib and replies
   // "BEGIN SELFTEST", one "CHECK <name> <OK|FAIL|SKIP> <detail>" line per check, "END SELFTEST pass=<N> fail=<N>" and the
-  // CRC32 line (SKIP counts as neither). `shtc3`, `rtc`, `battery`, `mic`, `ble` and `reception` are injected and return a SelfTestOutcome;
+  // CRC32 line (SKIP counts as neither). `shtc3`, `rtc`, `battery`, `mic`, `ble`, `reception` and `calib` are injected and return a SelfTestOutcome;
   // the card check mounts `storage` itself and unmounts it. The mic check is skipped while `muted` (MUTED) or in `quiet_hours`
   // (QUIET). On BLE (`over_ble`) the scan check is skipped with CONSOLE, because the BLE console holds the radio, and
   // `ble` does not run. No state change, no RTC write.
-  template <typename Shtc3Fn, typename RtcFn, typename BatteryFn, typename MicFn, typename BleFn, typename ReceptionFn>
+  template <typename Shtc3Fn, typename RtcFn, typename BatteryFn, typename MicFn, typename BleFn, typename ReceptionFn, typename CalibFn>
   static void selfTest(Storage& storage, Sink& sink, bool over_ble, bool muted, bool quiet_hours, Shtc3Fn shtc3, RtcFn rtc,
-                       BatteryFn battery, MicFn mic, BleFn ble, ReceptionFn reception) {
+                       BatteryFn battery, MicFn mic, BleFn ble, ReceptionFn reception, CalibFn calib) {
     using Status = SelfTestOutcome::Status;
     struct Row {
       const char* name;
       SelfTestOutcome outcome;
     };
-    Row rows[7];
+    Row rows[8];
     rows[0] = {"shtc3", shtc3()};
     rows[1] = {"rtc", rtc()};
     if (storage.mount()) {
@@ -2067,6 +2113,7 @@ public:
     }
     rows[5] = {"ble", over_ble ? SelfTestOutcome::of(Status::SKIP, "CONSOLE") : ble()};
     rows[6] = {"reception", reception()};
+    rows[7] = {"calib", calib()};
     SerialCrc32 crc;
     auto emit = [&](const char* text) {
       const size_t len = strlen(text);

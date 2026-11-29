@@ -19645,6 +19645,7 @@ struct SelfTestFakes {
   SelfTestOutcome mic = SelfTestOutcome::of(SelfStatus::OK, "L=OK,R=OK");
   SelfTestOutcome ble = SelfTestChecks::bleScan(true);
   SelfTestOutcome reception = SelfTestOutcome::of(SelfStatus::SKIP, "NO_SLOT");
+  SelfTestOutcome calib = SelfTestOutcome::of(SelfStatus::SKIP, "NO_DATE");
   int mic_runs = 0;
   int ble_runs = 0;
 };
@@ -19654,7 +19655,8 @@ std::string selfTestOutput(SelfTestFakes& f, FakeConsoleStorage& storage, bool o
   FakeSink sink;
   TestRunner::selfTest(
       storage, sink, over_ble, muted, quiet, [&]() { return f.shtc3; }, [&]() { return f.rtc; }, [&]() { return f.battery; },
-      [&]() { ++f.mic_runs; return f.mic; }, [&]() { ++f.ble_runs; return f.ble; }, [&]() { return f.reception; });
+      [&]() { ++f.mic_runs; return f.mic; }, [&]() { ++f.ble_runs; return f.ble; }, [&]() { return f.reception; },
+      [&]() { return f.calib; });
   return sink.out;
 }
 } // namespace
@@ -19762,12 +19764,72 @@ void testSerialSelfTestReception() {
   f.reception = SelfTestChecks::reception(reg, low, 50);
   FakeConsoleStorage st;
   std::string out = selfTestOutput(f, st);
-  assert(out.find("CHECK reception FAIL LOW=2\nEND SELFTEST pass=6 fail=1\n") != std::string::npos && calibCrcOk(out));
+  assert(out.find("CHECK reception FAIL LOW=2\nCHECK calib SKIP NO_DATE\nEND SELFTEST pass=6 fail=1\n") != std::string::npos && calibCrcOk(out));
   SelfTestFakes g;
   g.reception = SelfTestChecks::reception(reg, ok, 50);
   FakeConsoleStorage st2;
   out = selfTestOutput(g, st2);
-  assert(out.find("CHECK reception OK 83%\nEND SELFTEST pass=7 fail=0\n") != std::string::npos && calibCrcOk(out));
+  assert(out.find("CHECK reception OK 83%\nCHECK calib SKIP NO_DATE\nEND SELFTEST pass=7 fail=0\n") != std::string::npos && calibCrcOk(out));
+}
+
+void testSerialSelfTestCalibration() {
+  RtcTime now;
+  now.valid = true;
+  now.year = 2026;
+  now.month = 11;
+  now.day = 28;
+  uint32_t dates[11] = {0};
+  const uint16_t all = 0x7FFu;
+  // untrusted time: NO_TIME wins over a missing date
+  RtcTime bad = now;
+  bad.valid = false;
+  assert(SelfTestChecks::calibration(dates, 11, bad, all).status == SelfStatus::SKIP);
+  assert(std::string(SelfTestChecks::calibration(dates, 11, bad, all).detail) == "NO_TIME");
+  bad = now;
+  bad.oscillator_stopped = true;
+  assert(std::string(SelfTestChecks::calibration(dates, 11, bad, all).detail) == "NO_TIME");
+  // no date at all
+  assert(std::string(SelfTestChecks::calibration(dates, 11, now, all).detail) == "NO_DATE");
+  assert(SelfTestChecks::calibration(dates, 11, now, all).status == SelfStatus::SKIP);
+  // exactly 365 days: 2025-11-28 is OK, 2025-11-27 (366 days) fails
+  dates[0] = 20251128;
+  SelfTestOutcome o = SelfTestChecks::calibration(dates, 11, now, all);
+  assert(o.status == SelfStatus::OK && std::string(o.detail) == "oldest=365d");
+  dates[0] = 20251127;
+  o = SelfTestChecks::calibration(dates, 11, now, all);
+  assert(o.status == SelfStatus::FAIL && std::string(o.detail) == "OLD=0");
+  // the first old sensor wins; a sensor without a date is ignored
+  dates[0] = 20261101;
+  dates[3] = 20250101;
+  dates[5] = 20250201;
+  o = SelfTestChecks::calibration(dates, 11, now, all);
+  assert(o.status == SelfStatus::FAIL && std::string(o.detail) == "OLD=3");
+  // an empty slot with an old date is ignored
+  o = SelfTestChecks::calibration(dates, 11, now, static_cast<uint16_t>(all & ~(1u << 3) & ~(1u << 5)));
+  assert(o.status == SelfStatus::OK && std::string(o.detail) == "oldest=27d");
+  // only an empty slot has a date: NO_DATE
+  uint32_t only[11] = {0};
+  only[2] = 20250101;
+  assert(std::string(SelfTestChecks::calibration(only, 11, now, 0x001u).detail) == "NO_DATE");
+  // oldest is the largest age; a bad date value and a future date do not fail
+  uint32_t mix[11] = {0};
+  mix[0] = 20261128;
+  mix[1] = 20260101;
+  mix[2] = 20270101;
+  mix[4] = 20261332;
+  o = SelfTestChecks::calibration(mix, 11, now, all);
+  assert(o.status == SelfStatus::OK && std::string(o.detail) == "oldest=331d");
+  // pass and fail count the new row
+  SelfTestFakes f;
+  f.calib = SelfTestChecks::calibration(mix, 11, now, all);
+  FakeConsoleStorage st;
+  std::string out = selfTestOutput(f, st);
+  assert(out.find("CHECK calib OK oldest=331d\nEND SELFTEST pass=7 fail=0\n") != std::string::npos && calibCrcOk(out));
+  SelfTestFakes g;
+  g.calib = SelfTestChecks::calibration(dates, 11, now, all);
+  FakeConsoleStorage st2;
+  out = selfTestOutput(g, st2);
+  assert(out.find("CHECK calib FAIL OLD=3\nEND SELFTEST pass=6 fail=1\n") != std::string::npos && calibCrcOk(out));
 }
 
 void testSerialSelfTestReply() {
@@ -19775,7 +19837,7 @@ void testSerialSelfTestReply() {
   FakeConsoleStorage storage;
   std::string out = selfTestOutput(f, storage);
   assert(out.rfind("BEGIN SELFTEST\nCHECK shtc3 OK READ\nCHECK rtc OK RUNNING\nCHECK sd OK free_mb=0\n", 0) == 0);
-  assert(out.find("CHECK battery OK mv=3900\nCHECK mic OK L=OK,R=OK\nCHECK ble OK SCAN\nCHECK reception SKIP NO_SLOT\nEND SELFTEST pass=6 fail=0\nCRC32 ") != std::string::npos);
+  assert(out.find("CHECK battery OK mv=3900\nCHECK mic OK L=OK,R=OK\nCHECK ble OK SCAN\nCHECK reception SKIP NO_SLOT\nCHECK calib SKIP NO_DATE\nEND SELFTEST pass=6 fail=0\nCRC32 ") != std::string::npos);
   assert(calibCrcOk(out));
   assert(storage.mounts == 1 && storage.unmounts == 1 && f.mic_runs == 1 && f.ble_runs == 1);
   // the reply equals the shared fixture
@@ -19890,7 +19952,7 @@ void testSerialSelfTestReply() {
     cut.limit = 20;
     TestRunner::selfTest(
         st, cut, false, false, false, [&]() { return x.shtc3; }, [&]() { return x.rtc; }, [&]() { return x.battery; },
-        [&]() { return x.mic; }, [&]() { return x.ble; }, [&]() { return x.reception; });
+        [&]() { return x.mic; }, [&]() { return x.ble; }, [&]() { return x.reception; }, [&]() { return x.calib; });
     assert(cut.out.find("CRC32") == std::string::npos);
   }
 }
@@ -32440,6 +32502,7 @@ testSerialConfigNegativeSmallOffset();
   testSerialTailErrors();
   testSerialSelfTestChecks();
   testSerialSelfTestReception();
+  testSerialSelfTestCalibration();
   testSerialSelfTestReply();
   testSerialFrsiWindow();
   testSerialFrsiErrorsAndShortReplies();

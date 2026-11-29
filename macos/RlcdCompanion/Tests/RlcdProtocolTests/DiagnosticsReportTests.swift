@@ -230,7 +230,7 @@ private func sections(
         let l = lines(text)
         #expect(l.contains("## SELFTEST"))
         for check in reply.filter({ $0.hasPrefix("CHECK ") }) { #expect(l.contains(check)) }
-        #expect(l.filter { $0.hasPrefix("CHECK ") }.count == 7)
+        #expect(l.filter { $0.hasPrefix("CHECK ") }.count == 8)
         #expect(l.contains("END SELFTEST pass=6 fail=0"))
         #expect(l.contains("Self-test: passed, 6 ok, 0 failed"))
         #expect(!l.contains { $0.hasPrefix("CRC32") })

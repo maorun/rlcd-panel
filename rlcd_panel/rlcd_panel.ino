@@ -1826,7 +1826,25 @@ void setup() {
             ScanCollector collector;
             return SelfTestChecks::bleScan(scanForSeconds(collector, 1));
           },
-          []() { return SelfTestChecks::reception(g_state.registry, g_state.reception, config().reception_low_pct); });
+          []() { return SelfTestChecks::reception(g_state.registry, g_state.reception, config().reception_low_pct); },
+          []() {
+            RtcTime calib_now = g_rtc_time; // the wakeup time is old in a long USB session: read the clock again
+            if (!g_rtc.readTime(calib_now)) {
+              calib_now.valid = false;
+            }
+            CalibDateStore calib_store; // NVS only
+            uint32_t dates[CalibrationAge::SENSOR_COUNT] = {0};
+            uint16_t mask = 1u; // the onboard sensor always has a reading
+            for (size_t s = 0; s < CalibrationAge::SENSOR_COUNT; ++s) {
+              if (!calib_store.load(static_cast<uint8_t>(s), dates[s])) {
+                dates[s] = 0;
+              }
+              if (s >= 1 && g_state.registry.slot(s - 1).valid) {
+                mask |= static_cast<uint16_t>(1u << s);
+              }
+            }
+            return SelfTestChecks::calibration(dates, CalibrationAge::SENSOR_COUNT, calib_now, mask);
+          });
       if (!over_ble) {
         ble_console.start(); // the scan check stopped the BLE stack
       }
