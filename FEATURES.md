@@ -4732,3 +4732,13 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `MainActivity.readCalibAge` sends `CALIB AGE` when the calibration screen opens and after each applied proposal (`runBatch`, `applySpread`). A failed read keeps the old rows and shows the reason in `CalibrationState.ageError`.
 - Tests: `CalibrationTextTest` covers a known date, an empty date, empty days and the 365 and 366 day limits with `tests/fixtures/calib_age_reply_sample.txt`.
 - Validation: not run locally, because this machine has no Android SDK; the CI job `Android phone companion tests and APK` runs `gradle testDebugUnitTest assembleDebug`.
+
+## Calibration age on the Wear OS watch
+
+- The watch `CalibrationScreen` has a `Calibration age` chip. The chip sends `CALIB AGE` over the BLE console on a user action (`MainActivity.readCalibAge`, `startCalibAgeRead`) and shows one row for each sensor 0 to 10.
+- The row text is `<name> <N> d` (`CalibrationText.ageLine`). The name is the configured sensor name, else the tile name of the sensor. An empty date shows `--`. A date without a day count shows `?`.
+- A row above 365 days shows a warning symbol and the error color. 365 days gives no warning, 366 days gives one.
+- A failed read keeps the old rows and shows the reason in `CalibrationState.ageError`. The chip sends no `SET`. It is disabled while another calibration action runs.
+- `CalibrationReply.kt` is equal to the phone copy except the `package` line (`scripts/check-protocol-sync.sh` passes).
+- Tests: `CalibrationAgeLineTest` covers the short rows from `tests/fixtures/calib_age_reply_sample.txt`, the 365 and 366 day limits and a date without a day count.
+- Validation: `./scripts/check-protocol-sync.sh` and `--self-test` pass. `gradle testDebugUnitTest assembleDebug` is not run locally, because this machine has no Android SDK; the CI job `Wear OS companion tests and APK` runs it.

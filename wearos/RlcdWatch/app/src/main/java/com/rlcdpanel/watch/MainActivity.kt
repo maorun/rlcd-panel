@@ -38,6 +38,7 @@ import com.rlcdpanel.watch.protocol.AlertVibration
 import com.rlcdpanel.watch.protocol.SignalMeter
 import com.rlcdpanel.watch.protocol.AlertLimitStepper
 import com.rlcdpanel.watch.protocol.AlertLimits
+import com.rlcdpanel.watch.protocol.CalibrationAgeReply
 import com.rlcdpanel.watch.protocol.CalibrationBatch
 import com.rlcdpanel.watch.protocol.ConfigCache
 import com.rlcdpanel.watch.protocol.CalibrationProposal
@@ -201,6 +202,7 @@ class MainActivity : ComponentActivity() {
     private var showCalib by mutableStateOf(false)
     private var calibState by mutableStateOf(CalibrationState())
     private var pendingCalibRead = false
+    private var calibAgeMode = false
     private var showAlertLimits by mutableStateOf(false)
     private var alertLimitState by mutableStateOf(AlertLimitState())
     private var showFrsi by mutableStateOf(false)
@@ -345,7 +347,8 @@ class MainActivity : ComponentActivity() {
         } else if (spread) {
             spreadState = SpreadState(message = "Bluetooth-Berechtigung fehlt")
         } else if (calib) {
-            calibState = calibState.copy(isReading = false, reply = null, isError = true, message = "Bluetooth-Berechtigung fehlt")
+            calibAgeMode = false
+            calibState = calibState.copy(isReading = false, isReadingAge = false, reply = null, isError = true, message = "Bluetooth-Berechtigung fehlt")
         } else if (frsi) {
             frsiState = frsiState.copy(isReading = false, reply = null, confirming = false, message = "Bluetooth-Berechtigung fehlt")
         } else if (today) {
@@ -611,7 +614,9 @@ class MainActivity : ComponentActivity() {
                     picker = CalibrationText.picker(panelConfig),
                     onPick = { calibState = CalibrationState(reference = it) },
                     onRead = { readCalib() },
-                    onApply = { applyCalib() }
+                    onApply = { applyCalib() },
+                    onReadAge = { readCalibAge() },
+                    ageName = { panelConfig.tileName(it) }
                 )
                 return@setContent
             }
@@ -1701,6 +1706,7 @@ onApply = { applySpread(it) }
         markSaltConfigStaleWhileApplying()
         consoleClient.cancel()
         pendingCalibRead = false
+        calibAgeMode = false
         calibState = CalibrationState(reference = calibState.reference)
         showCalib = false
     }
@@ -1715,7 +1721,7 @@ onApply = { applySpread(it) }
 
     /** Asks for the console permissions, then sends `CALIB <N>` once. Only the `Vergleichen` chip calls it. It sends no `SET`. */
     private fun readCalib() {
-        if (calibState.isReading || calibState.isApplying || pendingCalibRead) return
+        if (calibState.isReading || calibState.isApplying || calibState.isReadingAge || pendingCalibRead) return
         val reference = calibState.reference
         if (calibBusy()) {
             calibState = CalibrationState(reference = reference, isError = true, message = "Panel-Verbindung ist belegt")
@@ -1735,8 +1741,53 @@ onApply = { applySpread(it) }
         startCalibRead()
     }
 
+    /** Asks for the console permissions, then sends `CALIB AGE` once. Only the `Calibration age` chip calls it. It sends no `SET`. */
+    private fun readCalibAge() {
+        if (calibState.isReading || calibState.isApplying || calibState.isReadingAge || pendingCalibRead) return
+        if (calibBusy()) {
+            calibState = calibState.copy(ageError = "Panel-Verbindung ist belegt")
+            return
+        }
+        calibState = calibState.copy(isReadingAge = true, ageError = null)
+        val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        } else {
+            emptyList()
+        }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (needed.isNotEmpty()) {
+            calibAgeMode = true
+            pendingCalibRead = true
+            consolePermissionLauncher.launch(needed.toTypedArray())
+            return
+        }
+        startCalibAgeRead()
+    }
+
+    /** A failed CRC-32, a timeout or an `ERR` reply keeps the old rows and shows one reason. */
+    private fun startCalibAgeRead() {
+        if (consoleClient.isRunning) {
+            calibState = calibState.copy(isReadingAge = false, ageError = "Panel-Verbindung ist belegt")
+            return
+        }
+        consoleClient.send(CalibrationAgeReply.COMMAND) { reply ->
+            calibState = when (reply) {
+                is ConsoleReply.Frame -> try {
+                    calibState.copy(isReadingAge = false, age = CalibrationAgeReply.parse(reply.lines), ageError = null)
+                } catch (e: ParseException) {
+                    calibState.copy(isReadingAge = false, ageError = "Antwort nicht lesbar")
+                }
+                else -> calibState.copy(isReadingAge = false, ageError = BleConsoleClient.errorText(reply))
+            }
+        }
+    }
+
     /** A failed CRC-32, a timeout or an `ERR` reply gives one error text. The command is not repeated. */
     private fun startCalibRead() {
+        if (calibAgeMode) {
+            calibAgeMode = false
+            startCalibAgeRead()
+            return
+        }
         val reference = calibState.reference
         if (consoleClient.isRunning) {
             calibState = CalibrationState(reference = reference, isError = true, message = "Panel-Verbindung ist belegt")
@@ -2211,7 +2262,7 @@ onApply = { applySpread(it) }
             pendingMoldRead || pendingTailRead || tailState.isReading || moldState.isReading || pendingSaltRead || saltState.isReading ||
             pendingFrsiRead || frsiState.isReading || frsiState.isApplying || pendingSpreadRead || spreadState.isReading || pendingCalibRead ||
             pendingTodayRead || todayState.isReading || selfTestState.isRunning || clockState.isReadingClock || chimeState.isTesting ||
-            rtcTrimState.isBusy || slotClearState.isSending || slotSwapState.isSending || calibState.isReading || calibState.isApplying ||
+            rtcTrimState.isBusy || slotClearState.isSending || slotSwapState.isSending || calibState.isReading || calibState.isApplying || calibState.isReadingAge || calibState.isReadingAge ||
             spreadState.isApplying || alertLimitState.isBusy || eventState.isReading || consoleClient.isRunning
 
     private fun hasConsolePermission(): Boolean =

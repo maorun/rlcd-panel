@@ -19,6 +19,17 @@ object CalibrationText {
             n == 0 || (config.slotEnabled(n) && (config.slotMac(n) != null || config.slotName(n) != null))
         }.map { it to config.tileName(it) }
 
+    /** One short row of the `CALIB AGE` reply: `<name> <N> d`, `--` without a date, `?` without a day count, a warning sign above 365 days. */
+    fun ageLine(row: CalibrationAgeRow, fallbackName: String): String {
+        val name = row.name.ifEmpty { fallbackName }
+        val value = when {
+            row.date == null -> "--"
+            row.days == null -> "?"
+            else -> "${row.days} d"
+        }
+        return "$name $value" + if (row.isOld) " \u26A0" else ""
+    }
+
     fun reference(reply: CalibrationReply): String = "Referenz: ${reply.reference}"
 
     /** One row for each `SENSOR` line, then one for each `SKIP` line with `--` for the missing values. */

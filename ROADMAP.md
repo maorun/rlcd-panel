@@ -19,12 +19,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [ ] Calibration age on the Wear OS watch
-  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/CalibrationScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/CalibrationReply.kt, wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/protocol/CalibrationAgeReplyTest.kt
-  Goal: Add a `Calibration age` chip to the watch calibration screen. Send `CALIB AGE` over the BLE console on a user action. Show one short row for each sensor (`<name> <N> d`). Mark rows above 365 days. Keep `CalibrationReply.kt` equal to the phone copy except the `package` line.
-  Test: Add unit tests for the short row text and the 365 and 366 day limits with the shared fixture. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch` and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 34/40 (Use 6, Setup 9, Harmony 9, Safety 10, Effort S)
-
 - [ ] Slot replace on the Wear OS watch
   Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ (slot screen), wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/, wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/protocol/
   Goal: The macOS and Android apps send `SLOT REPLACE <N> <MAC>`. The watch can only release and swap slots. Add a `Replace sensor` action to the watch slot screen. `SCAN` gives `ERR NOT_OVER_BLE`. Take the MAC from the `REJECTS` rows of the last scan (`UNASSIGNED`, `FULL` or `WEAK`). Ask for a confirmation. Map `ERR READ_ONLY` to `Set ble_console=2 to apply` and `ERR DUPLICATE_MAC` to a short text.
