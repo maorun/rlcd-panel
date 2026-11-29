@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <algorithm>
 #include <utility>
 
 namespace rlcd_panel {
@@ -749,7 +750,10 @@ class ReceptionHistory {
 public:
   static constexpr uint8_t WINDOW = 24;
   static constexpr uint32_t MASK_BITS = 0xFFFFFFu;
-  static constexpr size_t SERIALIZED_SIZE = MAX_SWITCHBOT_SENSORS * (3 + 1);
+  static constexpr size_t MASK_BLOCK_SIZE = MAX_SWITCHBOT_SENSORS * (3 + 1);
+  static constexpr size_t RSSI_BLOCK_SIZE = MAX_SWITCHBOT_SENSORS * WINDOW;
+  // Mask block first (3 bytes mask, 1 byte count for each slot), then 24 int8 RSSI values for each slot (age 0 newest).
+  static constexpr size_t SERIALIZED_SIZE = MASK_BLOCK_SIZE + RSSI_BLOCK_SIZE;
 
   // Call once after each BLE scan. `packets_before` holds the packet_count of each slot from before the
   // scan: a higher count in `registry` means the slot got a valid packet. An empty slot is cleared.
@@ -762,6 +766,12 @@ public:
       }
       const bool got = packets_before == nullptr || r.packet_count != packets_before[i];
       masks_[i] = ((masks_[i] << 1) | (got ? 1u : 0u)) & MASK_BITS;
+      for (size_t k = WINDOW - 1; k > 0; --k) {
+        rssi_[i][k] = rssi_[i][k - 1];
+      }
+      // A received scan stores the slot RSSI; a reading above 0 dBm is no valid RSSI and is stored as 0 (a stored 0 of
+      // a received scan counts as 0 dBm in rssiStats).
+      rssi_[i][0] = got ? (r.rssi > 0 ? static_cast<int8_t>(0) : r.rssi) : static_cast<int8_t>(0);
       if (scans_[i] < WINDOW) {
         ++scans_[i];
       }
@@ -772,6 +782,7 @@ public:
     if (index < MAX_SWITCHBOT_SENSORS) {
       masks_[index] = 0;
       scans_[index] = 0;
+      memset(rssi_[index], 0, WINDOW);
     }
   }
 
@@ -780,6 +791,7 @@ public:
     if (a < MAX_SWITCHBOT_SENSORS && b < MAX_SWITCHBOT_SENSORS) {
       std::swap(masks_[a], masks_[b]);
       std::swap(scans_[a], scans_[b]);
+      std::swap_ranges(rssi_[a], rssi_[a] + WINDOW, rssi_[b]);
     }
   }
 
@@ -802,9 +814,64 @@ public:
     return true;
   }
 
+  // True when the scan `age` scans ago is inside the counted window and had a packet.
+  bool receivedAt(size_t index, size_t age) const {
+    return index < MAX_SWITCHBOT_SENSORS && age < scans_[index] && ((masks_[index] >> age) & 1u) != 0;
+  }
+
+  // RSSI (dBm) of the scan `age` scans ago (0 newest); 0 for a missed scan, an uncounted scan and a bad index.
+  int8_t rssi(size_t index, size_t age) const {
+    return index < MAX_SWITCHBOT_SENSORS && age < WINDOW ? rssi_[index][age] : static_cast<int8_t>(0);
+  }
+
+  // Minimum, rounded mean and maximum RSSI over the received scans of the counted window. Returns false without a
+  // received scan. The mean counts received scans only (a missed scan is no value).
+  bool rssiStats(size_t index, int8_t& min_dbm, int8_t& mean_dbm, int8_t& max_dbm) const {
+    const uint8_t n = scans(index);
+    int sum = 0;
+    int count = 0;
+    int lo = 0;
+    int hi = 0;
+    for (uint8_t age = 0; age < n; ++age) {
+      if (!receivedAt(index, age)) {
+        continue;
+      }
+      const int v = rssi_[index][age];
+      lo = count == 0 || v < lo ? v : lo;
+      hi = count == 0 || v > hi ? v : hi;
+      sum += v;
+      ++count;
+    }
+    if (count == 0) {
+      return false;
+    }
+    const int half = count / 2;
+    const int mean = sum >= 0 ? (sum + half) / count : -((-sum + half) / count);
+    min_dbm = static_cast<int8_t>(lo);
+    mean_dbm = static_cast<int8_t>(mean);
+    max_dbm = static_cast<int8_t>(hi);
+    return true;
+  }
+
+  // Restores the RSSI values of one slot (age 0 newest, WINDOW values). Call after restore() of the mask. Rejects a
+  // value above 0 dBm, a non-zero value for a missed scan and a non-zero value beyond the counted scans.
+  bool restoreRssi(size_t index, const int8_t* values) {
+    if (index >= MAX_SWITCHBOT_SENSORS || values == nullptr) {
+      return false;
+    }
+    for (uint8_t age = 0; age < WINDOW; ++age) {
+      if (values[age] > 0 || (!receivedAt(index, age) && values[age] != 0)) {
+        return false;
+      }
+    }
+    memcpy(rssi_[index], values, WINDOW);
+    return true;
+  }
+
 private:
   uint32_t masks_[MAX_SWITCHBOT_SENSORS] = {};
   uint8_t scans_[MAX_SWITCHBOT_SENSORS] = {};
+  int8_t rssi_[MAX_SWITCHBOT_SENSORS][WINDOW] = {};
 };
 
 // Result list of the console command SCAN: one entry for each MAC that sent a decoded packet during

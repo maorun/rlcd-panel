@@ -2900,7 +2900,7 @@ public:
   }
 
   // Sends the BLE scan mask of each occupied registry slot from the RTC copy of ReceptionHistory: header
-  // slot,mac,name,scans,received,mask, one row per occupied slot (1 to MAX_SWITCHBOT_SENSORS), then the CRC32 line.
+  // slot,mac,name,scans,received,mask,rssi_min,rssi_mean,rssi_max, one row per occupied slot (1 to MAX_SWITCHBOT_SENSORS), then the CRC32 line.
   // mask has `scans` characters, oldest scan first: 1 for a scan with a packet, 0 for a missed scan; received counts the 1
   // characters. name comes from DeviceConfig::nameForMac (empty for an unknown MAC). No card access, no state change.
   // A short write ends the reply, so the host sees no CRC32 line.
@@ -2915,7 +2915,7 @@ public:
       crc.update(reinterpret_cast<const uint8_t*>(text), len);
       return true;
     };
-    if (!emit("BEGIN RECEPTION\n") || !emit("slot,mac,name,scans,received,mask\n")) {
+    if (!emit("BEGIN RECEPTION\n") || !emit("slot,mac,name,scans,received,mask,rssi_min,rssi_mean,rssi_max\n")) {
       return;
     }
     for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
@@ -2934,11 +2934,19 @@ public:
       }
       bits[scans] = '\0';
       const char* name = config.nameForMac(r.mac);
-      char line[96];
-      snprintf(line, sizeof(line), "%u,%02X:%02X:%02X:%02X:%02X:%02X,%s,%u,%u,%s\n", static_cast<unsigned>(i + 1),
+      char rssi_text[24] = ",,";
+      int8_t rssi_min = 0;
+      int8_t rssi_mean = 0;
+      int8_t rssi_max = 0;
+      if (reception.rssiStats(i, rssi_min, rssi_mean, rssi_max)) {
+        snprintf(rssi_text, sizeof(rssi_text), "%d,%d,%d", static_cast<int>(rssi_min), static_cast<int>(rssi_mean),
+                 static_cast<int>(rssi_max));
+      }
+      char line[128];
+      snprintf(line, sizeof(line), "%u,%02X:%02X:%02X:%02X:%02X:%02X,%s,%u,%u,%s,%s\n", static_cast<unsigned>(i + 1),
                static_cast<unsigned>(r.mac[0]), static_cast<unsigned>(r.mac[1]), static_cast<unsigned>(r.mac[2]),
                static_cast<unsigned>(r.mac[3]), static_cast<unsigned>(r.mac[4]), static_cast<unsigned>(r.mac[5]),
-               name != nullptr ? name : "", static_cast<unsigned>(scans), received, bits);
+               name != nullptr ? name : "", static_cast<unsigned>(scans), received, bits, rssi_text);
       if (!emit(line)) {
         return;
       }

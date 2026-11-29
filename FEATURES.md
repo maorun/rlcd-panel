@@ -4752,3 +4752,15 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `SlotReplaceCommand.result` words the reply: `Platz <N>: Sensor ersetzt`, `Set ble_console=2 to apply` for `ERR READ_ONLY`, `Another slot has this MAC` for `ERR DUPLICATE_MAC`, short texts for `ERR NO_CARD`, `ERR WRITE_FAILED`, `ERR TOO_LARGE` and `ERR BAD_ARG`, `Panel meldet: <line>` for another `ERR` line and `Antwort nicht lesbar` for each other reply. `SlotReplaceCommand.kt` exists only on the watch.
 - Tests: `SlotReplaceCommandTest` (slot 1 and 10 with an uppercase MAC, an all-zero and a malformed MAC, the reject candidates, the chip rules, the confirm text, each error text, an unknown reply).
 - Validation: not run locally, because this machine has no Android SDK; the CI job `Wear OS companion tests and APK` runs `gradle testDebugUnitTest assembleDebug`.
+
+## Signal strength statistics in the console command RECEPTION
+
+- **Code:** `rlcd_panel/switchbot_ble.h`, `rlcd_panel/power_manager.h`, `rlcd_panel/serial_console.h`, `tests/test_firmware_logic.cpp`, `tests/fixtures/reception_rssi_reply_sample.txt`
+- `ReceptionHistory` keeps one `int8` RSSI for each counted scan of each slot (24 values for each of the 10 slots, 240 bytes). Age 0 is the newest scan. `recordScan` shifts the ring with the mask and stores the RSSI of the slot in dBm for a received scan. A missed scan stores 0.
+- `ReceptionHistory::rssiStats` gives the minimum, the rounded mean and the maximum over the received scans of the counted window. A missed scan does not count. It returns false without a received scan.
+- `clear` and `swap` (`SLOT SWAP`, `resetSlot`) handle the ring with the mask.
+- `PersistentState::reception` is now 280 bytes (mask block, then the RSSI block) just before the checksum. `STATE_VERSION` is 91, so an RTC image of version 90 is rejected. The restore rejects an RSSI above 0 dBm, a non-zero value for a missed scan and a non-zero value beyond the counted scans (also for an empty slot). A power-on sets all values to 0.
+- The console command `RECEPTION` has the header `slot,mac,name,scans,received,mask,rssi_min,rssi_mean,rssi_max`. The three fields are empty for a slot without a received scan. Values are whole dBm.
+- `tests/fixtures/reception_rssi_reply_sample.txt` holds the new reply. `reception_reply_sample.txt` stays the 6-column sample of the old app parsers.
+- Host tests cover the shift of the ring with the mask, the mean of the received scans only, the empty fields, the RTC round trip, each rejected byte and the fixture.
+- Validation: host unit tests (246 suites), `./scripts/generate-display-preview.sh` and `arduino-cli compile rlcd_panel` passed locally. The app parsers are not changed in this step.

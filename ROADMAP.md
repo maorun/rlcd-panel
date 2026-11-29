@@ -19,12 +19,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [ ] Signal strength statistics in the console command RECEPTION
-  Location: rlcd_panel/switchbot_ble.h (`ReceptionHistory`), rlcd_panel/power_manager.h, rlcd_panel/serial_console.h (`SerialConsoleRunner::showReception`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp, tests/fixtures/reception_rssi_reply_sample.txt
-  Goal: The reception mask shows missed scans but not the signal margin. Store one `int8` RSSI for each counted scan of each slot (24 values for 10 slots, 240 bytes in `PersistentState::reception`). Store 0 for a missed scan. Add the columns `rssi_min,rssi_mean,rssi_max` after `mask` (empty without a received scan). Reject an RSSI above 0 dBm, a value for a missed scan and a value beyond the counted scans in the RTC restore. Increase `STATE_VERSION` to 91. Keep `reception_reply_sample.txt` for the old app parsers.
-  Test: Add host tests for the shift of the RSSI ring with the mask, the mean of the received scans only, the empty fields, the RTC round trip and each rejected byte. Add the new fixture. Run the host unit tests, `./scripts/generate-display-preview.sh` and `arduino-cli compile rlcd_panel`.
-  Rank: Score 34/40 (Use 6, Setup 10, Harmony 9, Safety 9, Effort M)
-
 ## Priority 2: Configuration and Control (Score 28–33)
 
 - [ ] Calibration age warning in the macOS app
