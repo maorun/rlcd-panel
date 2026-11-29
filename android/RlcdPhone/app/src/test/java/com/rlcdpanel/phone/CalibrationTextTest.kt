@@ -4,6 +4,7 @@ import com.rlcdpanel.phone.protocol.CalibrationAgeReply
 import com.rlcdpanel.phone.protocol.CalibrationAgeRow
 import com.rlcdpanel.phone.protocol.CalibrationReply
 import com.rlcdpanel.phone.protocol.ConsoleReply
+import com.rlcdpanel.phone.protocol.Fixtures
 import com.rlcdpanel.phone.protocol.ReplyAssembler
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -18,7 +19,7 @@ class CalibrationTextTest {
     }
 
     private fun fixtureRows(): List<CalibrationAgeRow> {
-        val reply = ReplyAssembler().append(protocol.Fixtures.file("calib_age_reply_sample.txt").readBytes())
+        val reply = ReplyAssembler().append(Fixtures.file("calib_age_reply_sample.txt").readBytes())
         return CalibrationAgeReply.parse((reply as ConsoleReply.Frame).lines)
     }
 
