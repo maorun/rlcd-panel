@@ -98,3 +98,30 @@ class CalibrationAgeReplyTest {
         }
     }
 }
+
+class CalibrationAgeLineTest {
+    private fun rows(): List<CalibrationAgeRow> {
+        val reply = ReplyAssembler().append(Fixtures.file("calib_age_reply_sample.txt").readBytes())
+        return CalibrationAgeReply.parse((reply as ConsoleReply.Frame).lines)
+    }
+
+    @Test
+    fun sharedFixtureGivesShortRows() {
+        val rows = rows()
+        assertEquals("Hall 8 d", CalibrationText.ageLine(rows[0], "Onboard"))
+        assertEquals("Cellar 0 d", CalibrationText.ageLine(rows[1], "Slot 1"))
+        assertEquals("Slot 2 366 d ⚠", CalibrationText.ageLine(rows[2], "Slot 2"))
+        assertEquals("Slot 3 --", CalibrationText.ageLine(rows[3], "Slot 3"))
+    }
+
+    @Test
+    fun warnsOnlyAbove365Days() {
+        assertEquals("Hall 365 d", CalibrationText.ageLine(CalibrationAgeRow(0, "Hall", "2025-11-28", 365), "x"))
+        assertEquals("Hall 366 d ⚠", CalibrationText.ageLine(CalibrationAgeRow(0, "Hall", "2025-11-27", 366), "x"))
+    }
+
+    @Test
+    fun dateWithoutDayCountShowsQuestionMark() {
+        assertEquals("Hall ?", CalibrationText.ageLine(CalibrationAgeRow(0, "Hall", "2026-11-27", null), "x"))
+    }
+}

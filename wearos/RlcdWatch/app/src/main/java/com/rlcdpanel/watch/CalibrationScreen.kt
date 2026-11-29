@@ -21,6 +21,7 @@ import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
+import com.rlcdpanel.watch.protocol.CalibrationAgeRow
 import com.rlcdpanel.watch.protocol.CalibrationReply
 import com.rlcdpanel.watch.protocol.CalibrationText
 
@@ -31,7 +32,11 @@ data class CalibrationState(
     val isApplying: Boolean = false,
     val reply: CalibrationReply? = null,
     val message: String? = null,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val isReadingAge: Boolean = false,
+    /** Rows of the last `CALIB AGE` reply, null before the first read. */
+    val age: List<CalibrationAgeRow>? = null,
+    val ageError: String? = null
 )
 
 @Composable
@@ -41,9 +46,12 @@ fun CalibrationScreen(
     picker: List<Pair<Int, String>>,
     onPick: (Int) -> Unit,
     onRead: () -> Unit,
-    onApply: () -> Unit
+    onApply: () -> Unit,
+    onReadAge: () -> Unit,
+    /** Name of sensor 0 to 10 for a row without a configured name. */
+    ageName: (Int) -> String
 ) {
-    val busy = state.isReading || state.isApplying
+    val busy = state.isReading || state.isApplying || state.isReadingAge
     val listState = rememberScalingLazyListState()
     MaterialTheme {
         Scaffold(
@@ -76,6 +84,34 @@ fun CalibrationScreen(
                         colors = ChipDefaults.secondaryChipColors(),
                         label = { Text(if (state.isReading) "Lese Panel ..." else "Vergleichen", fontSize = 12.sp, maxLines = 1) }
                     )
+                }
+                item {
+                    Chip(
+                        onClick = onReadAge,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(0.85f),
+                        colors = ChipDefaults.secondaryChipColors(),
+                        label = { Text(if (state.isReadingAge) "Lese Alter ..." else "Calibration age", fontSize = 12.sp, maxLines = 1) }
+                    )
+                }
+                state.ageError?.let { error ->
+                    item {
+                        Text(error, fontSize = 10.sp, color = Color(0xFFFF8A80), textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp))
+                    }
+                }
+                state.age?.let { rows ->
+                    for (row in rows) {
+                        item {
+                            Text(
+                                CalibrationText.ageLine(row, ageName(row.sensor)),
+                                fontSize = 10.sp,
+                                color = if (row.isOld) Color(0xFFFF8A80) else Color.White,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                    }
                 }
                 state.message?.let { message ->
                     item {
