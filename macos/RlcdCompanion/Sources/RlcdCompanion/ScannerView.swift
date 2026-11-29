@@ -19,7 +19,8 @@ struct ScannerView: View {
                 SetupAssistantView(model: model)
                 HStack {
                     Button("Scan (4 s)") { model.scan() }
-                        .disabled(!model.consoleConnected || model.transport != .usb)
+                        .disabled(!model.consoleConnected || model.transport != .usb || !model.availability(of: "SCAN").isAvailable)
+                    if model.consoleConnected, let why = model.unavailableReason(of: "SCAN") { Text(why).font(.caption).foregroundStyle(.secondary) }
                     Toggle("Repeat (15 s)", isOn: Binding(get: { model.scanSeries.isRunning }, set: { model.setRepeatScan($0) }))
                         .disabled(!model.consoleConnected || model.transport != .usb)
                     Menu("Clear slot") {

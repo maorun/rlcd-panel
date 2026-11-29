@@ -11,7 +11,8 @@ struct PanelView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Button("Refresh") { model.refreshPanelImage() }
-                        .disabled(!model.consoleConnected || model.transport != .usb)
+                        .disabled(!model.consoleConnected || model.transport != .usb || !model.availability(of: "SCREEN").isAvailable)
+                    if model.consoleConnected, let why = model.unavailableReason(of: "SCREEN") { Text(why).font(.caption).foregroundStyle(.secondary) }
                     Button("Save PNG") { model.exportPanelPng() }
                         .disabled(model.panelImage == nil)
                     if model.transport != .usb {
