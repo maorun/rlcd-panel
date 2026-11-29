@@ -751,6 +751,7 @@ onApply = { applySpread(it) }
                     onOpenSelfTest = { showSelfTest = true },
                     onOpenSpread = { showSpread = true },
                     onOpenCalib = { showCalib = true },
+                    calibrationAge = calibState.age,
                     onApplyJumpAdvice = { applyJumpAdvice(it) },
                     setupState = setupState,
                     onReadSetupProposals = { readSetupProposals() },

@@ -42,6 +42,8 @@ import com.rlcdpanel.phone.protocol.ConfigProfileStorage
 import com.rlcdpanel.phone.protocol.ConfigProfileStore
 import com.rlcdpanel.phone.protocol.ConfigSchema
 import com.rlcdpanel.phone.protocol.CalibrationAgeReply
+import com.rlcdpanel.phone.service.AgeNoticePrefs
+import com.rlcdpanel.phone.service.CalibrationAgeNotice
 import com.rlcdpanel.phone.protocol.CalibrationBatch
 import com.rlcdpanel.phone.protocol.CalibrationCheck
 import com.rlcdpanel.phone.protocol.CalibrationCheckRecord
@@ -263,6 +265,11 @@ class MainActivity : ComponentActivity() {
             override fun putString(key: String, value: String?) { checkPrefs.edit().putString(key, value).apply() }
         }, System::currentTimeMillis)
         calibState = calibState.copy(checks = calibChecks.records())
+        val ageNoticePrefs = getSharedPreferences(CalibrationAgeNotice.PREFS_NAME, Context.MODE_PRIVATE)
+        calibAgeNotice = CalibrationAgeNotice(object : AgeNoticePrefs {
+            override fun getLong(key: String): Long? = if (ageNoticePrefs.contains(key)) ageNoticePrefs.getLong(key, 0L) else null
+            override fun putLong(key: String, value: Long) { ageNoticePrefs.edit().putLong(key, value).apply() }
+        }, System::currentTimeMillis)
         val profilePrefs = getSharedPreferences("rlcd_config_profiles", Context.MODE_PRIVATE)
         profileStore = ConfigProfileStore(object : ConfigProfileStorage {
             override fun read(): String? = profilePrefs.getString("profiles", null)
@@ -2178,13 +2185,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private lateinit var calibAgeNotice: CalibrationAgeNotice
+
+    /** Posts `Calibrate <name>` for each sensor above 365 days, at most once in 30 days; a tap opens the calibration. */
+    private fun checkCalibrationAgeNotifications(rows: List<com.rlcdpanel.phone.protocol.CalibrationAgeRow>) {
+        for (alert in calibAgeNotice.plan(rows) { CalibrationAgeNotice.sensorName(it, panelConfig) }) {
+            val posted = postVentilationNotification(
+                title = "RLCD Alarm",
+                message = alert.message,
+                notificationId = alert.notificationId,
+                openCalibration = true
+            )
+            if (posted) calibAgeNotice.markPosted(alert)
+        }
+    }
+
     /** Sends `CALIB AGE` and stores the rows; a failure keeps the old rows and shows the reason. */
     private fun readCalibAge() {
         if (consoleClient.isRunning) return
         consoleClient.send(CalibrationAgeReply.COMMAND) { reply ->
             calibState = when (reply) {
                 is ConsoleReply.Frame -> try {
-                    calibState.copy(age = CalibrationAgeReply.parse(reply.lines), ageError = null)
+                    val rows = CalibrationAgeReply.parse(reply.lines)
+                    checkCalibrationAgeNotifications(rows)
+                    calibState.copy(age = rows, ageError = null)
                 } catch (e: ParseException) {
                     calibState.copy(ageError = "Alter nicht lesbar: ${e.line.take(80)}")
                 }
@@ -2711,12 +2735,12 @@ class MainActivity : ComponentActivity() {
         handleCalibrationIntent(intent)
     }
 
-    private fun postVentilationNotification(title: String, message: String, notificationId: Int, openCalibration: Boolean = false) {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    private fun postVentilationNotification(title: String, message: String, notificationId: Int, openCalibration: Boolean = false): Boolean {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            return
+            return false
         }
         val openApp = PendingIntent.getActivity(
             this,
@@ -2734,6 +2758,7 @@ class MainActivity : ComponentActivity() {
             .setAutoCancel(true)
             .build()
         manager.notify(notificationId, notification)
+        return true
     }
 
     companion object {
