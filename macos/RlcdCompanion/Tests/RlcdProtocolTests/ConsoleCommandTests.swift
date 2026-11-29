@@ -27,7 +27,7 @@ import Testing
     static let samples: [ConsoleCommand] = [
         .status, .history, .events, .week, .config, .version, .scan, .screen,
         .historySensor(1), .historySensorHours(1, 6), .eventsNewest(4), .rejects, .alerts, .reception,
-        .configChanged, .selfTest, .list, .dump("climate_v5_202601.csv"), .time,
+        .configChanged, .selfTest, .list, .dump("climate_v5_202601.csv"), .verify("climate_v5_202601.csv"), .time,
         .timeSet(Date(timeIntervalSince1970: 1_800_000_000)), .beep(1), .pattern(1), .mute(true), .snooze(5),
         .ack(1), .ackAll, .rtcTrim, .ntpSync, .identify, .slotClear(1), .slotSwap(1, 2),
         .slotReplace(1, "AA:BB:CC:DD:EE:FF"),

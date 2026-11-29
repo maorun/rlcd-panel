@@ -135,6 +135,9 @@ final class AppModel: ConsoleLinkDelegate {
     /// Rows of the selected month and the two months before it, for the battery forecast (60 days).
     var climateForecastRows: [ClimateRow] = []
     var archiveSummary: String?
+    /// `VERIFY` results of the listed card files, by file name. Cleared by a new `LIST`.
+    var archiveChecks: [String: ArchiveCheck] = [:]
+    var isCheckingArchive = false
     /// Folder of the running download. A later folder choice does not split the files of one run.
     private var downloadFolder: URL?
     var panelTime: TimeReply?
@@ -703,6 +706,8 @@ final class AppModel: ConsoleLinkDelegate {
         timeout?.cancel()
         timeout = nil
         if case .dump = pendingCommand { downloadFolder = nil; archiveSummary = "Download stopped, saved \(downloadStats.saved), failed \(downloadStats.failed)" }
+        if case let .verify(name) = pendingCommand { archiveChecks[name] = .failed("link lost") }
+        if isCheckingArchive { isCheckingArchive = false; archiveSummary = "Check stopped (link lost), \(checkedArchiveFiles) of \(archiveFiles.count) file(s) checked" }
         pendingCommand = nil
         queue.removeAll()
         assembler.reset()
@@ -1737,8 +1742,39 @@ final class AppModel: ConsoleLinkDelegate {
         archiveSummary = nil
         archiveFiles = []
         archiveSelection = []
+        archiveChecks = [:]
         queue = [.list]
         sendNext()
+    }
+
+    /// Sends one `VERIFY` for each listed file, one after the other. The card mounts for each command; USB only.
+    func verifyArchive() {
+        guard canArchive else { message = "VERIFY needs the USB serial link"; return }
+        guard pendingCommand == nil, queue.isEmpty, batch == nil else { message = "Wait for the running command"; return }
+        let commands = LogArchive.verifyCommands(for: archiveFiles)
+        guard !commands.isEmpty else { message = "List the card files first"; return }
+        message = nil
+        archiveChecks = [:]
+        isCheckingArchive = true
+        archiveSummary = "Checking \(commands.count) file(s)"
+        queue = commands
+        sendNext()
+    }
+
+    /// Files with a `VERIFY` result; a file with an error reply does not count.
+    private var checkedArchiveFiles: Int {
+        archiveChecks.values.filter { if case .done = $0 { return true }; return false }.count
+    }
+
+    private func finishVerify(_ cmd: ConsoleCommand, result: ArchiveCheck) {
+        guard case let .verify(name) = cmd else { return }
+        archiveChecks[name] = result
+        guard queue.isEmpty else { return }
+        isCheckingArchive = false
+        let checked = checkedArchiveFiles
+        let bad = archiveChecks.values.filter(\.isBad).count
+        // A run that an error stopped leaves later files without an entry: they count as not checked too.
+        archiveSummary = "Checked \(checked) file(s): \(bad) with bad rows, \(archiveFiles.count - checked) not checked"
     }
 
     /// Selects the files that a folder lacks or holds with another size, and the file of the current month.
@@ -1866,6 +1902,7 @@ final class AppModel: ConsoleLinkDelegate {
             if runningCheck?.command == cmd { endCheck(unavailable: "No reply") }
             failReport(reason: "no reply", pending: cmd)
             if case .dump = cmd { archiveSummary = "Download stopped, saved \(downloadStats.saved), failed \(downloadStats.failed)" }
+            if case let .verify(name) = cmd { archiveChecks[name] = .failed("no reply"); isCheckingArchive = false; archiveSummary = "Check stopped (no reply), \(checkedArchiveFiles) of \(archiveFiles.count) file(s) checked" }
             if cmd == .scan { scanResult = nil; stopRepeatScan(.scanFailed) } // no reply ends the repeat
             if Self.isSaltHistory(cmd) { stopSaltWatch(.replyFailed) }
             if cmd == .screen { panelImage = nil }
@@ -2058,6 +2095,7 @@ final class AppModel: ConsoleLinkDelegate {
                 // Any other error leaves the stream out of step.
                 if case .badCrc = e, case .dump = cmd {} else { queue.removeAll() }
                 finishDownload(cmd, text: "rejected: \(e)")
+                if case .verify = cmd { finishVerify(cmd, result: .failed("reply rejected")) }
                 batch?.receive(status: "ERR CORRUPT")
             case (_, let .status(text)):
                 if cmd != .setBegin, cmd != .help { message = text } // ERR to HELP: an old firmware, every button stays active // an ERR to SET BEGIN only selects the single SET lines
@@ -2082,6 +2120,12 @@ final class AppModel: ConsoleLinkDelegate {
                     finishDownload(cmd, text: text)
                 }
                 if cmd == .list { archiveFiles = [] }
+                if case .verify = cmd {
+                    // ERR NO_FILE and ERR READ_FAILED end one file only; another error (NO_CARD, NOT_OVER_BLE) ends the run.
+                    keepQueue = !VerifyReply.errorEndsRun(text) // the generic ERR rule below keeps the queue then
+                    if !keepQueue { queue.removeAll() }
+                    finishVerify(cmd, result: .failed(text))
+                }
                 // A failed check keeps the proposals and the salt reading of the user.
                 let wasCheck = runningCheck?.command == cmd
                 if let record = runningCheck, wasCheck {
@@ -2271,6 +2315,13 @@ final class AppModel: ConsoleLinkDelegate {
                 archiveFiles = try ListReply.parse(lines: lines)
                 archiveSummary = "\(archiveFiles.count) file(s) on the card"
                 selectNewArchiveFiles()
+            case let (.verify(name), .frame(lines)):
+                let reply = try VerifyReply.parse(lines: lines)
+                guard reply.name == name else { throw ParseError.badLine(lines.first ?? "") }
+                finishVerify(cmd, result: .done(reply))
+            case (.verify, _):
+                queue.removeAll()
+                finishVerify(cmd, result: .failed("unexpected reply"))
             case let (.dump(name), .file(gotName, bytes)):
                 guard gotName == name, let folder = downloadFolder else {
                     queue.removeAll()
@@ -2300,6 +2351,7 @@ final class AppModel: ConsoleLinkDelegate {
             }
         } catch {
             message = "Reply not understood: \(error)"
+            if case .verify = cmd { queue.removeAll(); finishVerify(cmd, result: .failed("reply not understood")) } // a skewed reply leaves the stream out of step
             if let record = runningCheck, record.command == cmd {
                 runningCheck = nil
                 calibrationCheckResults[record.sensor] = .unavailable("Reply not understood")
