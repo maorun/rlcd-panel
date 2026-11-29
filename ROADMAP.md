@@ -59,7 +59,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests with an injected clock for the 30 day gate, an empty date and an empty slot. Run `gradle testDebugUnitTest assembleDebug` in both projects.
   Rank: Score 30/40 (Use 5, Setup 8, Harmony 8, Safety 9, Effort S)
 
-- [ ] Restore buttons for CONFIG RESTORE in the macOS and Android apps
+- [x] Restore buttons for CONFIG RESTORE in the macOS and Android apps
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift (`ConsoleCommand`), macos/RlcdCompanion/Sources/RlcdCompanion/ConfigEditorView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/ConfigBackupScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt
   Goal: Needs "Backup of config.ini before each write and console command CONFIG RESTORE". Add `ConsoleCommand.configRestore` and an `Undo last change` button with a confirmation in both apps. Send `CONFIG` after the reply to refresh the form. Map `ERR NO_BACKUP` and `ERR READ_ONLY` to short texts.
   Test: Add command text and error text tests in both apps. Run `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.

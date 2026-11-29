@@ -202,6 +202,8 @@ final class AppModel: ConsoleLinkDelegate {
     var showingPatternAlert = false
     /// The `Restart panel` confirmation of `DiagnosticsView`.
     var showingRebootAlert = false
+    /// Confirmation dialog of `Undo last change` (`CONFIG RESTORE`).
+    var showingUndoConfigAlert = false
     private var downloadStats = (saved: 0, failed: 0)
     private var pendingCommand: ConsoleCommand?
     private var queue: [ConsoleCommand] = []
@@ -926,6 +928,22 @@ final class AppModel: ConsoleLinkDelegate {
         guard SlotAssignment.rebootAllowed(onUsb: transport == .usb) else { message = ConsoleCommand.rebootMessage("ERR NOT_OVER_BLE"); return }
         message = nil
         queue = [.reboot]
+        sendNext()
+    }
+
+    /// Undoes the last `config.ini` write (`CONFIG RESTORE`), then reads `CONFIG` again so the form follows the panel.
+    /// Runs only after the confirmation of the user. The texts of the replies come from `configRestoreMessage`.
+    /// The `CONFIG` reply that follows drops unsaved edits, so the undo waits until none exist.
+    var canUndoConfigChange: Bool {
+        canSet && isIdle && draft.isEmpty && alertLimitEdits.isEmpty
+    }
+
+    func undoLastConfigChange() {
+        guard canUndoConfigChange else { message = "Save or discard the edits first"; return }
+        message = nil
+        closeRestore() // a loaded backup review compares against the values before the undo
+        // An ERR reply flushes the queue, so no CONFIG read follows a failed restore.
+        queue = [.configRestore, .config]
         sendNext()
     }
 
@@ -2109,6 +2127,7 @@ final class AppModel: ConsoleLinkDelegate {
                 if case .slotReplace = cmd { message = ConsoleCommand.slotReplaceMessage(text) }
                 if cmd == .ntpSync { message = ConsoleCommand.ntpSyncMessage(text) }
                 if cmd == .reboot { message = ConsoleCommand.rebootMessage(text) }
+                if cmd == .configRestore { message = ConsoleCommand.configRestoreMessage(text) }
                 // A file that the card no longer holds (log retention) does not stop the other files.
                 var keepQueue = false
                 var saltRetry: ConsoleCommand?

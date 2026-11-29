@@ -38,6 +38,7 @@ import com.rlcdpanel.phone.finder.SlotAssignment
 import com.rlcdpanel.phone.protocol.AckCommand
 import com.rlcdpanel.phone.protocol.AlertLimits
 import com.rlcdpanel.phone.protocol.ConfigChangedReply
+import com.rlcdpanel.phone.protocol.ConfigRestore
 import com.rlcdpanel.phone.protocol.ConfigProfileStorage
 import com.rlcdpanel.phone.protocol.ConfigProfileStore
 import com.rlcdpanel.phone.protocol.ConfigSchema
@@ -413,6 +414,7 @@ class MainActivity : ComponentActivity() {
                     onSave = { withConsolePermission { saveBackup() } },
                     onPickFile = { pickBackupFile() },
                     onRestore = { withConsolePermission { applyBackup() } },
+                    onUndo = { withConsolePermission { undoLastConfigChange() } },
                     onBack = { closeBackup() }
                 )
                 BackHandler { closeBackup() }
@@ -1812,6 +1814,43 @@ class MainActivity : ComponentActivity() {
                 // A stop after applied keys leaves the cached values behind the panel until the next CONFIG read.
                 needsRead = result.config == null && result.applied.isNotEmpty()
             )
+        }
+    }
+
+    /** Sends `CONFIG RESTORE` after the confirmation, then `CONFIG` so the cached values follow the panel. */
+    private fun undoLastConfigChange() {
+        backupLoadJob?.cancel()
+        stopBleScan()
+        backupState = backupState.copy(isBusy = true, isError = false, message = null)
+        consoleClient.send(ConfigRestore.COMMAND) { reply ->
+            val line = (reply as? ConsoleReply.Status)?.line
+            if (line == null || !ConfigRestore.succeeded(line)) {
+                val text = line?.let { ConfigRestore.resultText(it) } ?: BleConsoleClient.errorText(reply)
+                backupState = backupState.copy(isBusy = false, isError = true, message = text)
+                return@send
+            }
+            consoleClient.send(CONSOLE_CONFIG) { config ->
+                lifecycleScope.launch {
+                    // The cache and `panelConfig` follow the panel before the screen reports the result.
+                    var stored = false
+                    if (config is ConsoleReply.Frame) {
+                        val info = withContext(Dispatchers.IO) { ConfigCache.store(filesDir, config, System.currentTimeMillis()) }
+                        if (info != null) {
+                            panelConfig = withContext(Dispatchers.IO) { PanelConfig.load(this@MainActivity) }
+                            configState = ConfigReadState(info = info)
+                            stored = true
+                        }
+                    }
+                    // A reply after closeBackup must not write into the reset screen state.
+                    if (!showBackup) return@launch
+                    // The loaded review compares against the old values, so it is stale now.
+                    backupState = backupState.copy(
+                        isBusy = false, isError = false, plan = null, fileName = null,
+                        message = ConfigRestore.resultText(line) + if (stored) "" else ". CONFIG lesen fehlgeschlagen",
+                        needsRead = !stored
+                    )
+                }
+            }
         }
     }
 

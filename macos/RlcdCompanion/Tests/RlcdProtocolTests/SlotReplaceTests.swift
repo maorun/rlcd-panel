@@ -64,3 +64,19 @@ struct SlotReplaceTests {
         #expect(ConsoleCommand.slotReplaceMessage("ERR OTHER") == "ERR OTHER")
     }
 }
+
+@Suite struct ConfigRestoreTests {
+    @Test func commandLine() {
+        #expect(ConsoleCommand.configRestore.line == "CONFIG RESTORE")
+    }
+
+    @Test func messages() {
+        #expect(ConsoleCommand.configRestoreMessage("OK CONFIG RESTORE") == "Last change undone")
+        #expect(ConsoleCommand.configRestoreMessage("ERR NO_BACKUP") == "No backup to restore")
+        #expect(ConsoleCommand.configRestoreMessage("ERR READ_ONLY") == "Set ble_console=2 to apply")
+        #expect(ConsoleCommand.configRestoreMessage("ERR NO_CARD") == "The panel found no MicroSD card")
+        #expect(ConsoleCommand.configRestoreMessage("ERR WRITE_FAILED") == "The panel could not write config.ini")
+        #expect(ConsoleCommand.configRestoreMessage("ERR TOO_LARGE") == "config.ini would be too large")
+        #expect(ConsoleCommand.configRestoreMessage("ERR OTHER") == "ERR OTHER")
+    }
+}
