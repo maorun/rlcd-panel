@@ -19,77 +19,57 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
+- [ ] Clear the calibration date of a slot in SLOT REPLACE
+  Location: rlcd_panel/serial_console.h (`SerialConsoleRunner::replaceSlot`, `CalibrationStamper`), rlcd_panel/power_manager.h (`CalibDateStore`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp
+  Goal: `SLOT REPLACE` writes the default offsets and the default gain of a new sensor, but the NVS key `cal_d<N>` keeps the date of the old sensor. `CALIB AGE`, `SELFTEST` and the `CAL <N>D` line then show a wrong age. Remove the key `cal_d<N>` after a successful file write, so the slot shows an unknown date. A failed write keeps the key. Add `bool clear(uint8_t sensor)` to `CalibDateStore` and to the fake store of the host tests.
+  Test: Add host tests with the fake store: a successful replace clears only the date of slot N, `ERR DUPLICATE_MAC`, `ERR NO_CARD` and `ERR WRITE_FAILED` keep the date, and the next `CALIB AGE` reply has an empty `date` field for slot N. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 34/40 (Use 6, Setup 10, Harmony 8, Safety 10, Effort S)
+
 ## Priority 2: Configuration and Control (Score 28–33)
 
+- [ ] Event text for CONFIG_RESTORE in the three apps
+  Location: macos/RlcdCompanion/Sources/RlcdProtocol/EventText.swift, macos/RlcdCompanion/Sources/RlcdProtocol/EventFilter.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/EventText.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/EventFilter.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/EventText.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/EventFilter.kt, tests/fixtures/events_reply_sample.txt
+  Goal: The firmware records `EventCode::CONFIG_RESTORE` 29, but the three event logs show the raw text. Show `Config restored (<USB|BLE>)` from the high byte of the detail. Put the code in the `config` filter category with `CONFIG_SET`. Add one `CONFIG_RESTORE` row to the shared events fixture. Keep the Kotlin copies equal except the `package` line.
+  Test: Add `EventText` tests in the three apps for detail `0x0000`, `0x0100` and an unknown transport byte (raw text). Run `swift test` in `macos/RlcdCompanion`, `gradle testDebugUnitTest` in both Android projects and `./scripts/check-protocol-sync.sh`.
+  Rank: Score 32/40 (Use 4, Setup 8, Harmony 10, Safety 10, Effort S)
 
+- [ ] Console command CONFIG BACKUP with the keys that an undo changes
+  Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialCommandRules`, `SerialConsoleRunner`), rlcd_panel/device_config.h (`DeviceConfigParser`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/config_backup_reply_sample.txt
+  Goal: The user cannot see what `CONFIG RESTORE` will change. Add the console command `CONFIG BACKUP`. Parse `config.bak` and `config.ini` with `DeviceConfigParser`. Send `BEGIN CONFIG BACKUP`, the header `key,current,backup`, one row for each key of `KEYS` with a different value in `KEYS` order, `END CONFIG BACKUP <N>` and the `CRC32` line. Reply `ERR NO_BACKUP`, `ERR NO_CARD` or `ERR READ_FAILED`, and `ERR BAD_ARG` for extra text. The command reads only and mounts the card itself. Add the `SerialCommandRules` row (`ble` 1, `write` 0, `card` 1).
+  Test: Add host tests with the fake `Storage`: two changed keys give two rows in `KEYS` order, equal files give `END CONFIG BACKUP 0`, a missing backup gives `ERR NO_BACKUP`, and no file changes. Add the reply fixture and update the `HELP` fixture. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 31/40 (Use 4, Setup 9, Harmony 8, Safety 10, Effort M)
 
-- [x] Signal strength statistics in the Android and Wear OS reception strips
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ReceptionReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ReceptionReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ReceptionScreen.kt, scripts/check-protocol-sync.sh
-  Goal: Needs "Signal strength statistics in the console command RECEPTION". Parse the three RSSI columns in the shared `ReceptionReply.kt` (`null` for an empty field and for the old header). Show the mean RSSI beside each strip on the phone and on the watch. Keep both copies equal except the `package` line.
-  Test: Add parser tests for both fixtures, an empty field and a bad number (`ParseException`). Run `gradle testDebugUnitTest assembleDebug` in both projects and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 32/40 (Use 6, Setup 8, Harmony 9, Safety 9, Effort M)
+- [ ] Undo preview from CONFIG BACKUP in the macOS and Android apps
+  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift (`ConsoleCommand`), macos/RlcdCompanion/Sources/RlcdProtocol/ConfigBackup.swift, macos/RlcdCompanion/Sources/RlcdCompanion/ConfigEditorView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigBackup.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/ConfigBackupScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt
+  Goal: Needs "Console command CONFIG BACKUP with the keys that an undo changes". Send `CONFIG BACKUP` before the confirmation of `Undo last change`. Show each key with the current and the backup value in the confirmation. Disable the button for `END CONFIG BACKUP 0` and for `ERR NO_BACKUP`. Keep the old confirmation text when the firmware replies `ERR BAD_ARG` or an unknown command.
+  Test: Add parser tests against `tests/fixtures/config_backup_reply_sample.txt`, for zero rows, for a wrong column count and for `ERR NO_BACKUP` in both apps. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
+  Rank: Score 30/40 (Use 4, Setup 8, Harmony 9, Safety 9, Effort M)
 
-- [x] Command availability from HELP in the Android and Wear OS apps
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/HelpReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/HelpReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, scripts/check-protocol-sync.sh
-  Goal: Both apps use the BLE console only. Add the shared `HelpReply.kt` with the same rules as the macOS entry. Send `HELP` and `CONFIG ble_console` once after each connection. Disable each write action that the active `ble_console` level refuses and show `Needs ble_console=2`. Hide each action with `ble` 0. Add `HelpReply.kt` to `FILES` of `scripts/check-protocol-sync.sh`.
-  Test: Add `HelpReplyTest` in both projects against `tests/fixtures/help_reply_sample.txt` for each level and a missing reply. Run `gradle testDebugUnitTest assembleDebug` in both projects, `./scripts/check-protocol-sync.sh` and `./scripts/check-protocol-sync.sh --self-test`.
-  Rank: Score 32/40 (Use 5, Setup 8, Harmony 10, Safety 9, Effort M)
+- [ ] Undo last change on the Wear OS watch
+  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ConfigChangedScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/
+  Goal: The macOS and Android apps send `CONFIG RESTORE`, the watch does not. Add an `Undo last change` chip with a confirmation to the changed settings screen. Send `CONFIG RESTORE`, then `CONFIG CHANGED` to refresh the list. Show `No backup` for `ERR NO_BACKUP` and `Needs ble_console=2` for `ERR READ_ONLY`. Hide the chip when `HELP` gives no row for `CONFIG RESTORE`.
+  Test: Add unit tests for the command text, the error texts and the hidden chip without a `HELP` row. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch`.
+  Rank: Score 28/40 (Use 4, Setup 8, Harmony 8, Safety 8, Effort S)
 
-- [x] Calibration age section in the companion diagnostics reports
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/DiagnosticsReport.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/DiagnosticsReport.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/DiagnosticsReport.kt, the three `DiagnosticsReport` tests
-  Goal: Add a section `Calibration age` to each diagnostics report. Write one line for each sensor (`<name>: <date> (<N> days)`, `not calibrated` for an empty date). Leave the section out when no `CALIB AGE` reply exists. Keep the order of the other sections.
-  Test: Add report tests with the shared fixture, with a missing reply and with an empty date. Run `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest` in both Android projects.
-  Rank: Score 31/40 (Use 4, Setup 8, Harmony 9, Safety 10, Effort S)
-
-- [x] Log file check in the macOS archive view
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/LogArchive.swift, macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift, macos/RlcdCompanion/Sources/RlcdCompanion/ArchiveView.swift, macos/RlcdCompanion/Tests/RlcdProtocolTests/LogArchiveTests.swift
-  Goal: Add `VerifyReply` for `VERIFY name=<name> rows=<N> bad=<N> first_bad=<line|-->`. Add a `Check card files` button to `ArchiveView` on the USB link. Send `VERIFY` for each listed file in sequence. Show rows, bad rows and the first bad line in the file list. Mark a file with bad rows. Stop the run on a lost link.
-  Test: Add parser tests against `tests/fixtures/verify_reply_sample.txt`, for `first_bad=--` and for a bad number. Add a plan test that sends one `VERIFY` for each listed file. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
-  Rank: Score 31/40 (Use 5, Setup 8, Harmony 8, Safety 10, Effort S)
-
-- [x] Backup of config.ini before each write and console command CONFIG RESTORE
-  Location: rlcd_panel/serial_console.h (`SerialConsoleRunner::commitConfig`, `SerialCommandRules`), rlcd_panel/sd_logger.h (`EventCode`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt
-  Goal: A wrong `SET`, `SET COMMIT` or `SLOT REPLACE` overwrites the only copy of `config.ini`. Write the previous text to `/sdcard/config.bak` before each commit. Add the console command `CONFIG RESTORE`: write `config.bak` through `config.tmp` to `config.ini`, apply the config once and record `EventCode::CONFIG_RESTORE` 29 (`EventRing::MAX_CODE` 29). Reply `OK CONFIG RESTORE`, `ERR NO_BACKUP`, `ERR NO_CARD` or `ERR WRITE_FAILED`. Add the `SerialCommandRules` row (`ble` 2, `write` 1, `card` 1). A failed step changes no RTC state.
-  Test: Add host tests with the fake `Storage`: a commit writes the old text to `config.bak`, a first commit without a file writes no backup, a restore applies the old values, a missing backup gives `ERR NO_BACKUP` and a failed write keeps both files. Update the `HELP` fixture. Run the host unit tests and `arduino-cli compile rlcd_panel`.
-  Rank: Score 31/40 (Use 5, Setup 9, Harmony 8, Safety 9, Effort M)
-
-- [x] Calibration age warning in the Android and Wear OS apps
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/service/, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt
-  Goal: Needs "Calibration age in the Android calibration screen". Post one Android notification `Calibrate <name>` for each sensor above 365 days, at most once in 30 days for each sensor. Open the calibration screen from the notification. On the watch, show the oldest age in the sensor health screen.
-  Test: Add unit tests with an injected clock for the 30 day gate, an empty date and an empty slot. Run `gradle testDebugUnitTest assembleDebug` in both projects.
-  Rank: Score 30/40 (Use 5, Setup 8, Harmony 8, Safety 9, Effort S)
-
-- [x] Restore buttons for CONFIG RESTORE in the macOS and Android apps
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift (`ConsoleCommand`), macos/RlcdCompanion/Sources/RlcdCompanion/ConfigEditorView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/ConfigBackupScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt
-  Goal: Needs "Backup of config.ini before each write and console command CONFIG RESTORE". Add `ConsoleCommand.configRestore` and an `Undo last change` button with a confirmation in both apps. Send `CONFIG` after the reply to refresh the form. Map `ERR NO_BACKUP` and `ERR READ_ONLY` to short texts.
-  Test: Add command text and error text tests in both apps. Run `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
-  Rank: Score 29/40 (Use 4, Setup 9, Harmony 9, Safety 7, Effort M)
+- [ ] Calibration date after a CONFIG RESTORE that changes offsets
+  Location: rlcd_panel/serial_console.h (`SerialConsoleRunner::restoreConfig`, `CalibrationAge::sensorOfKey`, `CalibrationStamper`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp
+  Goal: `CONFIG RESTORE` can put back old offsets and gains, but it stamps no calibration date. Compare the offset and gain keys of the old and the restored text with `CalibrationAge::sensorOfKey`. Stamp the RTC date for each sensor with a changed key through the same `CalibrationStamper` as `SET`. An untrusted RTC time writes nothing. A failed restore writes nothing.
+  Test: Add host tests with the fake store: a restore that changes `slot2_temp_offset_c` stamps only sensor 2, a restore that changes only `wake_interval_s` stamps nothing, and a failed write stamps nothing. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 28/40 (Use 3, Setup 8, Harmony 7, Safety 10, Effort S)
 
 ## Priority 3: Display and Logging (Score 22–27)
 
-- [x] Full 31 rows in the console command DAYS
-  Location: rlcd_panel/sd_logger.h (`SdLogCodec::collectDailyTailRows`, `DAYS_BYTES`), rlcd_panel/serial_console.h (`SerialConsoleRunner::showDays`), tests/test_firmware_logic.cpp
-  Goal: A `daily_v7` row has up to 580 bytes, so the 16384-byte window holds fewer than 31 rows. Read a second window before the first one when the first window gives fewer than N rows and does not reach the file start. Join a line that crosses the two windows. Keep the reply format and the read limit of 32768 bytes for each file.
-  Test: Add host tests with a fake file of 31 rows of 580 bytes: assert `BEGIN DAYS 31`, the oldest-first order and no duplicated row at the window border. Keep the tests of the short file and the previous year. Run the host unit tests.
-  Rank: Score 27/40 (Use 5, Setup 5, Harmony 7, Safety 10, Effort S)
-
-- [x] Oldest calibration age in the panel diagnostics view
-  Location: rlcd_panel/dashboard_view.h (`SystemInfo`, `DashboardView::formatCalibrationAge`), rlcd_panel/rlcd_panel.ino, tools/preview_scenes.h, tests/test_firmware_logic.cpp, docs/display_preview_diagnostics.png
-  Goal: Show `CAL <N>D` for the oldest calibration date of a sensor with a reading, at scale 1 in the diagnostics view. Show `CAL --` without a date or with an untrusted RTC time. Read the NVS dates only when the diagnostics view renders. Do not change the RTC layout or `STATE_VERSION`.
-  Test: Add host tests for the text of each case and for the pixel position against the other diagnostics lines. Regenerate the previews with `./scripts/generate-display-preview.sh` and inspect `docs/display_preview_diagnostics.png`. Run the host unit tests and `arduino-cli compile rlcd_panel`.
-  Rank: Score 27/40 (Use 4, Setup 7, Harmony 7, Safety 9, Effort S)
-
-- [x] Year overview in the Android days screen
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/DaysScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/, android/RlcdPhone/app/src/test/java/com/rlcdpanel/phone/protocol/
-  Goal: The macOS daily charts have a year overview. Add a `Year` tab to the Android days screen. Keep each received `DAYS` row in the local store with its date. Show the monthly minimum, maximum, mold hours and heat hours of one sensor. Show a gap for a month without rows.
-  Test: Add unit tests for the month grouping, the gap month, a repeated date (the newer row wins) and the `daily_v5` rows with empty heat fields. Run `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
-  Rank: Score 26/40 (Use 6, Setup 2, Harmony 8, Safety 10, Effort M)
-
-- [x] Seven-day telemetry history on the Wear OS watch
-  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/BleScanService.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/HistoryScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/
-  Goal: The Android app keeps seven days of telemetry. The watch keeps a shorter room history. Keep one sample each 15 minutes for each tile for seven days in the local store. Drop older samples at each write. Add a `7 days` page to the history screen with the daily minimum and maximum of the focused room.
-  Test: Add unit tests for the 15 minute gate, the drop of samples older than seven days, a clock that ran back and the daily minimum and maximum. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch`.
+- [ ] Seven-day telemetry history in the macOS app
+  Location: macos/RlcdCompanion/Sources/RlcdProtocol/, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, macos/RlcdCompanion/Sources/RlcdCompanion/ClimateChartView.swift, macos/RlcdCompanion/Tests/RlcdProtocolTests/
+  Goal: The Android and Wear OS apps keep seven days of telemetry frames, the macOS app keeps only the `HISTORY` reply. Keep one sample each 15 minutes for each tile from the received telemetry frames in a file in the application support folder. Drop samples older than seven days at each write. Add a `7 days` chart with the temperature and the humidity of one tile. A corrupt file starts an empty history.
+  Test: Add `TelemetryHistory` tests with an injected clock for the 15 minute gate, the drop of old samples, a clock that ran back, a corrupt file and the two pages of the frame. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
   Rank: Score 25/40 (Use 6, Setup 2, Harmony 8, Safety 9, Effort M)
+
+- [ ] Year overview on the Wear OS watch
+  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MoldSummaryScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/
+  Goal: The macOS and Android apps show a year overview, the watch shows only the monthly mold summary. Keep each received `DAYS` row with its date in the local store. Add a `Year` page with the monthly minimum and maximum temperature, mold hours and heat hours of the focused room. Show `--` for a month without rows.
+  Test: Add unit tests for the month grouping, the gap month, a repeated date (the newer row wins) and `daily_v5` rows with empty heat fields. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch`.
+  Rank: Score 25/40 (Use 5, Setup 2, Harmony 8, Safety 10, Effort M)
 
 ## Rules for ranking
 
