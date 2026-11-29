@@ -49,6 +49,7 @@ import com.rlcdpanel.watch.protocol.SensorTrend
 import com.rlcdpanel.watch.protocol.RuntimeState
 import com.rlcdpanel.watch.protocol.Shtc3State
 import com.rlcdpanel.watch.protocol.SlotClearCommand
+import com.rlcdpanel.watch.protocol.SlotReplaceCommand
 import com.rlcdpanel.watch.protocol.SlotSwapCommand
 import com.rlcdpanel.watch.protocol.RtcState
 import com.rlcdpanel.watch.protocol.RtcTrimReply
@@ -138,6 +139,18 @@ data class SlotClearState(
 data class SlotSwapState(
     val first: Int? = null,
     val second: Int? = null,
+    val isSending: Boolean = false,
+    val message: String? = null,
+    val isError: Boolean = false
+)
+
+/**
+ * State of the `Sensor ersetzen` flow. [slot] is the slot that waits for a MAC, [mac] the picked MAC (the confirmation
+ * waits while both are set); [message] holds the last result text and [isError] marks a failed command.
+ */
+data class SlotReplaceState(
+    val slot: Int? = null,
+    val mac: String? = null,
     val isSending: Boolean = false,
     val message: String? = null,
     val isError: Boolean = false
@@ -325,6 +338,12 @@ fun SensorHealthScreen(
     onPickSwap: (Int) -> Unit = {},
     onCancelSwap: () -> Unit = {},
     onSwapSlots: () -> Unit = {},
+    slotReplaceState: SlotReplaceState = SlotReplaceState(),
+    replaceCandidates: List<String> = emptyList(),
+    onAskReplace: (Int) -> Unit = {},
+    onPickReplaceMac: (String) -> Unit = {},
+    onCancelReplace: () -> Unit = {},
+    onReplaceSlot: () -> Unit = {},
     versionState: VersionReadState = VersionReadState(),
     onReadVersion: () -> Unit = {},
     onShareReport: () -> Unit = {}
@@ -716,6 +735,17 @@ fun SensorHealthScreen(
                         )
                     }
                 }
+                slotReplaceState.message?.let { message ->
+                    item {
+                        Text(
+                            text = message,
+                            fontSize = 10.sp,
+                            color = if (slotReplaceState.isError) Color(0xFFFF8A80) else Color(0xFFB0BEC5),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                }
                 slotSwapState.message?.let { message ->
                     item {
                         Text(
@@ -940,6 +970,54 @@ fun SensorHealthScreen(
                                     modifier = Modifier.fillMaxWidth(0.85f),
                                     colors = ChipDefaults.primaryChipColors(),
                                     label = { Text("Mit Platz $first tauschen", fontSize = 12.sp, maxLines = 1) }
+                                )
+                            }
+                        }
+                        if (SlotReplaceCommand.canReplace(sensor, panelConfig)) {
+                            val replaceBusy = slotReplaceState.isSending || slotSwapState.isSending || slotClearState.isSending || state.isReading || state.isMuting
+                            val replaceMac = slotReplaceState.mac
+                            if (slotReplaceState.slot == sensor.index) {
+                                if (replaceMac != null) {
+                                    Text(
+                                        SlotReplaceCommand.confirmText(sensor.index, replaceMac),
+                                        fontSize = 10.sp,
+                                        color = Color.White,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Chip(
+                                        onClick = onReplaceSlot,
+                                        enabled = !replaceBusy,
+                                        modifier = Modifier.fillMaxWidth(0.85f),
+                                        colors = ChipDefaults.primaryChipColors(),
+                                        label = { Text(if (slotReplaceState.isSending) "Sende ..." else "Senden", fontSize = 12.sp, maxLines = 1) }
+                                    )
+                                } else if (replaceCandidates.isEmpty()) {
+                                    Text(SlotReplaceCommand.NO_CANDIDATE_TEXT, fontSize = 10.sp, color = Color.White, textAlign = TextAlign.Center)
+                                } else {
+                                    replaceCandidates.forEach { candidate ->
+                                        Chip(
+                                            onClick = { onPickReplaceMac(candidate) },
+                                            enabled = !replaceBusy,
+                                            modifier = Modifier.fillMaxWidth(0.85f),
+                                            colors = ChipDefaults.primaryChipColors(),
+                                            label = { Text(candidate, fontSize = 11.sp, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                                Chip(
+                                    onClick = onCancelReplace,
+                                    enabled = !slotReplaceState.isSending,
+                                    modifier = Modifier.fillMaxWidth(0.85f),
+                                    colors = ChipDefaults.secondaryChipColors(),
+                                    label = { Text("Abbrechen", fontSize = 12.sp, maxLines = 1) }
+                                )
+                            } else {
+                                Chip(
+                                    onClick = { onAskReplace(sensor.index) },
+                                    enabled = !replaceBusy,
+                                    modifier = Modifier.fillMaxWidth(0.85f),
+                                    colors = ChipDefaults.secondaryChipColors(),
+                                    label = { Text("Replace sensor", fontSize = 12.sp, maxLines = 1) }
                                 )
                             }
                         }

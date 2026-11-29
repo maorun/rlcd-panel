@@ -19,12 +19,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [ ] Slot replace on the Wear OS watch
-  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ (slot screen), wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/, wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/protocol/
-  Goal: The macOS and Android apps send `SLOT REPLACE <N> <MAC>`. The watch can only release and swap slots. Add a `Replace sensor` action to the watch slot screen. `SCAN` gives `ERR NOT_OVER_BLE`. Take the MAC from the `REJECTS` rows of the last scan (`UNASSIGNED`, `FULL` or `WEAK`). Ask for a confirmation. Map `ERR READ_ONLY` to `Set ble_console=2 to apply` and `ERR DUPLICATE_MAC` to a short text.
-  Test: Add unit tests for the command text (slot 1 and 10, MAC in uppercase), for the refusal of an all-zero MAC and for each error text. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch`.
-  Rank: Score 34/40 (Use 6, Setup 10, Harmony 9, Safety 9, Effort S)
-
 - [ ] Signal strength statistics in the console command RECEPTION
   Location: rlcd_panel/switchbot_ble.h (`ReceptionHistory`), rlcd_panel/power_manager.h, rlcd_panel/serial_console.h (`SerialConsoleRunner::showReception`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp, tests/fixtures/reception_rssi_reply_sample.txt
   Goal: The reception mask shows missed scans but not the signal margin. Store one `int8` RSSI for each counted scan of each slot (24 values for 10 slots, 240 bytes in `PersistentState::reception`). Store 0 for a missed scan. Add the columns `rssi_min,rssi_mean,rssi_max` after `mask` (empty without a received scan). Reject an RSSI above 0 dBm, a value for a missed scan and a value beyond the counted scans in the RTC restore. Increase `STATE_VERSION` to 91. Keep `reception_reply_sample.txt` for the old app parsers.
