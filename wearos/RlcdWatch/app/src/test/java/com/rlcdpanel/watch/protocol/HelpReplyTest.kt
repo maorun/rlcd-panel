@@ -16,7 +16,7 @@ class HelpReplyTest {
     @Test
     fun parsesFixture() {
         val h = help()
-        assertEquals(43, h.rows.size)
+        assertEquals(44, h.rows.size)
         assertEquals(HelpRow("LIST", usb = true, ble = 1, write = false, card = true), h.rows.first())
         assertEquals(2, h.row("SET BEGIN")?.ble)
         assertEquals(true, h.row("SET")?.card)
