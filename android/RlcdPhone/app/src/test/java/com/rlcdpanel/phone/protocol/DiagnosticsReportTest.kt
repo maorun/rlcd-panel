@@ -70,7 +70,7 @@ class DiagnosticsReportTest {
         val reply = SelfTestReply.parse(frame("selftest_reply_sample.txt"))
         val l = lines(DiagnosticsReport.build(version, status, rejects, selfTest = reply))
         assertTrue(l.contains("## SELFTEST"))
-        assertEquals(7, l.count { it.startsWith("CHECK ") })
+        assertEquals(8, l.count { it.startsWith("CHECK ") })
         assertTrue(l.contains("CHECK shtc3 OK READ"))
         assertTrue(l.contains("CHECK reception SKIP NO_SLOT"))
         assertTrue(l.contains("Self-test: passed, 6 ok, 0 failed"))
