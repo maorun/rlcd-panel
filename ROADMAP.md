@@ -19,12 +19,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [ ] Calibration age in the Android calibration screen
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/CalibrationScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/CalibrationReply.kt, android/RlcdPhone/app/src/test/java/com/rlcdpanel/phone/protocol/CalibrationAgeReplyTest.kt
-  Goal: The Kotlin parser reads `CALIB AGE`, but no Android screen shows the result. Send `CALIB AGE` when the calibration screen opens and after each applied proposal. Show one row for each sensor with `CalibrationAgeRow.text`. Show a warning symbol above 365 days. Show `Not calibrated` for an empty date and `Clock not set` for empty days.
-  Test: Add unit tests for the row text of a known date, an empty date, empty days and the 365 and 366 day limits. Read `tests/fixtures/calib_age_reply_sample.txt` in the test. Run `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
-  Rank: Score 35/40 (Use 6, Setup 10, Harmony 9, Safety 10, Effort S)
-
 - [ ] Calibration age on the Wear OS watch
   Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/CalibrationScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/CalibrationReply.kt, wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/protocol/CalibrationAgeReplyTest.kt
   Goal: Add a `Calibration age` chip to the watch calibration screen. Send `CALIB AGE` over the BLE console on a user action. Show one short row for each sensor (`<name> <N> d`). Mark rows above 365 days. Keep `CalibrationReply.kt` equal to the phone copy except the `package` line.

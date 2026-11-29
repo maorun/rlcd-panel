@@ -41,6 +41,7 @@ import com.rlcdpanel.phone.protocol.ConfigChangedReply
 import com.rlcdpanel.phone.protocol.ConfigProfileStorage
 import com.rlcdpanel.phone.protocol.ConfigProfileStore
 import com.rlcdpanel.phone.protocol.ConfigSchema
+import com.rlcdpanel.phone.protocol.CalibrationAgeReply
 import com.rlcdpanel.phone.protocol.CalibrationBatch
 import com.rlcdpanel.phone.protocol.CalibrationCheck
 import com.rlcdpanel.phone.protocol.CalibrationCheckRecord
@@ -535,7 +536,7 @@ class MainActivity : ComponentActivity() {
                     configState = configState,
                     nowMillis = System.currentTimeMillis(),
                     onReadConfig = { ensureConsolePermissionAndRead(CONSOLE_CONFIG) },
-                    onOpenCalibration = { showHealth = false; showCalib = true },
+                    onOpenCalibration = { showHealth = false; showCalib = true; withConsolePermission { readCalibAge() } },
                     onOpenBackup = { showHealth = false; showBackup = true },
                     onOpenFinder = { showHealth = false; showFinder = true },
                     onOpenChime = { showHealth = false; showChime = true },
@@ -2047,6 +2048,7 @@ class MainActivity : ComponentActivity() {
                         }
                         else -> calibState.copy(isBusy = false, isError = true, message = BleConsoleClient.errorText(reply))
                     }
+                    readCalibAge()
                 }
                 return
             }
@@ -2157,6 +2159,22 @@ class MainActivity : ComponentActivity() {
                 mgCl2 = if (changed) null else calibState.mgCl2,
                 frsi = if (changed) null else calibState.frsi
             )
+            if (changed) readCalibAge()
+        }
+    }
+
+    /** Sends `CALIB AGE` and stores the rows; a failure keeps the old rows and shows the reason. */
+    private fun readCalibAge() {
+        if (consoleClient.isRunning) return
+        consoleClient.send(CalibrationAgeReply.COMMAND) { reply ->
+            calibState = when (reply) {
+                is ConsoleReply.Frame -> try {
+                    calibState.copy(age = CalibrationAgeReply.parse(reply.lines), ageError = null)
+                } catch (e: ParseException) {
+                    calibState.copy(ageError = "Alter nicht lesbar: ${e.line.take(80)}")
+                }
+                else -> calibState.copy(ageError = BleConsoleClient.errorText(reply))
+            }
         }
     }
 

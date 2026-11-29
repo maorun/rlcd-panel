@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.rlcdpanel.phone.protocol.CalibrationAgeRow
 import com.rlcdpanel.phone.protocol.CalibrationProposal
 import com.rlcdpanel.phone.protocol.CalibrationReply
 import com.rlcdpanel.phone.protocol.FrsiCommand
@@ -82,7 +83,11 @@ data class CalibrationState(
     /** Stored applies that the user can check after the wait of the record, one for each sensor. */
     val checks: List<CalibrationCheckRecord> = emptyList(),
     /** Verdict of the last check for each sensor name. */
-    val checkResults: Map<String, CalibrationCheckResult> = emptyMap()
+    val checkResults: Map<String, CalibrationCheckResult> = emptyMap(),
+    /** Last `CALIB AGE` reply, one row for each sensor 0 to 10; null before the first read. */
+    val age: List<CalibrationAgeRow>? = null,
+    /** Reason of a failed `CALIB AGE` read; null without a failure. */
+    val ageError: String? = null
 ) {
     /** Picks another reference sensor. A change drops the reply, the selection and both salt checks. */
     fun selectReference(sensor: Int): CalibrationState =
@@ -96,6 +101,23 @@ data class CalibrationState(
 
 /** One-line texts of the reply lines. */
 object CalibrationText {
+    /** Name of a sensor row: the configured name, else `Onboard` or `Slot <N>`. */
+    fun ageName(row: CalibrationAgeRow): String =
+        row.name.ifEmpty { if (row.sensor == 0) "Onboard" else "Slot ${row.sensor}" }
+
+    /**
+     * Text of one `CALIB AGE` row: `Not calibrated` for an empty date, `Clock not set` for a date without a day count,
+     * else [CalibrationAgeRow.text]; a warning symbol follows a row above 365 days.
+     */
+    fun ageLine(row: CalibrationAgeRow): String {
+        val text = when {
+            row.date == null -> "Not calibrated"
+            row.days == null -> "Clock not set"
+            else -> row.text
+        }
+        return "${ageName(row)}: $text" + if (row.isOld) " \u26A0" else ""
+    }
+
     fun sensor(s: CalibrationReply.Sensor): String =
         "SENSOR ${s.name}: ${s.hours} h, Temp ${s.tempDiff} °C, RH ${s.rhDiff} %RH (Offset ${s.tempOffset} / ${s.rhOffset})"
 
@@ -183,6 +205,19 @@ fun CalibrationScreen(
                         "Slots 6 bis 10 erscheinen nach einem STATUS-Lesen im Sensor-Health-Screen, sobald der Slot einen Messwert hat.",
                         style = MaterialTheme.typography.bodySmall
                     )
+                }
+            }
+            item { Text("Kalibrieralter", style = MaterialTheme.typography.titleMedium) }
+            val age = state.age
+            if (age == null) {
+                item {
+                    Text(state.ageError ?: "Alter wird gelesen…", style = MaterialTheme.typography.bodySmall,
+                        color = if (state.ageError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground)
+                }
+            } else {
+                items(age) { row ->
+                    Text(CalibrationText.ageLine(row), style = MaterialTheme.typography.bodySmall,
+                        color = if (row.isOld) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground)
                 }
             }
             item {
