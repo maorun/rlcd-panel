@@ -77,6 +77,7 @@ import com.rlcdpanel.watch.protocol.TodayCommand
 import com.rlcdpanel.watch.protocol.TodayReply
 import com.rlcdpanel.watch.protocol.DaysReply
 import com.rlcdpanel.watch.protocol.MoldSummary
+import com.rlcdpanel.watch.protocol.HelpReply
 import com.rlcdpanel.watch.protocol.HistoryReply
 import com.rlcdpanel.watch.protocol.SaltCommand
 import com.rlcdpanel.watch.protocol.SaltPicker
@@ -122,7 +123,19 @@ class MainActivity : ComponentActivity() {
 
     private var roomStates by mutableStateOf<Map<Int, RoomVentilationState>>(emptyMap())
     private val lastObservedAktionen = mutableMapOf<Int, VentilationAction>()
-    private var panelConfig by mutableStateOf(PanelConfig())
+    private var panelConfigBase by mutableStateOf(PanelConfig())
+
+    /** The panel config. Each assignment keeps the live `ble_console` level of the console session, not the cached `CONFIG` level. */
+    private var panelConfig: PanelConfig
+        get() = panelConfigBase
+        set(value) {
+            panelConfigBase = HelpReply.applyLevel(value, if (this::consoleClient.isInitialized) consoleClient.bleConsoleLevel else null)
+        }
+
+    /** True when the live `ble_console` level and the `HELP` rules of the panel accept [line] (a write command). */
+    private fun writeAllowed(line: String = "SET"): Boolean =
+        panelConfig.canWrite && HelpReply.availability(consoleClient.help, line, panelConfig.bleConsole).isAvailable
+
     private val wallWatch = WallWatch()
     private val windowWatch = WindowWatch()
     private val receptionWatch = ReceptionWatch()
@@ -410,7 +423,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        consoleClient = BleConsoleClient(this)
+        consoleClient = BleConsoleClient(this, readSession = true)
+        // HELP and CONFIG ble_console run once per console session: canWrite follows the live level, not the cached CONFIG.
+        consoleClient.onSession = { _, _ -> panelConfig = panelConfig }
         prefs = getSharedPreferences("rlcd_ventilation_prefs", Context.MODE_PRIVATE)
         panelConfig = PanelConfig.load(this)
         telemetryCache = TelemetryCache(this)
@@ -842,6 +857,7 @@ onApply = { applySpread(it) }
         saltWatchText = null
         isSaltWatchReady = false
         consoleClient.cancel()
+        consoleClient.endSession()
         isReadingConfig = false
         // An open permission dialog keeps pendingHealthRead, so its result still starts the tapped STATUS read.
         healthState = healthState.copy(isReading = false, isMuting = false, jumpBusy = false)
@@ -2334,7 +2350,7 @@ onApply = { applySpread(it) }
 
     /** Sends one `SET <key>=<value>`, then `CONFIG`, only after the tap on `Apply`. `ERR READ_ONLY` shows the hint. */
     private fun applySetupProposal(key: String, value: String) {
-        if (!panelConfig.canWrite || setupBlocked()) return
+        if (!writeAllowed() || setupBlocked()) return
         if (!hasConsolePermission()) {
             setupState = setupState.copy(message = "Bluetooth-Berechtigung fehlt")
             return
@@ -2366,7 +2382,7 @@ onApply = { applySpread(it) }
 
     /** Sends `SET jump_limit_c=<value>`, then `CONFIG`, only after the tap on `Anwenden`. The first `ERR` stops it. */
     private fun applyJumpAdvice(advice: JumpAdvice) {
-        if (!panelConfig.canWrite || healthState.jumpBusy || healthState.isReading || healthState.isMuting || isReadingConfig || setupState.isReading || setupState.isApplying || pendingSetupRead || consoleClient.isRunning) return
+        if (!writeAllowed() || healthState.jumpBusy || healthState.isReading || healthState.isMuting || isReadingConfig || setupState.isReading || setupState.isApplying || pendingSetupRead || consoleClient.isRunning) return
         // The proposal came from the limit at read time. A changed cached limit makes it stale, so the advice goes.
         if (panelConfig.values[JumpAdvice.KEY]?.trim()?.toDoubleOrNull() != advice.currentC) {
             healthState = healthState.copy(jumpAdvice = emptyList())

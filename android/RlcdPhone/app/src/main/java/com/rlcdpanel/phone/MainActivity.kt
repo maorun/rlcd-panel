@@ -104,6 +104,7 @@ import com.rlcdpanel.phone.protocol.WeekCsv
 import com.rlcdpanel.phone.protocol.WeekReply
 import com.rlcdpanel.phone.protocol.WeekRow
 import com.rlcdpanel.phone.protocol.HistoryCommand
+import com.rlcdpanel.phone.protocol.HelpReply
 import com.rlcdpanel.phone.protocol.HistoryReply
 import com.rlcdpanel.phone.ventilation.OutdoorClimate
 import com.rlcdpanel.phone.ventilation.LocationInput
@@ -150,7 +151,18 @@ class MainActivity : ComponentActivity() {
     private val stuckWatch = StuckWatch()
     private val dryWatch = DryWatch()
     private val receptionNotice = ReceptionNotice()
-    private var panelConfig by mutableStateOf(PanelConfig())
+    private var panelConfigBase by mutableStateOf(PanelConfig())
+
+    /** The panel config. Each assignment keeps the live `ble_console` level of the console session, not the cached `CONFIG` level. */
+    private var panelConfig: PanelConfig
+        get() = panelConfigBase
+        set(value) {
+            panelConfigBase = HelpReply.applyLevel(value, if (this::consoleClient.isInitialized) consoleClient.bleConsoleLevel else null)
+        }
+
+    /** True when the live `ble_console` level and the `HELP` rules of the panel accept [line] (a write command). */
+    private fun writeAllowed(line: String = "SET"): Boolean =
+        panelConfig.canWrite && HelpReply.availability(consoleClient.help, line, panelConfig.bleConsole).isAvailable
 
     private var pendingConsoleCommand = CONSOLE_STATUS
     private var notificationPermissionAsked = false
@@ -262,7 +274,9 @@ class MainActivity : ComponentActivity() {
         createNotificationChannel()
         restoreRoomStates()
 
-        consoleClient = BleConsoleClient(this)
+        consoleClient = BleConsoleClient(this, readSession = true)
+        // HELP and CONFIG ble_console run once per console session: canWrite follows the live level, not the cached CONFIG.
+        consoleClient.onSession = { _, _ -> panelConfig = panelConfig }
 
         // Fetch Open-Meteo weather every 15 minutes while the activity is visible.
         lifecycleScope.launch {
@@ -707,6 +721,7 @@ class MainActivity : ComponentActivity() {
         val consoleWasRunning = consoleClient.isRunning
         stopSaltWatch(SaltProgress.StopReason.LINK_LOST)
         consoleClient.cancel()
+        consoleClient.endSession()
         stopFinderScan(stopFromScreen = true)
         if (showSetup) onSetupStop(consoleWasRunning)
         if (finderState.isBusy) {
@@ -2388,7 +2403,7 @@ class MainActivity : ComponentActivity() {
 
     /** Sends `SET jump_limit_c=<value>`, then `CONFIG`, only after the tap on `Anwenden`. The first `ERR` stops it. */
     private fun applyJumpAdvice(advice: JumpAdvice) {
-        if (!panelConfig.canWrite || healthState.jumpBusy || healthState.isReading || consoleClient.isRunning) return
+        if (!writeAllowed() || healthState.jumpBusy || healthState.isReading || consoleClient.isRunning) return
         stopBleScan()
         healthState = healthState.copy(jumpBusy = true, jumpMessage = null)
         CalibrationBatch(listOf(advice.proposal)).run(consoleClient::send) { result ->
