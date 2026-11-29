@@ -316,6 +316,7 @@ inline void renderScene(
   info.now_ms = 6UL * 3600000UL;
   NtpSchedule::record(info.ntp, 3600000UL, true); // last sync 5 h ago
   info.cycle_tenths = 123; // 12.3 cycles
+  info.calib_oldest_days = 47; // oldest calibration of a sensor with a reading: "CAL 47D"
   info.shtc3.nack = 2;     // three failed onboard SHTC3 reads, none in a row
   info.shtc3.short_reads = 1;
   info.loopback.status = LoopbackStatus::PASS;

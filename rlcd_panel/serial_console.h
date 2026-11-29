@@ -1667,8 +1667,8 @@ struct SerialStatusSnapshot {
 // Calibration age: the RTC date of the last successful console SET of an offset or gain key of each sensor (0 onboard, 1 to 10
 // a slot). NVS namespace "rlcd", key cal_d<sensor>, one uint32 YYYYMMDD (0 or a missing key is unknown). One write for each
 // sensor of a SET; an untrusted RTC time (not valid, oscillator stopped, year before 2025 or after 2099, impossible date)
-// writes nothing. `Store` provides `bool load(uint8_t sensor, uint32_t& ymd)` and `bool save(uint8_t sensor, uint32_t ymd)`
-// (CalibDateStore on the board). No RTC state, STATE_VERSION does not change.
+// writes nothing. `Store` provides `bool load(uint8_t sensor, uint32_t& ymd)`, `bool loadAll(uint32_t* dates, size_t count)` (one
+// NVS session for the diagnostics view and SELFTEST) and `bool save(uint8_t sensor, uint32_t ymd)` (CalibDateStore on the board). No RTC state, STATE_VERSION does not change.
 struct CalibrationAge {
   static constexpr size_t SENSOR_COUNT = ClimateHistory::SLOT_COUNT;
 
@@ -1723,6 +1723,60 @@ struct CalibrationAge {
     return year >= ClimateHistory::RESTORE_MIN_TRUSTED_YEAR && year <= 2099 && NtpTime::isValidDate(year, month, day);
   }
 
+  // Whole days from the date `ymd` to `now_days` (days since the civil epoch); a date in the future counts as 0, an
+  // unknown (0) or impossible date gives -1. The one age rule of SELFTEST and the diagnostics view.
+  static int64_t ageDays(uint32_t ymd, int64_t now_days) {
+    int32_t y = 0;
+    uint8_t m = 0;
+    uint8_t d = 0;
+    if (ymd == 0 || !decode(ymd, y, m, d)) {
+      return -1;
+    }
+    const int64_t age = now_days - NtpTime::daysFromCivil(y, m, d);
+    return age < 0 ? 0 : age;
+  }
+
+  // Whole days from the oldest calibration date to `today` over the sensors whose bit is set in `reading_mask` (a sensor
+  // with a reading) and that have a valid date. -1 for an untrusted `today`, a missing table, an empty mask or no date.
+  static int32_t oldestDays(const uint32_t* dates, size_t count, const RtcTime& today, uint16_t reading_mask) {
+    if (dates == nullptr || !trusted(today)) {
+      return -1;
+    }
+    const int64_t now_days = NtpTime::daysFromCivil(today.year, today.month, today.day);
+    int64_t oldest = -1;
+    for (size_t s = 0; s < count && s < SENSOR_COUNT; ++s) {
+      if (((reading_mask >> s) & 1u) == 0) {
+        continue;
+      }
+      const int64_t age = ageDays(dates[s], now_days);
+      if (age > oldest) {
+        oldest = age;
+      }
+    }
+    return static_cast<int32_t>(oldest);
+  }
+
+  // Loads the dates of all sensors with one `store.loadAll(dates, SENSOR_COUNT)`; an unreadable store gives all 0.
+  template <typename Store>
+  static void loadDates(Store& store, uint32_t (&dates)[SENSOR_COUNT]) {
+    if (!store.loadAll(dates, SENSOR_COUNT)) {
+      for (size_t s = 0; s < SENSOR_COUNT; ++s) {
+        dates[s] = 0;
+      }
+    }
+  }
+
+  // Bit s is set for each sensor with a reading: the onboard sensor (bit 0) always, slot s (bit s) when `slots[s - 1]` is valid.
+  static uint16_t readingMask(const SwitchBotReading* slots, size_t slot_count) {
+    uint16_t mask = 1u;
+    for (size_t s = 1; s < SENSOR_COUNT && s - 1 < slot_count; ++s) {
+      if (slots != nullptr && slots[s - 1].valid) {
+        mask |= static_cast<uint16_t>(1u << s);
+      }
+    }
+    return mask;
+  }
+
   // Stamps each sensor of `sensor_mask` (bit s is sensor s) with the date of `now`. False without a trusted time (no write),
   // with an empty mask or when a write failed.
   template <typename Store>
@@ -1750,15 +1804,12 @@ inline SelfTestOutcome SelfTestChecks::calibration(const uint32_t* dates, size_t
   int64_t oldest = -1;
   int first_old = -1;
   for (size_t s = 0; s < count && s < CalibrationAge::SENSOR_COUNT; ++s) {
-    int32_t y = 0;
-    uint8_t m = 0;
-    uint8_t d = 0;
-    if (((reading_mask >> s) & 1u) == 0 || dates == nullptr || dates[s] == 0 || !CalibrationAge::decode(dates[s], y, m, d)) {
+    if (((reading_mask >> s) & 1u) == 0 || dates == nullptr) {
       continue;
     }
-    int64_t age = now_days - NtpTime::daysFromCivil(y, m, d);
+    const int64_t age = CalibrationAge::ageDays(dates[s], now_days);
     if (age < 0) {
-      age = 0; // a date in the future counts as today
+      continue;
     }
     if (age > MAX_CALIB_AGE_DAYS && first_old < 0) {
       first_old = static_cast<int>(s);

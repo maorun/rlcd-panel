@@ -73,7 +73,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests with a fake file of 31 rows of 580 bytes: assert `BEGIN DAYS 31`, the oldest-first order and no duplicated row at the window border. Keep the tests of the short file and the previous year. Run the host unit tests.
   Rank: Score 27/40 (Use 5, Setup 5, Harmony 7, Safety 10, Effort S)
 
-- [ ] Oldest calibration age in the panel diagnostics view
+- [x] Oldest calibration age in the panel diagnostics view
   Location: rlcd_panel/dashboard_view.h (`SystemInfo`, `DashboardView::formatCalibrationAge`), rlcd_panel/rlcd_panel.ino, tools/preview_scenes.h, tests/test_firmware_logic.cpp, docs/display_preview_diagnostics.png
   Goal: Show `CAL <N>D` for the oldest calibration date of a sensor with a reading, at scale 1 in the diagnostics view. Show `CAL --` without a date or with an untrusted RTC time. Read the NVS dates only when the diagnostics view renders. Do not change the RTC layout or `STATE_VERSION`.
   Test: Add host tests for the text of each case and for the pixel position against the other diagnostics lines. Regenerate the previews with `./scripts/generate-display-preview.sh` and inspect `docs/display_preview_diagnostics.png`. Run the host unit tests and `arduino-cli compile rlcd_panel`.
