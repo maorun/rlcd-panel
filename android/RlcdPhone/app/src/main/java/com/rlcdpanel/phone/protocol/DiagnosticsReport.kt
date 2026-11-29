@@ -12,10 +12,11 @@ object DiagnosticsReport {
      * [reception] adds a `## RECEPTION` section after all other sections. A null value leaves it out.
      * [missing] replaces `--` for a reply that was not read (the watch passes `not read`).
      * With [showMissingReception] a null [reception] gives the section with the [missing] text.
+     * [calibrationAge] adds a `## Calibration age` section after the reception section. A null value leaves it out.
      * [title] is the first line of the report.
      * The data is the last read; the report sends no command.
      */
-    fun build(version: VersionReply?, status: StatusReply?, rejects: RejectsLog?, includeNames: Boolean = false, selfTest: SelfTestReply? = null, reception: List<ReceptionRow>? = null, missing: String = "--", showMissingReception: Boolean = false, title: String = "RLCD Phone Diagnostics"): String {
+    fun build(version: VersionReply?, status: StatusReply?, rejects: RejectsLog?, includeNames: Boolean = false, selfTest: SelfTestReply? = null, reception: List<ReceptionRow>? = null, missing: String = "--", showMissingReception: Boolean = false, title: String = "RLCD Phone Diagnostics", calibrationAge: List<CalibrationAgeRow>? = null): String {
         val out = ArrayList<String>()
         out.add(title)
         out.add(
@@ -67,7 +68,19 @@ object DiagnosticsReport {
                 out.add("slot ${r.slot} $name ${r.received}/${r.scans}")
             }
         }
+        if (calibrationAge != null) {
+            out.add("")
+            out.add("## Calibration age")
+            for (r in calibrationAge) out.add(calibrationAgeLine(r, includeNames))
+        }
         return out.joinToString("\n") + "\n"
+    }
+
+    /** `<name>: <date> (<N> days)` or `<name>: not calibrated`. An unnamed sensor shows `Sensor <N>`; a name shows as `<hidden>` unless [includeNames]. */
+    private fun calibrationAgeLine(r: CalibrationAgeRow, includeNames: Boolean): String {
+        val name = if (r.name.isEmpty()) "Sensor ${r.sensor}" else if (includeNames) r.name else HIDDEN
+        val date = r.date ?: return "$name: not calibrated"
+        return if (r.days == null) "$name: $date" else "$name: $date (${r.days} days)"
     }
 
     /** `Panel badges: 1 V; 4 BAT LOW` (sensor number, then its badges) or `Panel badges: none`. */

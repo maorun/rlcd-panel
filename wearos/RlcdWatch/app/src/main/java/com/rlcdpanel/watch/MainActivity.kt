@@ -629,7 +629,7 @@ class MainActivity : ComponentActivity() {
                 CalibrationScreen(
                     state = calibState,
                     picker = CalibrationText.picker(panelConfig),
-                    onPick = { calibState = CalibrationState(reference = it) },
+                    onPick = { calibState = CalibrationState(reference = it, age = calibState.age, ageError = calibState.ageError) },
                     onRead = { readCalib() },
                     onApply = { applyCalib() },
                     onReadAge = { readCalibAge() },
@@ -1732,7 +1732,8 @@ onApply = { applySpread(it) }
         consoleClient.cancel()
         pendingCalibRead = false
         calibAgeMode = false
-        calibState = CalibrationState(reference = calibState.reference)
+        // Keep the age rows: the diagnostics report reads them. `onStop` resets them with the whole state.
+        calibState = CalibrationState(reference = calibState.reference, age = calibState.age, ageError = calibState.ageError)
         showCalib = false
     }
 
@@ -1749,10 +1750,10 @@ onApply = { applySpread(it) }
         if (calibState.isReading || calibState.isApplying || calibState.isReadingAge || pendingCalibRead) return
         val reference = calibState.reference
         if (calibBusy()) {
-            calibState = CalibrationState(reference = reference, isError = true, message = "Panel-Verbindung ist belegt")
+            calibState = CalibrationState(reference = reference, isError = true, message = "Panel-Verbindung ist belegt", age = calibState.age, ageError = calibState.ageError)
             return
         }
-        calibState = CalibrationState(reference = reference, isReading = true)
+        calibState = CalibrationState(reference = reference, isReading = true, age = calibState.age, ageError = calibState.ageError)
         val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
         } else {
@@ -1815,17 +1816,17 @@ onApply = { applySpread(it) }
         }
         val reference = calibState.reference
         if (consoleClient.isRunning) {
-            calibState = CalibrationState(reference = reference, isError = true, message = "Panel-Verbindung ist belegt")
+            calibState = CalibrationState(reference = reference, isError = true, message = "Panel-Verbindung ist belegt", age = calibState.age, ageError = calibState.ageError)
             return
         }
         consoleClient.send(CalibrationText.command(reference)) { reply ->
             calibState = when (reply) {
                 is ConsoleReply.Frame -> try {
-                    CalibrationState(reference = reference, reply = CalibrationReply.parse(reply.lines))
+                    CalibrationState(reference = reference, reply = CalibrationReply.parse(reply.lines), age = calibState.age, ageError = calibState.ageError)
                 } catch (e: ParseException) {
-                    CalibrationState(reference = reference, isError = true, message = "Antwort nicht lesbar")
+                    CalibrationState(reference = reference, isError = true, message = "Antwort nicht lesbar", age = calibState.age, ageError = calibState.ageError)
                 }
-                else -> CalibrationState(reference = reference, isError = true, message = BleConsoleClient.errorText(reply))
+                else -> CalibrationState(reference = reference, isError = true, message = BleConsoleClient.errorText(reply), age = calibState.age, ageError = calibState.ageError)
             }
         }
     }
@@ -2934,6 +2935,7 @@ onApply = { applySpread(it) }
             reception = reception,
             missing = "not read",
             showMissingReception = true,
+            calibrationAge = calibState.age,
             title = "RLCD Watch Diagnostics"
         )
         val send = Intent(Intent.ACTION_SEND).apply {

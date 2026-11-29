@@ -27,7 +27,8 @@ public enum DiagnosticsReport {
     /// and MAC key of `ConfigSchema` with `<hidden>`, unless `includeNames` is true.
     /// `reception` adds a `## RECEPTION` section after all other sections. A nil value leaves it out.
     /// Names show as `<hidden>` unless `includeNames` is true. The data is the last read; the report sends no command.
-    public static func build(appVersion: String, link: Link, includeNames: Bool, sections: [Section], reception: ReceptionReply? = nil) -> String {
+    /// `calibrationAge` adds a `## Calibration age` section after the reception section. A nil value leaves it out.
+    public static func build(appVersion: String, link: Link, includeNames: Bool, sections: [Section], reception: ReceptionReply? = nil, calibrationAge: CalibrationAgeReply? = nil) -> String {
         var out = ["RLCD Companion \(appVersion)", "Link: \(link.rawValue)"]
         for s in sections {
             out.append("")
@@ -64,7 +65,23 @@ public enum DiagnosticsReport {
             out.append("## RECEPTION")
             out.append(contentsOf: receptionLines(reception, includeNames: includeNames))
         }
+        if let calibrationAge {
+            out.append("")
+            out.append("## Calibration age")
+            out.append(contentsOf: calibrationAgeLines(calibrationAge, includeNames: includeNames))
+        }
         return out.joined(separator: "\n") + "\n"
+    }
+
+    /// `<name>: <date> (<N> days)` or `<name>: not calibrated`. An unnamed sensor shows `Sensor <N>`;
+    /// a name shows as `<hidden>` unless `includeNames`. A date without a day count (untrusted clock) shows the date only.
+    private static func calibrationAgeLines(_ r: CalibrationAgeReply, includeNames: Bool) -> [String] {
+        r.rows.map { row in
+            let name = row.name.isEmpty ? "Sensor \(row.sensor)" : (includeNames ? row.name : hiddenValue)
+            guard let date = row.date else { return "\(name): not calibrated" }
+            guard let days = row.days else { return "\(name): \(date)" }
+            return "\(name): \(date) (\(days) days)"
+        }
     }
 
     /// `slot <N> <name> <received>/<scans>`. An unnamed slot shows `--`; a name shows as `<hidden>` unless `includeNames`.
