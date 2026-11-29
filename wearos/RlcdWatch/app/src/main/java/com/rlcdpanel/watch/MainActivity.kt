@@ -59,6 +59,7 @@ import com.rlcdpanel.watch.protocol.AlertsReply
 import com.rlcdpanel.watch.protocol.AlertCauseRows
 import com.rlcdpanel.watch.protocol.SelfTestReply
 import com.rlcdpanel.watch.protocol.SlotClearCommand
+import com.rlcdpanel.watch.protocol.SlotReplaceCommand
 import com.rlcdpanel.watch.protocol.SlotSwapCommand
 import com.rlcdpanel.watch.protocol.FrsiApply
 import com.rlcdpanel.watch.protocol.FrsiCommand
@@ -198,6 +199,7 @@ class MainActivity : ComponentActivity() {
     private var spreadHours by mutableStateOf(SpreadCommand.DEFAULT_HOURS)
     private var slotClearState by mutableStateOf(SlotClearState())
     private var slotSwapState by mutableStateOf(SlotSwapState())
+    private var slotReplaceState by mutableStateOf(SlotReplaceState())
     private var pendingSpreadRead = false
     private var showCalib by mutableStateOf(false)
     private var calibState by mutableStateOf(CalibrationState())
@@ -709,6 +711,7 @@ onApply = { applySpread(it) }
                 BackHandler {
                     if (!slotClearState.isSending) slotClearState = SlotClearState()
                     if (!slotSwapState.isSending) slotSwapState = SlotSwapState()
+                    if (!slotReplaceState.isSending) slotReplaceState = SlotReplaceState()
                     showSensorHealth = false
                 }
                 SensorHealthScreen(
@@ -768,6 +771,12 @@ onApply = { applySpread(it) }
                     onPickSwap = { pickSwapSlot(it) },
                     onCancelSwap = { if (!slotSwapState.isSending) slotSwapState = SlotSwapState() },
                     onSwapSlots = { swapSlots() },
+                    slotReplaceState = slotReplaceState,
+                    replaceCandidates = SlotReplaceCommand.candidates(rejectsState.takeIf { it.loaded }?.let { RejectsLog(it.rows, it.dropped) }),
+                    onAskReplace = { askReplaceSlot(it) },
+                    onPickReplaceMac = { if (!slotReplaceState.isSending) slotReplaceState = slotReplaceState.copy(mac = it) },
+                    onCancelReplace = { if (!slotReplaceState.isSending) slotReplaceState = SlotReplaceState() },
+                    onReplaceSlot = { replaceSlot() },
                     versionState = versionState,
                     onReadVersion = { readVersion() },
                     onShareReport = { shareDiagnosticsReport() }
@@ -2213,6 +2222,7 @@ onApply = { applySpread(it) }
         if (!rtcTrimState.isBusy) rtcTrimState = RtcTrimState()
         if (!slotClearState.isSending) slotClearState = SlotClearState()
         if (!slotSwapState.isSending) slotSwapState = SlotSwapState()
+                    if (!slotReplaceState.isSending) slotReplaceState = SlotReplaceState()
         healthState = healthState.copy(isReading = true, message = null)
         val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
@@ -2262,7 +2272,7 @@ onApply = { applySpread(it) }
             pendingMoldRead || pendingTailRead || tailState.isReading || moldState.isReading || pendingSaltRead || saltState.isReading ||
             pendingFrsiRead || frsiState.isReading || frsiState.isApplying || pendingSpreadRead || spreadState.isReading || pendingCalibRead ||
             pendingTodayRead || todayState.isReading || selfTestState.isRunning || clockState.isReadingClock || chimeState.isTesting ||
-            rtcTrimState.isBusy || slotClearState.isSending || slotSwapState.isSending || calibState.isReading || calibState.isApplying || calibState.isReadingAge || calibState.isReadingAge ||
+            rtcTrimState.isBusy || slotClearState.isSending || slotSwapState.isSending || slotReplaceState.isSending || calibState.isReading || calibState.isApplying || calibState.isReadingAge ||
             spreadState.isApplying || alertLimitState.isBusy || eventState.isReading || consoleClient.isRunning
 
     private fun hasConsolePermission(): Boolean =
@@ -2492,7 +2502,7 @@ onApply = { applySpread(it) }
      * An `ERR` reply sends no `STATUS`; a timeout or a corrupt reply still sends it, because the command can have run. No command is retried.
      */
     private fun clearSlot(slot: Int) {
-        if (slotClearState.isSending || slotSwapState.isSending || slotClearState.confirming != slot || healthState.isReading || healthState.isMuting || chimeState.isTesting || pendingHealthRead ||
+        if (slotClearState.isSending || slotSwapState.isSending || slotReplaceState.isSending || slotClearState.confirming != slot || healthState.isReading || healthState.isMuting || chimeState.isTesting || pendingHealthRead ||
             pendingClockRead || pendingVersionRead || versionState.isReading || pendingEventsRead || pendingWeekRead || pendingHistoryRead || pendingAlertCausesRead || alertCausesState.isReading || pendingRejectsRead || pendingReceptionRead || receptionState.isReading ||
             pendingConfigChangedRead || configChangedState.isReading || pendingSelfTestRead || clockState.isReadingClock || pendingMoldRead || pendingTailRead || tailState.isReading || moldState.isReading ||
             isReadingConfig || pendingSaltRead || saltState.isReading || pendingSpreadRead || spreadState.isReading || spreadState.isApplying ||
@@ -2578,6 +2588,61 @@ onApply = { applySpread(it) }
                     val reason = if (status is ConsoleReply.Frame) "Antwort nicht lesbar" else SensorHealthText.muteFallback(status)
                     slotSwapState = SlotSwapState(message = "$message, Stand unbestätigt. $reason", isError = true)
                 }
+            }
+        }
+    }
+
+    /** The tap on `Replace sensor` opens the MAC list of the last `REJECTS` read. Nothing is sent here. */
+    private fun askReplaceSlot(slot: Int) {
+        if (slotReplaceState.isSending || slotSwapState.isSending || slotClearState.isSending) return
+        slotSwapState = SlotSwapState()
+        slotClearState = SlotClearState()
+        slotReplaceState = SlotReplaceState(slot = slot)
+        if (!rejectsState.loaded) startRejectsRead()
+    }
+
+    /**
+     * Sends `SLOT REPLACE <N> <MAC>`, then `STATUS` and `CONFIG`. Only the `Senden` chip after the confirmation calls it.
+     * An `ERR` reply sends no follow-up; a timeout or a corrupt reply still sends them, because the command can have run. No command is retried.
+     */
+    private fun replaceSlot() {
+        val slot = slotReplaceState.slot ?: return
+        val mac = slotReplaceState.mac ?: return
+        val line = SlotReplaceCommand.line(slot, mac) ?: return
+        if (slotReplaceState.isSending || slotSwapState.isSending || slotClearState.isSending || healthState.isReading || healthState.isMuting || chimeState.isTesting || pendingHealthRead ||
+            pendingClockRead || pendingVersionRead || versionState.isReading || pendingEventsRead || pendingWeekRead || pendingHistoryRead || pendingAlertCausesRead || alertCausesState.isReading || pendingRejectsRead || pendingReceptionRead || receptionState.isReading ||
+            pendingConfigChangedRead || configChangedState.isReading || pendingSelfTestRead || clockState.isReadingClock || pendingMoldRead || pendingTailRead || tailState.isReading || moldState.isReading ||
+            isReadingConfig || pendingSaltRead || saltState.isReading || pendingSpreadRead || spreadState.isReading || spreadState.isApplying ||
+            pendingTodayRead || todayState.isReading || selfTestState.isRunning || rejectsState.isReading || pendingFrsiRead || frsiState.isReading || frsiState.isApplying || setupState.isReading || setupState.isApplying || pendingSetupRead || consoleClient.isRunning
+        ) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED)
+        ) {
+            slotReplaceState = SlotReplaceState(message = "Bluetooth-Berechtigung fehlt", isError = true)
+            return
+        }
+        slotReplaceState = SlotReplaceState(slot = slot, mac = mac, isSending = true)
+        consoleClient.send(line) { reply ->
+            val (text, isError) = SlotReplaceCommand.result(slot, reply)
+            val failure = if (reply is ConsoleReply.Corrupt) SensorHealthText.muteFallback(reply) else text
+            val message = if (isError) failure else text
+            if (isError && reply is ConsoleReply.Status) {
+                slotReplaceState = SlotReplaceState(message = message, isError = true)
+                return@send
+            }
+            slotReplaceState = SlotReplaceState(message = message, isError = isError)
+            // The replaced slot changes the config and the rejects, so the cached copies are stale.
+            rejectsState = RejectsState()
+            consoleClient.send(ChimeCommand.STATUS) { status ->
+                try {
+                    healthState = SensorHealthState(status = parseStatusReply(status))
+                } catch (e: Exception) {
+                    val reason = if (status is ConsoleReply.Frame) "Antwort nicht lesbar" else SensorHealthText.muteFallback(status)
+                    slotReplaceState = SlotReplaceState(message = "$message, Stand unbestätigt. $reason", isError = true)
+                    return@send
+                }
+                consoleClient.send("CONFIG") { cfg -> handleConfigReply(cfg) }
             }
         }
     }

@@ -4742,3 +4742,13 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `CalibrationReply.kt` is equal to the phone copy except the `package` line (`scripts/check-protocol-sync.sh` passes).
 - Tests: `CalibrationAgeLineTest` covers the short rows from `tests/fixtures/calib_age_reply_sample.txt`, the 365 and 366 day limits and a date without a day count.
 - Validation: `./scripts/check-protocol-sync.sh` and `--self-test` pass. `gradle testDebugUnitTest assembleDebug` is not run locally, because this machine has no Android SDK; the CI job `Wear OS companion tests and APK` runs it.
+
+## Wear OS slot replace
+
+- **Code:** `wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/SlotReplaceCommand.kt`, `SensorHealthScreen.kt`, `MainActivity.kt`, `wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/protocol/SlotReplaceCommandTest.kt`
+- The user binds a new sensor to a slot from the watch. `SensorHealthScreen` shows a `Replace sensor` chip below each slot row (1 to 10) that is not disabled (`SlotReplaceCommand.canReplace`, needs a `CONFIG` reply in the cache and `slotN_enabled` not 0).
+- `SCAN` gives `ERR NOT_OVER_BLE`, so the MAC comes from the `REJECTS` rows (`UNASSIGNED`, `FULL` or `WEAK`; `SlotReplaceCommand.candidates`, uppercase, each MAC once). The tap on the chip reads `REJECTS` when no read exists and lists one chip for each MAC; without a candidate the row shows `Read REJECTS first`.
+- A MAC pick asks `Platz <N>: Sensor <MAC> übernehmen?` with the chips `Senden` and `Abbrechen`. `Senden` calls `MainActivity.replaceSlot`: it sends `SLOT REPLACE <N> <MAC>` (`SlotReplaceCommand.line`, slot 1 to 10, MAC in uppercase, an all-zero or malformed MAC gives `null`), then `STATUS` and `CONFIG`. An `ERR` reply sends no follow-up; a timeout or a corrupt reply still sends them. No command is retried.
+- `SlotReplaceCommand.result` words the reply: `Platz <N>: Sensor ersetzt`, `Set ble_console=2 to apply` for `ERR READ_ONLY`, `Another slot has this MAC` for `ERR DUPLICATE_MAC`, short texts for `ERR NO_CARD`, `ERR WRITE_FAILED`, `ERR TOO_LARGE` and `ERR BAD_ARG`, `Panel meldet: <line>` for another `ERR` line and `Antwort nicht lesbar` for each other reply. `SlotReplaceCommand.kt` exists only on the watch.
+- Tests: `SlotReplaceCommandTest` (slot 1 and 10 with an uppercase MAC, an all-zero and a malformed MAC, the reject candidates, the chip rules, the confirm text, each error text, an unknown reply).
+- Validation: not run locally, because this machine has no Android SDK; the CI job `Wear OS companion tests and APK` runs `gradle testDebugUnitTest assembleDebug`.
