@@ -31756,6 +31756,49 @@ static RtcTime calibNow(uint16_t year, uint8_t month, uint8_t day) {
   return t;
 }
 
+void testConfigRestoreCalibrationDate() {
+  // calibration date: a restore that changes slot2_temp_offset_c stamps only sensor 2, wake_interval_s alone stamps nothing,
+  // a failed write stamps nothing, an untrusted RTC time writes nothing
+  {
+    const RtcTime today = calibNow(2026, 11, 30);
+    int applies = 0;
+    auto run = [&](const char* current, const char* backup, FakeCalibDates& nvs, const RtcTime& t,
+                   FakeConsoleStorage::Fail fail) {
+      CalibrationAgeRecorder<FakeCalibDates> stamper(nvs, t);
+      FakeConsoleStorage st;
+      FakeSink reply;
+      st.has_config = true;
+      st.config_text = current;
+      st.has_bak = true;
+      st.bak_text = backup;
+      st.fail = fail;
+      applies = 0;
+      return TestRunner::restoreConfig(st, reply, [&](const char*, size_t) { ++applies; }, nullptr, nullptr, 0, &stamper);
+    };
+    FakeCalibDates nvs;
+    assert(run("slot2_temp_offset_c=1.0\nwake_interval_s=90\n", "slot2_temp_offset_c=0.5\nwake_interval_s=90\n", nvs, today,
+               FakeConsoleStorage::Fail::NONE));
+    assert(nvs.writes == 1 && nvs.value[2] == 20261130U && applies == 1);
+    FakeCalibDates other;
+    assert(run("wake_interval_s=90\n", "wake_interval_s=30\n", other, today, FakeConsoleStorage::Fail::NONE));
+    assert(other.writes == 0);
+    // same value in another spelling, and a missing line that equals the default
+    assert(run("rh_gain=1.0\nslot3_rh_offset_pct=0.0\n", "rh_gain=1.00\n", other, today, FakeConsoleStorage::Fail::NONE));
+    assert(other.writes == 0);
+    // onboard key and a gain
+    assert(run("usb_temp_offset_c=-1.0\n", "slot1_rh_gain=1.02\n", other, today, FakeConsoleStorage::Fail::NONE));
+    assert(other.writes == 2 && other.value[0] == 20261130U && other.value[1] == 20261130U);
+    FakeCalibDates failed;
+    assert(!run("slot2_temp_offset_c=1.0\n", "slot2_temp_offset_c=0.5\n", failed, today, FakeConsoleStorage::Fail::WRITE));
+    assert(failed.writes == 0 && applies == 0);
+    FakeCalibDates untrusted;
+    RtcTime bad = today;
+    bad.valid = false;
+    assert(run("slot2_temp_offset_c=1.0\n", "slot2_temp_offset_c=0.5\n", untrusted, bad, FakeConsoleStorage::Fail::NONE));
+    assert(untrusted.writes == 0);
+  }
+}
+
 void testCalibrationAgeHelpers() {
   // loadDates reads once; an unreadable store gives all 0, so the age is unknown
   FakeCalibDates fake;
@@ -33360,6 +33403,7 @@ testSerialConfigNegativeSmallOffset();
   testRebootCommand();
   testCalibrationAge();
   testCalibrationAgeHelpers();
+  testConfigRestoreCalibrationDate();
   testSlotReplaceClearsCalibrationDate();
   testRtcTrimStatusLine();
   testRtcDriftIntervalPersistence();
