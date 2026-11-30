@@ -100,6 +100,7 @@ import com.rlcdpanel.watch.protocol.TelemetryFrame
 import com.rlcdpanel.watch.protocol.WallText
 import com.rlcdpanel.watch.protocol.WallWatch
 import com.rlcdpanel.watch.protocol.DriftWatch
+import com.rlcdpanel.watch.protocol.HeatWatch
 import com.rlcdpanel.watch.protocol.StuckWatch
 import com.rlcdpanel.watch.protocol.DryWatch
 import com.rlcdpanel.watch.protocol.ReceptionWatch
@@ -149,6 +150,7 @@ class MainActivity : ComponentActivity() {
     private val receptionWatch = ReceptionWatch()
     private val driftWatch = DriftWatch()
     private val stuckWatch = StuckWatch()
+    private val heatWatch = HeatWatch()
     private val dryWatch = DryWatch()
     private val calibAgeDue: CalibrationAgeDue by lazy {
         val store = getSharedPreferences(CalibrationAgeDue.PREFS_NAME, Context.MODE_PRIVATE)
@@ -2885,7 +2887,7 @@ onApply = { applySpread(it) }
     }
 
     /**
-     * Parses one `STATUS` reply and feeds its window mask to [WindowWatch] its weak signal mask to [ReceptionWatch] its drift mask to [DriftWatch] its frozen reading mask to [StuckWatch] and its dry mask to [DryWatch]. A reply that does not parse throws and
+     * Parses one `STATUS` reply and feeds its window mask to [WindowWatch] its weak signal mask to [ReceptionWatch] its drift mask to [DriftWatch] its frozen reading mask to [StuckWatch] its heat mask to [HeatWatch] and its dry mask to [DryWatch]. A reply that does not parse throws and
      * does not reach the watch. A failed notification or vibration does not turn a good reply into a read error.
      */
     private fun parseStatusReply(reply: ConsoleReply): StatusReply {
@@ -2897,6 +2899,7 @@ onApply = { applySpread(it) }
         runCatching { checkWeakSignalNotifications(status) }
         runCatching { checkDriftNotifications(status) }
         runCatching { checkStuckNotifications(status) }
+        runCatching { checkHeatNotifications(status) }
         runCatching { checkDryNotifications(status) }
         return status
     }
@@ -2975,6 +2978,25 @@ onApply = { applySpread(it) }
             )
         }
         vibrateNotice()
+    }
+
+    /** Posts one notification for each `heat` bit of `LATCH` that rose since the previous read. Vibrates with the heat alert pattern. */
+    private fun checkHeatNotifications(status: StatusReply) {
+        val rising = heatWatch.update(status.latch?.heat)
+        if (rising.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        for (tile in rising) {
+            postVentilationNotification(
+                title = "RLCD Alarm",
+                message = HeatWatch.message(panelConfig.tileName(tile)),
+                notificationId = HeatWatch.notificationId(tile)
+            )
+        }
+        vibrateAlert(AlertMask.HEAT)
     }
 
     /** Posts one notification with a short vibration for each `dry` bit of `LATCH` that rose since the previous read. */
