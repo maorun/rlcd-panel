@@ -19,14 +19,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rlcdpanel.phone.protocol.HelpReply
 import com.rlcdpanel.phone.protocol.ConfigRestorePlan
+import com.rlcdpanel.phone.protocol.UndoPreview
 
 /** State of the backup screen: the busy flag, the loaded restore review and the last message. */
 data class ConfigBackupState(
@@ -37,8 +34,20 @@ data class ConfigBackupState(
     val message: String? = null,
     val isError: Boolean = false,
     /** True after a restore that stopped with applied keys: the cached values are behind the panel. */
-    val needsRead: Boolean = false
+    val needsRead: Boolean = false,
+    /** Result of `CONFIG BACKUP` for the undo confirmation; null before the first read and after a write. */
+    val undoPreview: UndoPreview? = null,
+    /** True while the undo confirmation is open. */
+    val confirmingUndo: Boolean = false
 )
+
+private const val UNDO_BASE_TEXT = "Das Panel tauscht config.ini gegen das Backup von vor dem letzten Schreiben."
+
+/** Text of the undo confirmation: the keys with the current and the backup value, or the old text without a preview. */
+internal fun undoDialogText(preview: UndoPreview?): String {
+    val rows = preview as? UndoPreview.Rows ?: return UNDO_BASE_TEXT
+    return "$UNDO_BASE_TEXT\n${rows.listing()}"
+}
 
 @Composable
 fun ConfigBackupScreen(
@@ -50,19 +59,22 @@ fun ConfigBackupScreen(
     onSave: () -> Unit,
     onPickFile: () -> Unit,
     onRestore: () -> Unit,
-    /** Sends `CONFIG RESTORE` (the screen asks for the confirmation first), then `CONFIG`. */
+    /** Sends `CONFIG BACKUP` and opens the confirmation with its keys. */
+    onRequestUndo: () -> Unit,
+    /** Sends `CONFIG RESTORE` after the confirmation, then `CONFIG`. */
     onUndo: () -> Unit,
+    /** Closes the confirmation without a send. */
+    onCancelUndo: () -> Unit,
     onBack: () -> Unit
 ) {
     val plan = state.plan
-    var confirmUndo by rememberSaveable { mutableStateOf(false) }
-    if (confirmUndo) {
+    if (state.confirmingUndo) {
         AlertDialog(
-            onDismissRequest = { confirmUndo = false },
+            onDismissRequest = onCancelUndo,
             title = { Text("Letzte Änderung rückgängig machen?") },
-            text = { Text("Das Panel tauscht config.ini gegen das Backup von vor dem letzten Schreiben.") },
-            confirmButton = { TextButton(onClick = { confirmUndo = false; onUndo() }) { Text("Undo") } },
-            dismissButton = { TextButton(onClick = { confirmUndo = false }) { Text("Abbrechen") } }
+            text = { Text(undoDialogText(state.undoPreview)) },
+            confirmButton = { TextButton(onClick = onUndo) { Text("Undo") } },
+            dismissButton = { TextButton(onClick = onCancelUndo) { Text("Abbrechen") } }
         )
     }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -81,7 +93,10 @@ fun ConfigBackupScreen(
                 }
             }
             item {
-                OutlinedButton(onClick = { confirmUndo = true }, enabled = !state.isBusy && consoleWritable) {
+                OutlinedButton(
+                    onClick = onRequestUndo,
+                    enabled = !state.isBusy && consoleWritable && state.undoPreview != UndoPreview.NothingToUndo
+                ) {
                     Text("Undo last change")
                 }
             }

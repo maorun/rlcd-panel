@@ -208,6 +208,8 @@ final class AppModel: ConsoleLinkDelegate {
     var showingRebootAlert = false
     /// Confirmation dialog of `Undo last change` (`CONFIG RESTORE`).
     var showingUndoConfigAlert = false
+    /// Result of `CONFIG BACKUP` for the confirmation of `Undo last change`; `nil` before the first read and after a write.
+    var undoPreview: UndoPreview?
     private var downloadStats = (saved: 0, failed: 0)
     private var pendingCommand: ConsoleCommand?
     private var queue: [ConsoleCommand] = []
@@ -648,7 +650,7 @@ final class AppModel: ConsoleLinkDelegate {
         diagnosticsConfig = nil
         version = nil
         spread = nil; salt = nil; saltMagnesium = nil // the results belong to the old panel; the report must not mix them
-        scanResult = nil; panelImage = nil; configChanged = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
+        scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
         panelTime = nil
@@ -667,7 +669,7 @@ final class AppModel: ConsoleLinkDelegate {
     func disconnectConsole() {
         stopRepeatScan(.user)
         stopSaltWatch(.user)
-        scanResult = nil; panelImage = nil; configChanged = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
+        scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
         panelTime = nil
@@ -683,7 +685,7 @@ final class AppModel: ConsoleLinkDelegate {
     func selectTransport(_ t: Transport) {
         stopRepeatScan(.user)
         stopSaltWatch(.user)
-        scanResult = nil; panelImage = nil; configChanged = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
+        scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
         transport = t
@@ -943,9 +945,22 @@ final class AppModel: ConsoleLinkDelegate {
         canSet && isIdle && draft.isEmpty && alertLimitEdits.isEmpty
     }
 
+    /// The undo button is off while the last `CONFIG BACKUP` showed that the undo changes nothing.
+    var undoPreviewAllowsUndo: Bool { undoPreview != .nothingToUndo }
+
+    /// Reads `CONFIG BACKUP` and opens the confirmation with the keys that the undo changes.
+    /// `ERR BAD_ARG` or an unknown command (an older firmware) opens the confirmation with the old text.
+    func requestUndoConfirmation() {
+        guard canUndoConfigChange else { return }
+        message = nil
+        queue = [.configBackup]
+        sendNext()
+    }
+
     func undoLastConfigChange() {
         guard canUndoConfigChange else { message = "Save or discard the edits first"; return }
         message = nil
+        undoPreview = nil // the undo swaps the files, so the next preview is a new read
         closeRestore() // a loaded backup review compares against the values before the undo
         // An ERR reply flushes the queue, so no CONFIG read follows a failed restore.
         queue = [.configRestore, .config]
@@ -2133,6 +2148,14 @@ final class AppModel: ConsoleLinkDelegate {
                 if cmd == .ntpSync { message = ConsoleCommand.ntpSyncMessage(text) }
                 if cmd == .reboot { message = ConsoleCommand.rebootMessage(text) }
                 if cmd == .configRestore { message = ConsoleCommand.configRestoreMessage(text) }
+                if cmd == .configBackup {
+                    // Only `ERR NO_BACKUP` ends the undo; any other error keeps the old confirmation text.
+                    let preview = UndoPreview.from(status: text)
+                    undoPreview = preview
+                    message = preview.opensConfirmation ? nil : ConsoleCommand.configRestoreMessage(text)
+                    showingUndoConfigAlert = preview.opensConfirmation
+                }
+                if case .slotReplace = cmd { undoPreview = nil } // the write made a new backup
                 // A file that the card no longer holds (log retention) does not stop the other files.
                 var keepQueue = false
                 var saltRetry: ConsoleCommand?
@@ -2191,8 +2214,8 @@ final class AppModel: ConsoleLinkDelegate {
                     saltRetry = retry // older firmware: repeat the tick with HISTORY N
                     message = "Older firmware: reading the full HISTORY"
                 } else if Self.isSaltHistory(cmd), text.hasPrefix("ERR") { stopSaltWatch(.replyFailed) }
-                if case .set = cmd { configChanged = nil } // any SET (form, assistant, calibration) makes the list old
-                if cmd == .setCommit { configChanged = nil }
+                if case .set = cmd { configChanged = nil; undoPreview = nil } // any SET (form, assistant, calibration) makes the list old
+                if cmd == .setCommit { configChanged = nil; undoPreview = nil }
                 batch?.receive(status: text)
                 if text.hasPrefix("ERR"), !keepQueue { queue.removeAll() }
                 if let retry = todayRetry { queue = [retry] }
@@ -2247,12 +2270,19 @@ final class AppModel: ConsoleLinkDelegate {
                 batch?.receiveFrame()
                 config = try ConfigReply.parse(lines: lines)
                 lastConfig = config
+                undoPreview = nil // the files may have changed since the last `CONFIG BACKUP`
                 if batch != nil { draft = [:]; if alertLimitsBatchRunning { alertLimitEdits = [:]; alertLimitsBatchRunning = false } } // the panel state replaces the edits
             case let (.configChanged, .frame(lines)):
                 configChanged = nil // a reply that fails to parse must not leave the old keys
                 configChanged = try ConfigChangedReply.parse(lines: lines)
                 calibrationReadLog.record(.configChanged, at: Date())
             case (.configChanged, .file): message = "Unexpected file reply"
+            case let (.configBackup, .frame(lines)):
+                let preview = UndoPreview.from(lines: lines)
+                undoPreview = preview
+                message = preview == .nothingToUndo ? "Backup equals config.ini, nothing to undo" : nil
+                showingUndoConfigAlert = preview.opensConfirmation
+            case (.configBackup, .file): message = "Unexpected file reply"
             case let (.rejects, .frame(lines)):
                 rejectsResult = nil // a reply that fails to parse must not leave the old rows
                 rejectsResult = try RejectsReply.parse(lines: lines)

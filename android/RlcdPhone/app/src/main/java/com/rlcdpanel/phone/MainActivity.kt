@@ -38,7 +38,9 @@ import com.rlcdpanel.phone.finder.SlotAssignment
 import com.rlcdpanel.phone.protocol.AckCommand
 import com.rlcdpanel.phone.protocol.AlertLimits
 import com.rlcdpanel.phone.protocol.ConfigChangedReply
+import com.rlcdpanel.phone.protocol.ConfigBackupReply
 import com.rlcdpanel.phone.protocol.ConfigRestore
+import com.rlcdpanel.phone.protocol.UndoPreview
 import com.rlcdpanel.phone.protocol.ConfigProfileStorage
 import com.rlcdpanel.phone.protocol.ConfigProfileStore
 import com.rlcdpanel.phone.protocol.ConfigSchema
@@ -416,7 +418,9 @@ class MainActivity : ComponentActivity() {
                     onSave = { withConsolePermission { saveBackup() } },
                     onPickFile = { pickBackupFile() },
                     onRestore = { withConsolePermission { applyBackup() } },
+                    onRequestUndo = { withConsolePermission { requestUndoPreview() } },
                     onUndo = { withConsolePermission { undoLastConfigChange() } },
+                    onCancelUndo = { backupState = backupState.copy(confirmingUndo = false) },
                     onBack = { closeBackup() }
                 )
                 BackHandler { closeBackup() }
@@ -1800,7 +1804,7 @@ class MainActivity : ComponentActivity() {
         if (!plan.canRestore(panelConfig.canWrite)) return
         backupLoadJob?.cancel()
         stopBleScan()
-        backupState = backupState.copy(isBusy = true, isError = false, message = null)
+        backupState = backupState.copy(isBusy = true, isError = false, message = null, undoPreview = null) // a restore writes a new backup
         CalibrationBatch(plan.proposals).run(consoleClient::send) { result ->
             result.config?.let { frame ->
                 lifecycleScope.launch {
@@ -1822,11 +1826,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Sends `CONFIG BACKUP` and opens the undo confirmation with its keys. `ERR NO_BACKUP` and an empty list switch the
+     * button off; `ERR BAD_ARG`, an unknown command or an unreadable frame (an older firmware) open the old confirmation.
+     */
+    private fun requestUndoPreview() {
+        backupLoadJob?.cancel()
+        stopBleScan()
+        backupState = backupState.copy(isBusy = true, isError = false, message = null)
+        consoleClient.send(ConfigBackupReply.COMMAND) { reply ->
+            // A reply after closeBackup must not write into the reset screen state.
+            if (!showBackup) return@send
+            val preview = when (reply) {
+                is ConsoleReply.Frame -> UndoPreview.fromLines(reply.lines)
+                is ConsoleReply.Status -> UndoPreview.fromStatus(reply.line)
+                else -> {
+                    // A lost link or a corrupt reply says nothing about the backup, so no confirmation opens.
+                    backupState = backupState.copy(isBusy = false, isError = true, message = BleConsoleClient.errorText(reply))
+                    return@send
+                }
+            }
+            val failed = (preview as? UndoPreview.Failed)?.line
+            backupState = backupState.copy(
+                isBusy = false, undoPreview = preview, confirmingUndo = preview.opensConfirmation,
+                isError = failed != null,
+                message = when {
+                    failed != null -> ConfigRestore.resultText(failed)
+                    preview == UndoPreview.NothingToUndo -> "Kein Backup, das sich vom Panel unterscheidet"
+                    else -> null
+                }
+            )
+        }
+    }
+
     /** Sends `CONFIG RESTORE` after the confirmation, then `CONFIG` so the cached values follow the panel. */
     private fun undoLastConfigChange() {
         backupLoadJob?.cancel()
         stopBleScan()
-        backupState = backupState.copy(isBusy = true, isError = false, message = null)
+        backupState = backupState.copy(isBusy = true, isError = false, message = null, confirmingUndo = false, undoPreview = null)
         consoleClient.send(ConfigRestore.COMMAND) { reply ->
             val line = (reply as? ConsoleReply.Status)?.line
             if (line == null || !ConfigRestore.succeeded(line)) {

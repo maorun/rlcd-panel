@@ -32,7 +32,7 @@ import Testing
         .ack(1), .ackAll, .rtcTrim, .ntpSync, .identify, .slotClear(1), .slotSwap(1, 2),
         .slotReplace(1, "AA:BB:CC:DD:EE:FF"),
         .set(key: "display_invert", value: "0"), .setBegin, .setCommit, .setAbort, .calib(1), .salt(1), .saltMagnesium(1),
-        .frsi(room: 0, wall: 1, hours: 6), .spread(hours: 12), .tail(3), .days(3), .today, .todaySensor(1), .help, .reboot, .calibAge, .configRestore,
+        .frsi(room: 0, wall: 1, hours: 6), .spread(hours: 12), .tail(3), .days(3), .today, .todaySensor(1), .help, .reboot, .calibAge, .configRestore, .configBackup,
     ]
 
     /// The longest fixture word that starts the command text.
