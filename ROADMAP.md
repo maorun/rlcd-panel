@@ -72,7 +72,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add `TelemetryHistory` tests with an injected clock for the 15 minute gate, the drop of old samples, a clock that ran back, a corrupt file and the two pages of the frame. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
   Rank: Score 25/40 (Use 6, Setup 2, Harmony 8, Safety 9, Effort M)
 
-- [ ] Year overview on the Wear OS watch
+- [x] Year overview on the Wear OS watch
   Area: feature, wearos, charts
   Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MoldSummaryScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/
   Goal: The macOS and Android apps show a year overview, the watch shows only the monthly mold summary. Keep each received `DAYS` row with its date in the local store. Add a `Year` page with the monthly minimum and maximum temperature, mold hours and heat hours of the focused room. Show `--` for a month without rows.
