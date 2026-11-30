@@ -1034,6 +1034,19 @@ final class AppModel: ConsoleLinkDelegate {
         sendNext()
     }
 
+    /// Adopts the nearest rejected sensor into a slot (`SLOT ADOPT N`), then reads `STATUS` and `CONFIG` again (the fixed MAC and
+    /// the offsets changed). Runs only after the user confirmed the dialog of `ScannerView`, and only when `HELP` lists the command.
+    /// The firmware answers `ERR NO_CANDIDATE` and `ERR AMBIGUOUS` before the card mount; the texts come from `slotAdoptMessage`.
+    func adoptNearest(_ slot: Int) {
+        guard isIdle, canSet, SlotAdopt.isListed(help) else { return }
+        guard let line = ConsoleCommand.slotAdopt(slot).line, availability(of: line).isAvailable else { message = "Slot not valid"; return }
+        message = nil
+        scanResult = nil
+        rejectsResult = nil; receptionResult = nil
+        queue = [.slotAdopt(slot), .status, .config]
+        sendNext()
+    }
+
     /// Trims the RTC frequency from the drift figure, then reads `STATUS` again. Runs only on the user's button.
     /// The firmware answers `ERR NO_DRIFT` without a figure of 24 h or more and `ERR READ_ONLY` on BLE with `ble_console` 1.
     func trimRtc() {
@@ -2183,6 +2196,7 @@ final class AppModel: ConsoleLinkDelegate {
                 }
                 if case .slotSwap = cmd { message = ConsoleCommand.slotSwapMessage(text) }
                 if case .slotReplace = cmd { message = ConsoleCommand.slotReplaceMessage(text) }
+                if case .slotAdopt = cmd { message = ConsoleCommand.slotAdoptMessage(text) }
                 if cmd == .ntpSync { message = ConsoleCommand.ntpSyncMessage(text) }
                 if cmd == .reboot { message = ConsoleCommand.rebootMessage(text) }
                 if cmd == .configRestore { message = ConsoleCommand.configRestoreMessage(text) }
@@ -2194,6 +2208,7 @@ final class AppModel: ConsoleLinkDelegate {
                     showingUndoConfigAlert = preview.opensConfirmation
                 }
                 if case .slotReplace = cmd { undoPreview = nil } // the write made a new backup
+                if case .slotAdopt = cmd { undoPreview = nil }
                 // A file that the card no longer holds (log retention) does not stop the other files.
                 var keepQueue = false
                 var saltRetry: ConsoleCommand?

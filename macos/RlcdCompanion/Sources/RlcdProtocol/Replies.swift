@@ -757,6 +757,8 @@ public enum ConsoleCommand: Equatable {
     case slotSwap(Int, Int)
     /// `SLOT REPLACE N MAC` (N 1 to 10, MAC `AA:BB:CC:DD:EE:FF` and not all zero): binds a new sensor to the slot and keeps the room data. The firmware sets the offsets and the gain of the slot back to the default.
     case slotReplace(Int, String)
+    /// `SLOT ADOPT N` (N 1 to 10): binds the strongest rejected sensor near the panel to the slot. The firmware answers `OK SLOT ADOPT <N> <MAC> <RSSI>`, `ERR NO_CANDIDATE` or `ERR AMBIGUOUS`.
+    case slotAdopt(Int)
     case set(key: String, value: String)
     /// `SET BEGIN`: starts the batch mode. The firmware answers `OK SET BEGIN`; an older firmware answers `ERR` and the app sends single `SET` lines.
     case setBegin
@@ -897,6 +899,22 @@ public enum ConsoleCommand: Equatable {
         }
     }
 
+    /// Text for the replies of `SLOT ADOPT`; other text stays as it is. An `OK` line shows the MAC and the RSSI.
+    public static func slotAdoptMessage(_ reply: String) -> String {
+        if let ok = SlotAdoptReply.parse(reply) { return ok.text }
+        switch reply {
+        case "ERR NO_CANDIDATE": return SlotAdopt.noCandidateText
+        case "ERR AMBIGUOUS": return SlotAdopt.ambiguousText
+        case "ERR DUPLICATE_MAC": return "Another slot already holds this MAC"
+        case "ERR NO_CARD": return "The panel found no MicroSD card"
+        case "ERR WRITE_FAILED": return "The panel could not write config.ini"
+        case "ERR TOO_LARGE": return "config.ini would be too large"
+        case "ERR BAD_ARG": return "The panel rejected the slot"
+        case "ERR READ_ONLY": return "Set ble_console=2 to apply"
+        default: return reply
+        }
+    }
+
     /// Text for the replies of `CONFIG RESTORE`; other text stays as it is.
     public static func configRestoreMessage(_ reply: String) -> String {
         switch reply {
@@ -1029,6 +1047,9 @@ public enum ConsoleCommand: Equatable {
             guard SlotAssignment.slots.contains(slot), SlotAssignment.isValidMac(mac),
                   mac.contains(where: { $0 != "0" && $0 != ":" }) else { return nil }
             return "SLOT REPLACE \(slot) \(mac.uppercased())"
+        case let .slotAdopt(slot):
+            guard SlotAssignment.slots.contains(slot) else { return nil }
+            return "SLOT ADOPT \(slot)"
         case let .calib(reference):
             guard (0...10).contains(reference) else { return nil }
             return "CALIB \(reference)"

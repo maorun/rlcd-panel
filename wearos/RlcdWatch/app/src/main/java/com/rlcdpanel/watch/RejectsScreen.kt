@@ -26,6 +26,7 @@ import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import com.rlcdpanel.watch.protocol.RejectRow
 import com.rlcdpanel.watch.protocol.RejectsReply
+import com.rlcdpanel.watch.protocol.SlotAdoptCommand
 
 /** Result of one `REJECTS` read: the rows, the count of lost MACs, or a text that tells why there are none. */
 data class RejectsState(
@@ -35,6 +36,18 @@ data class RejectsState(
     /** True after a successful read, so an empty list shows its own text. */
     val loaded: Boolean = false,
     val message: String? = null
+)
+
+/**
+ * State of the `Adopt nearest sensor` flow. [picking] is true while the slot list shows, [slot] is the picked slot (the
+ * confirmation waits while it is set); [message] holds the last result text and [isError] marks a failed command.
+ */
+data class SlotAdoptState(
+    val picking: Boolean = false,
+    val slot: Int? = null,
+    val isSending: Boolean = false,
+    val message: String? = null,
+    val isError: Boolean = false
 )
 
 /** Texts of the reject rows. */
@@ -52,7 +65,14 @@ object RejectsText {
 @Composable
 fun RejectsScreen(
     state: RejectsState,
-    onRead: () -> Unit
+    onRead: () -> Unit,
+    /** True when `HELP` lists `SLOT ADOPT` and the console accepts writes; false hides the adopt chip. */
+    canAdopt: Boolean = false,
+    adopt: SlotAdoptState = SlotAdoptState(),
+    onAskAdopt: () -> Unit = {},
+    onPickAdoptSlot: (Int) -> Unit = {},
+    onSendAdopt: () -> Unit = {},
+    onCancelAdopt: () -> Unit = {}
 ) {
     val listState = rememberScalingLazyListState()
     MaterialTheme {
@@ -74,6 +94,72 @@ fun RejectsScreen(
                         colors = ChipDefaults.secondaryChipColors(),
                         label = { Text(if (state.isReading) "Lese Panel ..." else "Read rejects", fontSize = 12.sp, maxLines = 1) }
                     )
+                }
+                if (canAdopt) {
+                    val adoptBusy = adopt.isSending || state.isReading
+                    val adoptSlot = adopt.slot
+                    if (adoptSlot != null) {
+                        item {
+                            Text(
+                                SlotAdoptCommand.confirmText(adoptSlot),
+                                fontSize = 10.sp,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                        item {
+                            Chip(
+                                onClick = onSendAdopt,
+                                enabled = !adoptBusy,
+                                modifier = Modifier.fillMaxWidth(0.85f),
+                                colors = ChipDefaults.primaryChipColors(),
+                                label = { Text(if (adopt.isSending) "Sende ..." else "Senden", fontSize = 12.sp, maxLines = 1) }
+                            )
+                        }
+                    } else if (adopt.picking) {
+                        items((SlotAdoptCommand.MIN_SLOT..SlotAdoptCommand.MAX_SLOT).toList()) { slot ->
+                            Chip(
+                                onClick = { onPickAdoptSlot(slot) },
+                                enabled = !adoptBusy,
+                                modifier = Modifier.fillMaxWidth(0.85f),
+                                colors = ChipDefaults.primaryChipColors(),
+                                label = { Text("Slot $slot", fontSize = 12.sp, maxLines = 1) }
+                            )
+                        }
+                    } else {
+                        item {
+                            Chip(
+                                onClick = onAskAdopt,
+                                enabled = !adoptBusy,
+                                modifier = Modifier.fillMaxWidth(0.85f),
+                                colors = ChipDefaults.secondaryChipColors(),
+                                label = { Text(SlotAdoptCommand.BUTTON_TEXT, fontSize = 12.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                    if (adopt.picking || adoptSlot != null) {
+                        item {
+                            Chip(
+                                onClick = onCancelAdopt,
+                                enabled = !adopt.isSending,
+                                modifier = Modifier.fillMaxWidth(0.85f),
+                                colors = ChipDefaults.secondaryChipColors(),
+                                label = { Text("Abbrechen", fontSize = 12.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                    adopt.message?.let { message ->
+                        item {
+                            Text(
+                                text = message,
+                                fontSize = 10.sp,
+                                color = if (adopt.isError) Color(0xFFFF8A80) else Color(0xFFA5D6A7),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                    }
                 }
                 state.message?.let { message ->
                     item {

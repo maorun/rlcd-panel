@@ -6,6 +6,8 @@ struct ScannerView: View {
     @Bindable var model: AppModel
     /// The slot and the scanned MAC that wait for the confirmation of `Replace sensor in slot <N>`.
     @State private var pendingReplace: PendingReplace?
+    /// The slot that waits for the confirmation of `Adopt nearest sensor`.
+    @State private var pendingAdoptSlot: Int?
 
     private struct PendingReplace: Identifiable {
         let slot: Int
@@ -102,8 +104,19 @@ struct ScannerView: View {
     private var rejectsBox: some View {
         GroupBox("Rejected sensors") {
             VStack(alignment: .leading, spacing: 4) {
-                Button("Read rejects") { model.readRejects() }
-                    .disabled(!model.consoleConnected || !model.isIdle)
+                HStack {
+                    Button("Read rejects") { model.readRejects() }
+                        .disabled(!model.consoleConnected || !model.isIdle)
+                    // Hidden when `HELP` lists no `SLOT ADOPT` row (an old firmware or no `HELP` reply yet).
+                    if SlotAdopt.isListed(model.help) {
+                        Menu(SlotAdopt.buttonTitle) {
+                            ForEach(Array(SlotAssignment.slots), id: \.self) { n in
+                                Button("Slot \(n)") { pendingAdoptSlot = n }
+                            }
+                        }
+                        .disabled(!model.canSet || !model.isIdle || !model.availability(of: "SLOT ADOPT 1").isAvailable)
+                    }
+                }
                 if let rejects = model.rejectsResult {
                     if rejects.rows.isEmpty { Text("No packet rejected.").font(.caption).foregroundStyle(.secondary) }
                     ForEach(rejects.rows) { row in rejectRow(row) }
@@ -112,6 +125,16 @@ struct ScannerView: View {
                     }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .confirmationDialog(
+            SlotAdopt.buttonTitle + "?",
+            isPresented: Binding(get: { pendingAdoptSlot != nil }, set: { if !$0 { pendingAdoptSlot = nil } }),
+            presenting: pendingAdoptSlot
+        ) { slot in
+            Button("Adopt nearest sensor in slot \(slot)", role: .destructive) { model.adoptNearest(slot) }
+            Button("Cancel", role: .cancel) {}
+        } message: { slot in
+            Text(SlotAdopt.confirmation(slot: slot))
         }
     }
 
