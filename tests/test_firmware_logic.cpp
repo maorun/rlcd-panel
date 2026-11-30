@@ -912,7 +912,7 @@ void testBatteryOffsetMv() {
   bad[pos] = 0xD3; bad[pos + 1] = 0xFE; // -301 mV
   seal();
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   memcpy(bad, buf, sizeof(bad));
   bad[4] = 33; // old state version without the offset
   seal();
@@ -1352,7 +1352,7 @@ void testComfortZone() {
   assert(memcmp(ok_fb.data(), cold_fb.data(), RLCD_BUFFER_SIZE) != 0);
 
   // No RTC state change
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
 }
 
 void testAbsHumidityStats() {
@@ -1381,7 +1381,7 @@ void testAbsHumidityStats() {
   assert(strcmp(text, "AH 8.6G") == 0);
   DashboardView::formatAbsHumidity(text, sizeof(text), SwitchBotReading{}, now);
   assert(strcmp(text, "AH --") == 0);
-  assert(PowerManager::STATE_VERSION == 91); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 92); // no RTC state change
 
   // Rendering: right edge at x = 392, line y + 54, no overlap with the widest record text
   BatteryReading battery;
@@ -1629,7 +1629,7 @@ void testFeelsLikeStats() {
   DashboardView::renderSensorStats(dashed, battery, slots, MAX_SWITCHBOT_SENSORS, "12:00", now, false, nullptr,
                                    nullptr, &config);
   assert(memcmp(fb.data(), dashed.data(), RLCD_BUFFER_SIZE) != 0);
-  assert(PowerManager::STATE_VERSION == 91); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 92); // no RTC state change
 }
 
 void testReceptionStats() {
@@ -1868,7 +1868,7 @@ void testMoldHoursStats() {
     }
     assert(i == 2 ? !differs : differs); // empty slot shows "MOLD --" in both renders
   }
-  assert(PowerManager::STATE_VERSION == 91); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 92); // no RTC state change
 }
 
 void testDashboardStatsDryHours() {
@@ -1989,7 +1989,7 @@ void testDashboardStatsDryHours() {
       assert(plain.getPixel(x, y) == plain_off.getPixel(x, y)); // nullptr config and limit 0 draw no DRY text
     }
   }
-  assert(PowerManager::STATE_VERSION == 91); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 92); // no RTC state change
 }
 
 void testDashboardClimateLine() {
@@ -2345,7 +2345,7 @@ void testBleSignalStrength() {
   PersistentState back;
   assert(PowerManager::deserialize(buf, sizeof(buf), back));
   assert(back.registry.slot(0).rssi == -75);
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   uint8_t old[PowerManager::SERIALIZED_SIZE];
   memcpy(old, buf, sizeof(buf));
   old[4] = 18;
@@ -3243,7 +3243,7 @@ void testRecordsPersistence() {
   memcpy(old, buf, sizeof(old));
   old[4] = 13;
   reseal(old);
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   assert(!PowerManager::deserialize(old, sizeof(old), out));
 }
 
@@ -3886,7 +3886,7 @@ void testNoiseHistoryPersistence() {
   }
 
   // The previous state version gives a clean start
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   uint8_t old[PowerManager::SERIALIZED_SIZE];
   memcpy(old, buf, sizeof(old));
   old[4] = 8;
@@ -6128,7 +6128,7 @@ void testNtpStatePersistence() {
   PersistentState d;
   assert(!d.ntp.has_attempted && NtpSchedule::due(d.ntp, 0, 24));
   // The previous format (version 4) is rejected, even with a valid CRC
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   buf[4] = 4;
   uint32_t crc = PowerManager::crc32(buf, sizeof(buf) - 4);
   for (int i = 0; i < 4; ++i) buf[sizeof(buf) - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
@@ -6955,7 +6955,7 @@ void testShtc3HumidityOffset() {
   assert(PowerManager::serialize(s, buf, sizeof(buf)));
   PersistentState r;
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && approxEqual(r.config.rh_offset_pct, -4.25f));
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   buf[4] = 16;
   const uint32_t crc = PowerManager::crc32(buf, sizeof(buf) - 4);
   for (int i = 0; i < 4; ++i) buf[sizeof(buf) - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
@@ -7162,7 +7162,7 @@ void testSlotCalibrationOffsets() {
     assert(r.config.slot_temp_offset_c[i] == s.config.slot_temp_offset_c[i]);
     assert(r.config.slot_rh_offset_pct[i] == s.config.slot_rh_offset_pct[i]);
   }
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   uint8_t old[PowerManager::SERIALIZED_SIZE];
   memcpy(old, buf, sizeof(old));
   old[4] = 17;
@@ -7352,7 +7352,7 @@ void testSensorNames() {
   assert(DeviceConfigText::format(defaults, text, sizeof(text)) > 0 && strstr(text, "_name") == nullptr);
 
   // RTC round trip, state version 21, and rejection of a corrupt name
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   PersistentState s;
   s.config = round;
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
@@ -9422,7 +9422,7 @@ void testStatsPageRenderAndState() {
   assert(memcmp(a.data(), base.data(), St7305Framebuffer::BYTE_COUNT) != 0);
 
   // RTC state: the page byte round-trips, 2 is rejected, and the old version 50 is rejected
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   PersistentState st;
   st.stats_page = 1;
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
@@ -9490,7 +9490,7 @@ void testClimateChartKeyHandling() {
 }
 
 void testClimateChartRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   PersistentState s;
   s.mode = DisplayMode::CLIMATE_CHART;
   s.chart_sensor = 5;
@@ -10021,7 +10021,7 @@ void testWeekHistoryInvalidTimeSkipsShift() {
 }
 
 void testWeekChartRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   const ClimateHistory history = weekKnownHistory();
   PersistentState s;
   s.mode = DisplayMode::WEEK_CHART;
@@ -13093,7 +13093,7 @@ void testChimeRepeat() {
   assert(AlertEvaluator::repeatableBits(static_cast<uint8_t>(ALERT_FREEZER | ALERT_CHARGE_FULL)) == ALERT_FREEZER);
 
   // RTC round trip: stamp, key and state version
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   PersistentState st;
   st.last_chime_ms = 0xFFFFFF00u;
   st.config.chime_repeat_h = 24;
@@ -13237,7 +13237,7 @@ void testSlotRelease() {
   bad[pos] = 169;
   seal();
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   memcpy(bad, buf, sizeof(bad));
   bad[4] = 34; // old state version without the key
   seal();
@@ -13348,7 +13348,7 @@ void testNightWakeInterval() {
   bad[pos] = 0x09; bad[pos + 1] = 0x07; // 1801 s: above range
   seal();
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   memcpy(bad, buf, sizeof(bad));
   bad[4] = 35; // old state version without the key
   seal();
@@ -15298,7 +15298,7 @@ void testAwakeStatsStatusLine() {
 }
 
 void testAwakeStatsRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   assert(PowerManager::AWAKE_SIZE == 6);
   PersistentState s;
   for (int i = 0; i < 9; ++i) s.awake.record(4000 + 100 * static_cast<uint32_t>(i));
@@ -15359,7 +15359,7 @@ void testAwakeStatsRtcRoundTrip() {
 }
 
 void testShtc3RtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   PersistentState s;
   s.shtc3.nack = 513;
   s.shtc3.short_reads = 65535;
@@ -17433,13 +17433,16 @@ void testRejectLogState() {
   state.registry.upsert(logReading(30), BleFormat::BTHOME);
   state.registry.upsert(logReading(31), BleFormat::THERMOPRO);
   state.reject_log = state.registry.rejectLog();
-  assert(RejectLog::SERIALIZED_SIZE == 73);
+  state.reject_log.entries[0].rssi = -63;
+  state.reject_log.entries[1].rssi = 0;
+  assert(RejectLog::SERIALIZED_SIZE == 81 && RejectLog::ENTRY_SIZE == 10);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   assert(PowerManager::serialize(state, buf, sizeof(buf)));
   PersistentState back;
   assert(PowerManager::deserialize(buf, sizeof(buf), back));
   assert(back.reject_log.size() == 2 && back.reject_log.entries[1].format == BleFormat::THERMOPRO);
   assert(back.reject_log.entries[0].reason == RejectReason::FULL && back.reject_log.entries[0].mac[5] == 30);
+  assert(back.reject_log.entries[0].rssi == -63 && back.reject_log.entries[1].rssi == 0);
   // the log sits just before the checksum; a bad entry is rejected after a new checksum
   const size_t base = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - RejectLog::SERIALIZED_SIZE;
   auto seal = [&](uint8_t* b) {
@@ -17476,7 +17479,28 @@ void testRejectLogState() {
   bad[base + 2 * RejectLog::ENTRY_SIZE] = 1; // unused entry with a stray byte
   seal(bad);
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 91);
+  memcpy(bad, buf, sizeof(bad));
+  bad[base + 9] = 1; // RSSI above 0 dBm
+  seal(bad);
+  assert(!PowerManager::deserialize(bad, sizeof(bad), out));
+  memcpy(bad, buf, sizeof(bad));
+  bad[base + 9] = 0x7F; // largest positive RSSI
+  seal(bad);
+  assert(!PowerManager::deserialize(bad, sizeof(bad), out));
+  memcpy(bad, buf, sizeof(bad));
+  bad[base + 2 * RejectLog::ENTRY_SIZE + 9] = static_cast<uint8_t>(-40); // stray RSSI byte in an unused entry
+  seal(bad);
+  assert(!PowerManager::deserialize(bad, sizeof(bad), out));
+  memcpy(bad, buf, sizeof(bad));
+  bad[base + 9] = static_cast<uint8_t>(-128); // the weakest value stays valid
+  seal(bad);
+  assert(PowerManager::deserialize(bad, sizeof(bad), out) && out.reject_log.entries[0].rssi == -128);
+  // an image of the old layout (version 91, 73-byte log) is rejected
+  memcpy(bad, buf, sizeof(bad));
+  bad[4] = 91;
+  seal(bad);
+  assert(!PowerManager::deserialize(bad, sizeof(bad), out));
+  assert(PowerManager::STATE_VERSION == 92);
 }
 
 void testRejectLogMixedReasonMerge() {
@@ -17488,17 +17512,68 @@ void testRejectLogMixedReasonMerge() {
   assert(log.entries[0].reason == RejectReason::JUMP && log.entries[0].format == BleFormat::WOIO && log.entries[0].count == 2);
 }
 
+void testRejectLogStrongestRssi() {
+  RejectLog log;
+  const uint8_t mac[6] = {0xAA, 0, 0, 0, 0, 0x08};
+  const uint8_t other[6] = {0xAA, 0, 0, 0, 0, 0x09};
+  log.record(mac, BleFormat::WOIO, RejectReason::FULL, -80);
+  log.record(mac, BleFormat::WOIO, RejectReason::FULL, -55); // stronger replaces
+  log.record(mac, BleFormat::WOIO, RejectReason::FULL, -70); // weaker keeps
+  log.record(other, BleFormat::ATC, RejectReason::FULL, -90);
+  assert(log.entries[0].rssi == -55 && log.entries[0].count == 3);
+  assert(log.entries[1].rssi == -90 && log.entries[1].count == 1);
+  // 0 means no value: a real value replaces it
+  const uint8_t unk[6] = {0xAA, 0, 0, 0, 0, 0x0B};
+  RejectLog zero_log;
+  zero_log.record(unk, BleFormat::WOIO, RejectReason::FULL);
+  zero_log.record(unk, BleFormat::WOIO, RejectReason::FULL, -77);
+  zero_log.record(unk, BleFormat::WOIO, RejectReason::FULL, 0);
+  assert(zero_log.entries[0].rssi == -77 && zero_log.entries[0].count == 3);
+  // a value above 0 dBm counts as 0, so the RTC copy always restores
+  const uint8_t odd[6] = {0xAA, 0, 0, 0, 0, 0x0A};
+  log.record(odd, BleFormat::WOIO, RejectReason::FULL, 127);
+  assert(log.entries[2].rssi == 0);
+  PersistentState odd_state;
+  odd_state.reject_log = log;
+  uint8_t odd_buf[PowerManager::SERIALIZED_SIZE];
+  PersistentState odd_back;
+  assert(PowerManager::serialize(odd_state, odd_buf, sizeof(odd_buf)));
+  assert(PowerManager::deserialize(odd_buf, sizeof(odd_buf), odd_back) && odd_back.reject_log.entries[0].rssi == -55);
+  // upsert passes the RSSI of the packet, also for a JUMP drop
+  SwitchBotRegistry reg;
+  fillRegistry(reg);
+  SwitchBotReading r = logReading(40);
+  r.rssi = -75;
+  assert(!reg.upsert(r));
+  r.rssi = -48;
+  assert(!reg.upsert(r));
+  r.rssi = -60;
+  assert(!reg.upsert(r));
+  assert(reg.rejectLog().size() == 1 && reg.rejectLog().entries[0].rssi == -48 && reg.rejectLog().entries[0].count == 3);
+  SwitchBotRegistry jump;
+  SwitchBotReading a = jumpReading(20.0f, 50, 1000);
+  assert(jump.upsert(a));
+  SwitchBotReading b = jumpReading(29.0f, 50, 2000);
+  b.rssi = -66;
+  assert(!jump.upsert(b));
+  jump.endScan();
+  assert(jump.rejectLog().size() == 1 && jump.rejectLog().entries[0].rssi == -66);
+  // a reset clears the value
+  reg.resetRejects();
+  assert(reg.rejectLog().size() == 0 && reg.rejectLog().entries[0].rssi == 0);
+}
+
 static RejectLog fixtureLog() {
   RejectLog log;
   const uint8_t m13[6] = {0xAA, 0, 0, 0, 0, 0x13};
   const uint8_t m14[6] = {0xAA, 0, 0, 0, 0, 0x14};
   const uint8_t m01[6] = {0xAA, 0, 0, 0, 0, 0x01};
   const uint8_t m15[6] = {0xAA, 0, 0, 0, 0, 0x15};
-  log.record(m13, BleFormat::METER, RejectReason::FULL);
-  log.record(m13, BleFormat::METER, RejectReason::FULL);
-  log.record(m14, BleFormat::ATC, RejectReason::UNASSIGNED);
-  log.record(m01, BleFormat::WOIO, RejectReason::JUMP);
-  for (int i = 0; i < 300; ++i) log.record(m15, BleFormat::THERMOPRO, RejectReason::SLOT_OFF);
+  log.record(m13, BleFormat::METER, RejectReason::FULL, -72);
+  log.record(m13, BleFormat::METER, RejectReason::FULL, -58);
+  log.record(m14, BleFormat::ATC, RejectReason::UNASSIGNED, -91);
+  log.record(m01, BleFormat::WOIO, RejectReason::JUMP, 0);
+  for (int i = 0; i < 300; ++i) log.record(m15, BleFormat::THERMOPRO, RejectReason::SLOT_OFF, -45);
   log.dropped = 1; // the fixture holds one DROPPED row
   return log;
 }
@@ -17538,14 +17613,20 @@ void testSerialRejectsReplyAndFixture() {
   std::string here = __FILE__;
   const size_t cut = here.rfind("tests/");
   const std::string root = cut == std::string::npos ? std::string() : here.substr(0, cut);
-  std::ifstream in(root + "tests/fixtures/rejects_reply_sample.txt");
+  std::ifstream in(root + "tests/fixtures/rejects_rssi_reply_sample.txt");
   assert(in.good());
   const std::string fixture((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   assert(sink.out == fixture);
+  // the old fixture (header without rssi) stays a sample for the app parsers: same rows, no last column
+  std::ifstream old_in(root + "tests/fixtures/rejects_reply_sample.txt");
+  assert(old_in.good());
+  const std::string old_fixture((std::istreambuf_iterator<char>(old_in)), std::istreambuf_iterator<char>());
+  assert(old_fixture.rfind("BEGIN REJECTS\nmac,format,reason,count\nAA:00:00:00:00:13,METER,FULL,2\n", 0) == 0);
+  assert(fixture.rfind("BEGIN REJECTS\nmac,format,reason,count,rssi\nAA:00:00:00:00:13,METER,FULL,2,-58\n", 0) == 0);
   // an empty log has no DROPPED row
   FakeSink empty;
   TestRunner::showRejects(empty, RejectLog{});
-  assert(empty.out.rfind("BEGIN REJECTS\nmac,format,reason,count\nCRC32 ", 0) == 0);
+  assert(empty.out.rfind("BEGIN REJECTS\nmac,format,reason,count,rssi\nCRC32 ", 0) == 0);
   assert(empty.out.find("DROPPED") == std::string::npos);
   // a short write ends the reply without a CRC32 line
   for (size_t limit = 0; limit < crc_at; ++limit) {
@@ -23116,7 +23197,7 @@ void testSlotMacRtcRoundTrip() {
   const uint8_t other[6] = {1, 2, 3, 4, 5, 6};
   assert(!r.registry.upsert(macReading(other)));
   assert(r.registry.upsert(macReading(MAC_C)) && memcmp(r.registry.slot(2).mac, MAC_C, 6) == 0);
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
 
   // A valid checksum with the same MAC in two keys is rejected
   const size_t mac_pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 8 - 1 - 1 - 1 - PowerManager::REJECTS_SIZE - 2 - 1 - PowerManager::MACS_SIZE;
@@ -24073,7 +24154,7 @@ void testSensorBatteryLatchRtcRoundTrip() {
     }
   }
   // The version is increased
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   // Corrupt records: latch bit above bit 4, flag byte above 7, limit above 50, old version
   st.sensor_battery_latch = 1;
   st.alert_mask = ALERT_NONE;
@@ -24296,7 +24377,7 @@ void testSensorStaleMinConfig() {
 
   // RTC round trip, corrupt values and the version bump
   PersistentState st;
-  assert(st.config.sensor_stale_min == 30 && PowerManager::STATE_VERSION == 91);
+  assert(st.config.sensor_stale_min == 30 && PowerManager::STATE_VERSION == 92);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState out;
   for (uint16_t v : {uint16_t(5), uint16_t(30), uint16_t(240)}) {
@@ -24381,7 +24462,7 @@ void testDisplayInvert() {
 
   // RTC round trip, corrupt value and version bump
   PersistentState st;
-  assert(st.config.display_invert == 0 && PowerManager::STATE_VERSION == 91);
+  assert(st.config.display_invert == 0 && PowerManager::STATE_VERSION == 92);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState out;
   for (uint8_t v : {uint8_t(0), uint8_t(1)}) {
@@ -24520,7 +24601,7 @@ void testClimateAlertTiles() {
 
   // RTC round trip, corrupt value and the old state version
   PersistentState st;
-  assert(st.config.climate_alert_tiles == 2047 && PowerManager::STATE_VERSION == 91);
+  assert(st.config.climate_alert_tiles == 2047 && PowerManager::STATE_VERSION == 92);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState out;
   for (uint16_t v : {uint16_t(0), uint16_t(5), uint16_t(63), uint16_t(2047)}) {
@@ -24781,7 +24862,7 @@ void testSdCardStatus() {
   assert(sample.substr(crc_at) == std::string("CRC32 ") + crc_text + "\n");
 
   // RTC round trip, a corrupt status byte and the old state version
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   PersistentState st;
   st.setSdStatus(SdStatus::FULL, 4242);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
@@ -24839,7 +24920,7 @@ void testSdCardStatus() {
 }
 
 void testEventLog() {
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   const RtcTime t1 = localTime(2026, 11, 14, 9, 30);
   const RtcTime bad_time{}; // invalid
   // Empty ring and one event
@@ -25665,7 +25746,7 @@ void testWallDryAirEvents() {
 
 void testSensorDriftLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_DRIFT) == 26, "SENSOR_DRIFT is event 26");
-  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 91);
+  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 92);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_DRIFT)) == "SENSOR_DRIFT");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 25; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -26050,7 +26131,7 @@ void testSensorDriftLatch() {
 
 void testHeatLatch() {
   static_assert(static_cast<uint8_t>(EventCode::HEAT_TILE) == 27, "HEAT_TILE is event 27");
-  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 91);
+  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 92);
   assert(std::string(SdLogCodec::eventName(EventCode::HEAT_TILE)) == "HEAT_TILE");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 27; t1.hour = 14; t1.minute = 0; t1.second = 0;
@@ -26208,7 +26289,7 @@ void testHeatLatch() {
 
 void testWindowLatchRtcRoundTrip() {
   PersistentState st;
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   assert(st.config.window_drop_c == 0.0f && st.window_tiles == 0 && st.window_anchors.ref[0] == WindowLatch::NO_REF);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState r;
@@ -26482,7 +26563,7 @@ void testWallLatchLogic() {
 }
 
 void testWallTilesRtcAndPreview() {
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   PersistentState st;
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   st.wall_tiles = 0x403;
@@ -27033,12 +27114,12 @@ void testBootDisplayMode() {
     PersistentState probe;
     assert(!PowerManager::deserialize(bad, sizeof(bad), probe));
   }
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
 }
 
 void testStuckLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_STUCK) == 28, "SENSOR_STUCK is event 28");
-  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 91 && DeviceConfigParser::KEY_COUNT == 107);
+  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 92 && DeviceConfigParser::KEY_COUNT == 107);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_STUCK)) == "SENSOR_STUCK");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 28; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -27308,7 +27389,7 @@ void testStuckBadge() {
 
 void testScanFaultEvents() {
   assert(static_cast<uint8_t>(EventCode::SCAN_FAULT) == 21 && EventRing::MAX_CODE == 29);
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   RtcTime t;
   t.valid = true;
   t.year = 2026;
@@ -27566,7 +27647,7 @@ void testSlotStaleEvents() {
 // SPREAD QUICK: 5-minute means on USB power, 12 samples for each sensor, console reply equal to SPREAD
 void testQuickSpread() {
   static_assert(QuickSpread::SAMPLES == 12 && QuickSpread::WINDOW_MS == 300000UL, "12 samples of 5 minutes");
-  assert(PowerManager::STATE_VERSION == 91 && PowerManager::QUICK_SPREAD_SIZE == QuickSpread::SERIALIZED_SIZE);
+  assert(PowerManager::STATE_VERSION == 92 && PowerManager::QUICK_SPREAD_SIZE == QuickSpread::SERIALIZED_SIZE);
   int16_t t[QuickSpread::SENSORS] = {};
   int16_t h[QuickSpread::SENSORS] = {};
   const auto set = [&](size_t i, int16_t tt, int16_t hh) { t[i] = tt; h[i] = hh; };
@@ -28263,7 +28344,7 @@ void testTempUnitRtcRoundTrip() {
   // The unit byte follows the night wake interval in the config trailer
   const size_t cfg_pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - PowerManager::CONFIG_SIZE;
   assert(buf[cfg_pos + 36] == 'C');
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
 }
 
 // ---- BLE telemetry broadcast (BleTelemetryCodec, ble_broadcast_enabled) ----
@@ -28712,7 +28793,7 @@ void testBleBroadcastRtcRoundTrip() {
   bad[4] = 43; // old state version without the key
   seal(bad);
   assert(!PowerManager::deserialize(bad, sizeof(bad), r));
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
 }
 
 
@@ -28820,7 +28901,7 @@ void testBleConsoleRtcRoundTrip() {
   bad[4] = 44; // old state version without the key
   seal(bad);
   assert(!PowerManager::deserialize(bad, sizeof(bad), r));
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
 }
 
 void testBleConsoleGate() {
@@ -29177,7 +29258,7 @@ void testStatusChimeSnoozeLine() {
 }
 
 void testSnoozeRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 91 && PowerManager::SNOOZE_SIZE == 6);
+  assert(PowerManager::STATE_VERSION == 92 && PowerManager::SNOOZE_SIZE == 6);
   PersistentState st;
   assert(st.snooze.minutes == 0 && st.snooze.start_ms == 0); // a power-on sets both to 0
   st.snooze.start(0x12345678u, 720);
@@ -30187,7 +30268,7 @@ void testFrameRefreshPatternInvalidates() {
 }
 
 void testFrameRefreshRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   assert(PowerManager::FRAME_SIZE == 5);
   PersistentState s;
   s.frame.recordFlush(0xDEADBEEFU);
@@ -30526,7 +30607,7 @@ void testFiveSlotRegistryAndFixedMac() {
 }
 
 void testFiveSlotRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   PersistentState s;
   DeviceConfig cfg;
   strcpy(cfg.slot_name[3], "GARAGE");
@@ -32546,7 +32627,7 @@ void testHeatAlertDelayConfig() {
   assert(DeviceConfigParser::checkSetting("heat_alert_delay_h", 18, "4", 1) == DeviceConfigParser::SettingCheck::OK);
   assert(DeviceConfigParser::checkSetting("heat_alert_delay_h", 18, "13", 2) == DeviceConfigParser::SettingCheck::BAD_VALUE);
   assert(DeviceConfigParser::KEY_COUNT == 107 && std::string(DeviceConfigParser::KEYS[103]) == "heat_alert_delay_h");
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   // RTC round trip: the byte follows drift_limit_rh
   PersistentState st;
   st.config.heat_alert_delay_h = 6;
@@ -32680,7 +32761,7 @@ void testFreezeAlertDelayConfig() {
   assert(DeviceConfigParser::checkSetting("freeze_alert_delay_h", 20, "4", 1) == DeviceConfigParser::SettingCheck::OK);
   assert(DeviceConfigParser::checkSetting("freeze_alert_delay_h", 20, "13", 2) == DeviceConfigParser::SettingCheck::BAD_VALUE);
   assert(DeviceConfigParser::KEY_COUNT == 107 && std::string(DeviceConfigParser::KEYS[104]) == "freeze_alert_delay_h");
-  assert(PowerManager::STATE_VERSION == 91);
+  assert(PowerManager::STATE_VERSION == 92);
   // RTC round trip: the byte is the last byte of the config trailer, after heat_alert_delay_h
   PersistentState st;
   st.config.freeze_alert_delay_h = 7;
@@ -33187,6 +33268,7 @@ int main() {
   testRejectLogDroppedAndReset();
   testRejectLogState();
   testRejectLogMixedReasonMerge();
+  testRejectLogStrongestRssi();
   testSerialRejectsParserAndGate();
   testSerialRejectsReplyAndFixture();
   testSerialReceptionParserAndGate();

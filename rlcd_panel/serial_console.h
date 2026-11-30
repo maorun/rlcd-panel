@@ -2947,7 +2947,7 @@ public:
   }
 
   // Sends the RejectLog copy of the last BLE scan from the RTC state as CSV: one row per rejected MAC with its format,
-  // reason (FULL, UNASSIGNED, DISABLED, JUMP or WEAK) and packet count, then a DROPPED,<N> row when MACs were lost. The card and
+  // reason (FULL, UNASSIGNED, DISABLED, JUMP or WEAK), packet count and strongest RSSI (dBm), then a DROPPED,<N> row when MACs were lost. The card and
   // the state stay untouched. A short write ends the reply, so the host sees no CRC32 line.
   static void showRejects(Sink& sink, const RejectLog& log) {
     static const char* const FORMATS[BLE_FORMAT_COUNT] = {"WOIO", "METER", "BTHOME", "ATC", "THERMOPRO"};
@@ -2961,18 +2961,18 @@ public:
       crc.update(reinterpret_cast<const uint8_t*>(text), len);
       return true;
     };
-    if (!emit("BEGIN REJECTS\n") || !emit("mac,format,reason,count\n")) {
+    if (!emit("BEGIN REJECTS\n") || !emit("mac,format,reason,count,rssi\n")) {
       return;
     }
     for (size_t i = 0; i < log.size(); ++i) {
       const RejectLog::Entry& e = log.entries[i];
-      char line[64];
-      snprintf(line, sizeof(line), "%02X:%02X:%02X:%02X:%02X:%02X,%s,%s,%u\n", static_cast<unsigned>(e.mac[0]),
+      char line[72];
+      snprintf(line, sizeof(line), "%02X:%02X:%02X:%02X:%02X:%02X,%s,%s,%u,%d\n", static_cast<unsigned>(e.mac[0]),
                static_cast<unsigned>(e.mac[1]), static_cast<unsigned>(e.mac[2]), static_cast<unsigned>(e.mac[3]),
                static_cast<unsigned>(e.mac[4]), static_cast<unsigned>(e.mac[5]),
                FORMATS[static_cast<size_t>(e.format) < BLE_FORMAT_COUNT ? static_cast<size_t>(e.format) : 0],
                REASONS[static_cast<size_t>(e.reason) <= static_cast<size_t>(RejectReason::WEAK) ? static_cast<size_t>(e.reason) : 0],
-               static_cast<unsigned>(e.count));
+               static_cast<unsigned>(e.count), static_cast<int>(e.rssi));
       if (!emit(line)) {
         return;
       }
