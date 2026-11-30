@@ -1871,7 +1871,6 @@ namespace SerialConsoleBuffers {
   inline char status_text[3072];
   inline char config_scratch_buffers[2][DeviceConfigParser::MAX_FILE_SIZE + 1];
   inline char verify_row_buffer[SdLogCodec::VERIFY_LINE_SIZE];
-  inline char config_backup_text[DeviceConfigText::MAX_SIZE];
   inline DeviceConfig config_backup_parsed;
 }
 
@@ -1945,6 +1944,7 @@ public:
     auto& active = SerialConsoleBuffers::config_changed_active;
     auto& defaults = SerialConsoleBuffers::config_changed_defaults;
     auto& reply = SerialConsoleBuffers::config_changed_reply;
+    const size_t reply_cap = sizeof(reply);
     const size_t active_len = DeviceConfigText::format(config, active, sizeof(active));
     const size_t default_len = DeviceConfigText::format(DeviceConfig{}, defaults, sizeof(defaults));
     if (active_len == 0 || default_len == 0) {
@@ -4179,7 +4179,7 @@ public:
     DeviceConfig& parsed = SerialConsoleBuffers::config_backup_parsed; // one shared config: each text is formatted before the next parse
     // The raw backup text is parsed first and formatted into a static buffer; the raw current text is then parsed and
     // formatted over the raw backup buffer, which is no longer needed.
-    char* const backup_text = SerialConsoleBuffers::config_backup_text;
+    char* const backup_text = SerialConsoleBuffers::config_changed_active; // CONFIG CHANGED never runs at the same time
     char* const current_text = backup;
     // Rejected lines are not reported here: a line the parser rejects keeps its default, like at the load of the file.
     DeviceConfigParser::parse(backup, backup_len, parsed);

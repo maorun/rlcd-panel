@@ -12664,6 +12664,17 @@ void testSerialConfigBackup() {
     TestRunner::showConfigBackup(st, sink);
     assert(st.config_text == "wake_interval_s=90\n" && st.bak_text == "wake_interval_s=30\n" && st.bak_writes == 0 && st.restores == 0 && !st.has_tmp);
   }
+  // the buffers shared with CONFIG CHANGED and SET leave no stale text behind
+  {
+    FakeSink changed_sink;
+    DeviceConfig cfg;
+    cfg.wake_interval_s = 90;
+    TestRunner::showConfigChanged(changed_sink, cfg);
+    assert(changed_sink.out.find("wake_interval_s=90\n") != std::string::npos);
+    const std::string out = configBackupOutput("mold_alert_limit_rh=65\ntemp_offset_c=-1.5\n", "mold_alert_limit_rh=70\n");
+    assert(out.find("wake_interval_s") == std::string::npos);
+    assert(out.find("\ntemp_offset_c,-1.5,-1.9\nmold_alert_limit_rh,65,70\n") != std::string::npos);
+  }
   // fixture
   {
     const std::string out = configBackupOutput("mold_alert_limit_rh=65\ntemp_offset_c=-1.5\n", "mold_alert_limit_rh=70\n");
