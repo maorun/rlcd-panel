@@ -4850,3 +4850,11 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `MoldSummaryScreen` has a `Year` page with the monthly minimum and maximum temperature, mold hours and heat hours of the focused room. A month without rows shows `--`.
 - `DaysStore` keeps each received `DAYS` row by date. The newer row of a date wins. `YearOverview.kt` is a copy of the phone file and is in the protocol sync list.
 - Tests: `DaysStoreTest` and the `YearOverview` tests (month grouping, gap month, repeated date, `daily_v5` rows with empty heat fields). Validation: `./scripts/check-protocol-sync.sh` passed locally. CI runs the Gradle tests.
+
+## Signal strength column in REJECTS
+
+- `RejectLog::Entry` keeps the strongest RSSI (`int8` dBm) of each rejected MAC. A later packet with a stronger RSSI replaces it. A JUMP drop takes the RSSI of the held packet. 0 means no value: a real value replaces 0 and a value above 0 counts as 0.
+- `REJECTS` has the header `mac,format,reason,count,rssi` and one `rssi` value in each row. The RTC block has 81 bytes (10 bytes for each entry plus `dropped`). `STATE_VERSION` is 92.
+- The restore rejects an RSSI above 0 dBm and a stray RSSI byte in an unused entry.
+- Fixtures: `tests/fixtures/rejects_rssi_reply_sample.txt` holds the new reply. `tests/fixtures/rejects_reply_sample.txt` stays the old sample for the app parsers.
+- Tests: `testRejectLogStrongestRssi`, `testRejectLogState`, `testSerialRejectsReplyAndFixture`. Validation: host unit tests (246 suites) passed locally.

@@ -229,10 +229,11 @@ enum class RejectReason : uint8_t { NONE = 0, FULL = 1, UNASSIGNED = 2, SLOT_OFF
 // The MACs of the rejected packets of the current scan with the reason. Each MAC has one entry; a further
 // packet of the MAC raises the count (saturates at 255) and keeps the first reason. A ninth MAC raises
 // `dropped` (saturates at 255). SwitchBotRegistry::resetRejects() clears it at the start of each scan;
-// PersistentState keeps a copy of the last scan (73 bytes: 9 bytes per entry plus `dropped`).
+// PersistentState keeps a copy of the last scan (81 bytes: 10 bytes per entry plus `dropped`). Each entry keeps
+// the strongest RSSI (dBm, `int8`) of its packets; 0 means no value.
 struct RejectLog {
   static constexpr size_t CAPACITY = 8;
-  static constexpr size_t ENTRY_SIZE = 9; // MAC 6, format 1, reason 1, count 1
+  static constexpr size_t ENTRY_SIZE = 10; // MAC 6, format 1, reason 1, count 1, rssi 1
   static constexpr size_t SERIALIZED_SIZE = CAPACITY * ENTRY_SIZE + 1;
 
   struct Entry {
@@ -240,23 +241,33 @@ struct RejectLog {
     BleFormat format = BleFormat::WOIO;
     RejectReason reason = RejectReason::NONE;
     uint8_t count = 0;
+    int8_t rssi = 0; // strongest dBm of the packets of the MAC
   };
 
   Entry entries[CAPACITY];
   uint8_t dropped = 0;
 
-  void record(const uint8_t* mac, BleFormat format, RejectReason reason) {
+  // 0 dBm means no value. A value above 0 dBm cannot occur on air and counts as 0, so the RTC restore never
+  // rejects the log. A real value replaces 0 and a stronger value replaces a weaker one.
+  void record(const uint8_t* mac, BleFormat format, RejectReason reason, int8_t rssi = 0) {
+    if (rssi > 0) {
+      rssi = 0;
+    }
     for (size_t i = 0; i < CAPACITY; ++i) {
       if (entries[i].reason == RejectReason::NONE) {
         memcpy(entries[i].mac, mac, 6);
         entries[i].format = format;
         entries[i].reason = reason;
         entries[i].count = 1;
+        entries[i].rssi = rssi;
         return;
       }
       if (memcmp(entries[i].mac, mac, 6) == 0) {
         if (entries[i].count < UINT8_MAX) {
           ++entries[i].count;
+        }
+        if (rssi != 0 && (entries[i].rssi == 0 || rssi > entries[i].rssi)) {
+          entries[i].rssi = rssi; // a stronger packet replaces the value
         }
         return;
       }
@@ -282,12 +293,13 @@ struct RejectLog {
       out[pos++] = static_cast<uint8_t>(e.format);
       out[pos++] = static_cast<uint8_t>(e.reason);
       out[pos++] = e.count;
+      out[pos++] = static_cast<uint8_t>(e.rssi);
     }
     out[pos] = dropped;
   }
 
-  // Rejects a reason above WEAK, a format outside the known ones, a used entry with count 0, an unused
-  // entry with other bytes, a used entry after an unused one, a repeated MAC and `dropped` while an entry is free.
+  // Rejects a reason above WEAK, a format outside the known ones, a used entry with count 0, an RSSI above 0 dBm, an unused
+  // entry with other bytes (also a stray RSSI byte), a used entry after an unused one, a repeated MAC and `dropped` while an entry is free.
   bool restore(const uint8_t* data) {
     RejectLog next;
     bool gap = false;
@@ -296,6 +308,7 @@ struct RejectLog {
       const uint8_t format = e[6];
       const uint8_t reason = e[7];
       const uint8_t count = e[8];
+      const int8_t rssi = static_cast<int8_t>(e[9]);
       if (reason > static_cast<uint8_t>(RejectReason::WEAK)) {
         return false;
       }
@@ -308,7 +321,7 @@ struct RejectLog {
         gap = true;
         continue;
       }
-      if (gap || count == 0 || format >= BLE_FORMAT_COUNT) {
+      if (gap || count == 0 || rssi > 0 || format >= BLE_FORMAT_COUNT) {
         return false;
       }
       for (size_t j = 0; j < i; ++j) {
@@ -320,6 +333,7 @@ struct RejectLog {
       next.entries[i].format = static_cast<BleFormat>(format);
       next.entries[i].reason = static_cast<RejectReason>(reason);
       next.entries[i].count = count;
+      next.entries[i].rssi = rssi;
     }
     next.dropped = data[CAPACITY * ENTRY_SIZE];
     if (next.dropped != 0 && next.size() != CAPACITY) {
@@ -586,7 +600,7 @@ public:
         reason = RejectReason::SLOT_OFF;
       }
     }
-    reject_log_.record(reading.mac, format, reason);
+    reject_log_.record(reading.mac, format, reason, reading.rssi);
     memcpy(rejects_.last_mac, reading.mac, 6);
     rejects_.has_last = true;
     return false;
@@ -716,7 +730,7 @@ private:
     if (rejects_.jumps < UINT16_MAX) {
       ++rejects_.jumps;
     }
-    reject_log_.record(pending_[index].mac, slots_[index].format, RejectReason::JUMP);
+    reject_log_.record(pending_[index].mac, slots_[index].format, RejectReason::JUMP, pending_[index].rssi);
     jumped_[index] = true;
   }
 

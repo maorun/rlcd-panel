@@ -21,7 +21,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [ ] Signal strength column in the console command REJECTS
+- [x] Signal strength column in the console command REJECTS
   Area: feature, firmware, console
   Location: rlcd_panel/switchbot_ble.h (`RejectLog`, `SwitchBotRegistry::upsert`), rlcd_panel/power_manager.h (`PersistentState::reject_log`, `STATE_VERSION`), rlcd_panel/serial_console.h (`SerialConsoleRunner::showRejects`), tests/test_firmware_logic.cpp, tests/fixtures/rejects_reply_sample.txt
   Goal: The Wear OS slot replace and the macOS rejects box take a new MAC from `REJECTS`, but the user cannot see which rejected sensor is near. Store the strongest RSSI of each MAC in `RejectLog::Entry` (`int8`, a later packet with a stronger RSSI replaces it). Add the column `rssi` after `count` to the header and to each row. Make the RTC block 81 bytes and increase `STATE_VERSION` by one. Reject an RSSI above 0 dBm and a stray RSSI byte in an unused entry in the restore. Keep the old fixture as a sample for the app parsers and add `tests/fixtures/rejects_rssi_reply_sample.txt`.
