@@ -4906,3 +4906,11 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - The macOS app (`CalibrationAgeRow`, `CalibrationView`, `DiagnosticsView`), the phone (`CalibrationReply.kt`, `CalibrationAgeDue.kt`, `CalibrationAgeNotice`) and the watch (`CalibrationReply.kt`, `CalibrationAgeDue.kt`, `CalibrationAgeSummary.kt`, `CalibrationText.kt`) read `calib_max_age_d` from the cached `CONFIG` reply (`PanelConfig.kt`, `Replies.swift`).
 - The warning symbol and the notices use this limit. Limit 0 gives no warning. A missing key (older firmware) keeps 365 days.
 - Tests: `CalibrationAgeLimitTests` (macOS), `CalibrationAgeDueLimitTest` and `CalibrationAgeLimitTest` (phone), `CalibrationAgeLimitTest` (watch): limit 90, limit 0, a missing key and the limit plus one day.
+
+## Heat tile notification in the macOS and Android apps
+
+- **Code:** `macos/RlcdCompanion/Sources/RlcdProtocol/HeatWatch.swift`, `AppModel.swift`, `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/HeatWatch.kt`, `MainActivity.kt`
+- `HeatWatch.update` follows the rules of `DryWatch`: the first read only stores the mask, a rising bit gives its tile, an equal mask, a falling bit and a missing mask give no tile. A missing mask keeps the stored mask.
+- Both apps read the field `heat=` of the `STATUS` line `LATCH` and post one `Heat: <name>` notification for each rising tile. The name comes from the config of the panel.
+- The Android `HeatWatch.notificationId(tile)` is 2700 plus the tile.
+- Tests: `HeatWatchTests` (macOS) and `HeatWatchTest` (Android).

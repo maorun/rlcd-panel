@@ -162,6 +162,7 @@ final class AppModel: ConsoleLinkDelegate {
     private var dryWatch = DryWatch()
     private var driftWatch = DriftWatch()
     private var stuckWatch = StuckWatch()
+    private var heatWatch = HeatWatch()
     private var receptionWatch = ReceptionWatch()
     /// Posts one calibration age notice for each sensor above `calib_max_age_d` days (default 365, 0 is off), at most once in 30 days (`UserDefaults`).
     private let calibrationAgeWatch = CalibrationAgeWatch(store: UserDefaults.standard)
@@ -501,6 +502,20 @@ final class AppModel: ConsoleLinkDelegate {
         }
     }
 
+    /// Feeds `HeatWatch` with the `heat=` mask of each `STATUS` reply and posts one notification for each rising bit.
+    /// `HeatWatch` runs on each reply, so a rise read while notifications are off does not repeat later.
+    private func checkHeatNotifications(_ latch: LatchMetrics?) {
+        let tiles = heatWatch.update(mask: latch?.heat)
+        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        for tile in tiles {
+            let content = UNMutableNotificationContent()
+            content.title = "RLCD Panel Alert"
+            content.body = HeatWatch.notificationBody(tile: tile, config: lastConfig)
+            content.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "rlcd_panel_heat_\(tile)", content: content, trigger: nil))
+        }
+    }
+
     /// Feeds `StuckWatch` with the `stuck=` mask of each `STATUS` reply and posts one notification for each rising bit.
     private func checkStuckNotifications(_ latch: LatchMetrics?) {
         let tiles = stuckWatch.update(mask: latch?.stuck)
@@ -642,6 +657,7 @@ final class AppModel: ConsoleLinkDelegate {
         dryWatch = DryWatch()
         driftWatch = DriftWatch()
         stuckWatch = StuckWatch()
+        heatWatch = HeatWatch()
         receptionWatch = ReceptionWatch()
         config = nil
         help = nil; helpLoaded = false
@@ -2272,6 +2288,7 @@ final class AppModel: ConsoleLinkDelegate {
                 checkDryNotifications(diagnostics?.latch)
                 checkDriftNotifications(diagnostics?.latch)
                 checkStuckNotifications(diagnostics?.latch)
+                checkHeatNotifications(diagnostics?.latch)
                 checkReceptionNotifications(diagnostics?.latch)
             case let (.version, .frame(lines)):
                 version = nil
