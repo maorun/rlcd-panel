@@ -1585,10 +1585,12 @@ void setup() {
       if (!g_rtc.readTime(restore_now)) {
         restore_now = g_rtc_time;
       }
+      CalibDateStore restore_dates; // NVS: a restore that changes an offset or a gain stamps the date of its sensor
+      CalibrationAgeRecorder<CalibDateStore> restore_stamper(restore_dates, restore_now);
       Runner::restoreConfig(
           console_storage, sink,
           [&restore_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(restore_now, text, len); },
-          &g_state.events, &restore_now, transport);
+          &g_state.events, &restore_now, transport, &restore_stamper);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET_COMMIT) {
       RtcTime commit_now = g_rtc_time; // the wakeup time is old in a long USB session: read the clock again
       if (!g_rtc.readTime(commit_now)) {

@@ -4092,15 +4092,48 @@ public:
     return true;
   }
 
+  // Bit s is set for each sensor 0 to 10 whose offset or gain key has another value in `before` than in `after`. Both texts are
+  // parsed and formatted like CONFIG, so a missing line equals the default and "0.50" equals "0.5". Uses the shared CONFIG CHANGED
+  // buffers (never in use at the same time) and leaves both input buffers untouched.
+  static uint16_t changedCalibrationSensors(const char* before, size_t before_len, const char* after, size_t after_len) {
+    DeviceConfig& parsed = SerialConsoleBuffers::config_backup_parsed;
+    char* const before_text = SerialConsoleBuffers::config_changed_active;
+    char* const after_text = SerialConsoleBuffers::config_changed_defaults;
+    DeviceConfigParser::parse(before, before_len, parsed);
+    const size_t before_text_len = DeviceConfigText::format(parsed, before_text, DeviceConfigText::MAX_SIZE);
+    DeviceConfigParser::parse(after, after_len, parsed);
+    const size_t after_text_len = DeviceConfigText::format(parsed, after_text, DeviceConfigText::MAX_SIZE);
+    if (before_text_len == 0 || after_text_len == 0) {
+      return 0;
+    }
+    uint16_t mask = 0;
+    for (size_t i = 0; i < DeviceConfigParser::KEY_COUNT; ++i) {
+      const int sensor = CalibrationAge::sensorOfKey(DeviceConfigParser::KEYS[i]);
+      if (sensor < 0) {
+        continue;
+      }
+      size_t b_len = 0;
+      size_t a_len = 0;
+      const char* b = findKeyLine(before_text, before_text_len, DeviceConfigParser::KEYS[i], b_len);
+      const char* a = findKeyLine(after_text, after_text_len, DeviceConfigParser::KEYS[i], a_len);
+      if (b_len != a_len || (b_len != 0 && memcmp(b, a, b_len) != 0)) {
+        mask = static_cast<uint16_t>(mask | (1u << sensor));
+      }
+    }
+    return mask;
+  }
+
   // Console CONFIG RESTORE: writes /sdcard/config.bak (the text before the last commit) through config.tmp to config.ini.
   // `apply(text, len)` runs after the new file is in place (like SET); then one CONFIG_RESTORE event follows (with `events` and
   // `now`; detail: transport in the high byte, 0 USB, 1 BLE). The replaced text becomes the new backup, so a second restore undoes
   // the first. Reply "OK CONFIG RESTORE", "ERR NO_BACKUP" (no config.bak), "ERR NO_CARD", "ERR TOO_LARGE" or "ERR WRITE_FAILED":
   // no apply, no event, no RTC state change, and both files stay. True on success.
-  // config.bak holds only the text before the last commit. A restore stamps no calibration date (CALIB AGE counts SET writes only).
+  // config.bak holds only the text before the last commit. With `stamper` set, each sensor whose offset or gain key
+  // (CalibrationAge::sensorOfKey) differs between the replaced text and the restored text gets one stamp after the apply step
+  // (like SET; an untrusted RTC time writes nothing in the stamper; a failed restore stamps nothing).
   template <typename Apply>
   static bool restoreConfig(Storage& storage, Sink& sink, Apply apply, EventRing* events = nullptr,
-                            const RtcTime* now = nullptr, uint8_t transport = 0) {
+                            const RtcTime* now = nullptr, uint8_t transport = 0, CalibrationStamper* stamper = nullptr) {
     if (!storage.mount()) {
       send(sink, "ERR NO_CARD\n");
       return false;
@@ -4140,7 +4173,12 @@ public:
     if (!commitConfig(storage, sink, current, current_len, exists, backup, backup_len, true)) {
       return false;
     }
+    const uint16_t changed_sensors =
+        stamper != nullptr ? changedCalibrationSensors(current, current_len, backup, backup_len) : 0;
     apply(static_cast<const char*>(backup), backup_len);
+    if (stamper != nullptr && changed_sensors != 0) {
+      stamper->stamp(changed_sensors); // like SET: a failed NVS write does not fail the restore
+    }
     if (events != nullptr && now != nullptr) {
       events->record(*now, EventCode::CONFIG_RESTORE, static_cast<uint16_t>(transport << 8));
     }

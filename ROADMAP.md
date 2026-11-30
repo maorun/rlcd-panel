@@ -56,7 +56,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests for the command text, the error texts and the hidden chip without a `HELP` row. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch`.
   Rank: Score 28/40 (Use 4, Setup 8, Harmony 8, Safety 8, Effort S)
 
-- [ ] Calibration date after a CONFIG RESTORE that changes offsets
+- [x] Calibration date after a CONFIG RESTORE that changes offsets
   Area: bug, firmware, calibration
   Location: rlcd_panel/serial_console.h (`SerialConsoleRunner::restoreConfig`, `CalibrationAge::sensorOfKey`, `CalibrationStamper`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp
   Goal: `CONFIG RESTORE` can put back old offsets and gains, but it stamps no calibration date. Compare the offset and gain keys of the old and the restored text with `CalibrationAge::sensorOfKey`. Stamp the RTC date for each sensor with a changed key through the same `CalibrationStamper` as `SET`. An untrusted RTC time writes nothing. A failed restore writes nothing.
