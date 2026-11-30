@@ -101,4 +101,37 @@ class SpreadReplyTest {
         assertBad("ERR BAD_ARG")
         assertBad()
     }
+
+    @Test
+    fun quickFixtureGivesTheMeasurementAndProposal() {
+        val frame = ReplyAssembler().append(Fixtures.file("spread_quick_reply_sample.txt").readBytes()) as ConsoleReply.Frame
+        val m = SpreadReply.parse(frame.lines).outcome as SpreadReply.Outcome.Measured
+        assertEquals(3L, m.sensors)
+        assertEquals(SpreadReply.SensorSpread("slot2", 1.0, 5.0, true), m.rows[2])
+        assertEquals(1, m.proposals.size)
+        assertEquals("slot2_temp_offset_c", m.proposals[0].tempKey)
+    }
+
+    @Test
+    fun skipSamplesGivesTheLargestCount() {
+        assertEquals(SpreadReply.Outcome.SkippedSamples(5L), parse("SKIP samples=5").outcome)
+        assertEquals(SpreadReply.Outcome.SkippedSamples(0L), parse("BEGIN SPREAD", "SKIP samples=0").outcome)
+        assertEquals(SpreadReply.Outcome.SkippedSamples(11L), parse("SKIP samples=11").outcome)
+    }
+
+    @Test
+    fun skipSamplesRejectsBadFields() {
+        assertBad("SKIP samples=")
+        assertBad("SKIP samples=-1")
+        assertBad("SKIP samples=x")
+        assertBad("SKIP samples=5 extra")
+        assertBad("SKIP samples=5", "SKIP samples=6")
+    }
+
+    @Test
+    fun sampleCountTextShowsTheLargestCount() {
+        assertEquals("No samples yet: 5 of 12 samples", SpreadText.samples(5))
+        assertEquals("No samples yet: 0 of 12 samples", SpreadText.outcome(parse("SKIP samples=0")))
+        assertEquals("No samples yet: 11 of 12 samples", SpreadText.outcome(parse("SKIP samples=11")))
+    }
 }

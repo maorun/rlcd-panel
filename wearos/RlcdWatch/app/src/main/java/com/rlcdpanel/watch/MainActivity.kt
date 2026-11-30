@@ -662,6 +662,7 @@ class MainActivity : ComponentActivity() {
                 SpreadScreen(
 state = spreadState,
 hours = spreadHours,
+quickAvailable = SpreadCommand.quickAvailable(healthState.status?.powerSource),
 onPickHours = { spreadHours = it; spreadState = spreadState.copy(reply = null, confirming = null, message = null) },
 onRead = { readSpread() },
 onAsk = { spreadState = spreadState.copy(confirming = it) },
@@ -1733,7 +1734,13 @@ onApply = { applySpread(it) }
             spreadState = SpreadState(message = "Panel-Verbindung ist belegt")
             return
         }
-        consoleClient.send(SpreadCommand.line(hours)) { reply ->
+        consoleClient.send(SpreadCommand.lineFor(hours)) { reply ->
+            if (reply is ConsoleReply.Status && SpreadCommand.isQuick(hours) && SpreadCommand.isOldFirmwareQuick(reply.line)) {
+                spreadHours = SpreadCommand.DEFAULT_HOURS
+                spreadState = SpreadState(isReading = true, message = SpreadCommand.QUICK_OLD_FIRMWARE_TEXT)
+                startSpreadRead(SpreadCommand.DEFAULT_HOURS, SpreadCommand.QUICK_OLD_FIRMWARE_TEXT)
+                return@send
+            }
             if (reply is ConsoleReply.Status && SpreadCommand.isOldFirmware(hours, reply.line)) {
                 spreadHours = SpreadCommand.DEFAULT_HOURS
                 spreadState = SpreadState(isReading = true, message = SpreadCommand.OLD_FIRMWARE_TEXT)

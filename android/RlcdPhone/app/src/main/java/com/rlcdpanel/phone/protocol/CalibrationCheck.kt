@@ -149,6 +149,8 @@ object CalibrationCheck {
                 when (val o = spread.outcome) {
                     is SpreadReply.Outcome.Skipped ->
                         CalibrationCheckResult.Unavailable("Only ${o.sensors} sensors have data (3 needed)")
+                    is SpreadReply.Outcome.SkippedSamples ->
+                        CalibrationCheckResult.Unavailable("Only ${o.samples} of ${SpreadCommand.QUICK_SAMPLES} samples")
                     is SpreadReply.Outcome.Measured -> {
                         val row = o.rows.firstOrNull { it.name == record.sensor }
                             ?: return CalibrationCheckResult.Unavailable("${record.sensor} is not in the SPREAD reply")

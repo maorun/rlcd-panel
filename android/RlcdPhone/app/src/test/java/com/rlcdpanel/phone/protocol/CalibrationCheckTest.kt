@@ -177,6 +177,8 @@ class CalibrationCheckTest {
         clock.now = t0 + 7 * hour
         val r = s.record("slot1")!!
         assertTrue(CalibrationCheck.evaluate(r, s.nowMs(), spread = SpreadReply.parse(listOf("SKIP sensors=2"))) is CalibrationCheckResult.Unavailable)
+        val quick = CalibrationCheck.evaluate(r, s.nowMs(), spread = SpreadReply.parse(listOf("SKIP samples=5")))
+        assertEquals(CalibrationCheckResult.Unavailable("Only 5 of 12 samples"), quick)
         s.recordApplied(CalibrationCheckRecord.Source.SALT, 1, listOf(CalibrationProposal("slot1_rh_offset_pct", "2.0")), old)
         clock.now = t0 + 20 * hour
         val salt = s.record("slot1")!!

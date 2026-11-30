@@ -37,7 +37,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: Configuration and Control (Score 28–33)
 
-- [ ] Quick co-location check in the Android and Wear OS apps
+- [x] Quick co-location check in the Android and Wear OS apps
   Area: feature, android, wearos, calibration
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/SpreadCommand.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/SpreadReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/SpreadCommand.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/SpreadReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SpreadScreen.kt
   Goal: The firmware has `SPREAD QUICK` (one hour of five-minute means on USB power), but no app sends it. Add a `Quick (1 h)` choice to the co-location screens of the phone and the watch. Send `SPREAD QUICK`. Parse `SKIP samples=<n>` as a skip with the sample count, and show `Needs USB power` when the count stays 0. Use the same proposal and apply path as `SPREAD`. Keep the Kotlin copies equal except the `package` line.
