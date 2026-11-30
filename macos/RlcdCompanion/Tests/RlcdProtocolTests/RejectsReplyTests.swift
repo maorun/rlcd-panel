@@ -97,4 +97,45 @@ import Testing
     @Test func commandLine() {
         #expect(ConsoleCommand.rejects.line == "REJECTS")
     }
+
+    static let rssiHead = ["BEGIN REJECTS", RejectsReply.headerRssi]
+
+    @Test func parsesRssiFixture() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("tests/fixtures/rejects_rssi_reply_sample.txt")
+        let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
+            .filter { !$0.hasPrefix("CRC32") }
+        let r = try RejectsReply.parse(lines: lines)
+        #expect(r.rows.map(\.rssi) == [-58, -91, nil, -45])
+        #expect(r.rows.map(\.count) == [2, 1, 1, 255])
+        #expect(r.dropped == 1)
+    }
+
+    @Test func oldHeaderGivesNilRssi() throws {
+        let r = try RejectsReply.parse(lines: Self.head + ["AA:00:00:00:00:01,WOIO,JUMP,1"])
+        #expect(r.rows[0].rssi == nil)
+    }
+
+    @Test func rssiTextShowsDbm() {
+        #expect(RejectsReply.rssiText(-58) == "-58 dBm")
+        #expect(RejectsReply.rssiText(nil) == nil)
+    }
+
+    @Test func positiveAndBadRssiThrow() {
+        for bad in ["5", "x", "", "-", "--5", "-129", "1.5"] {
+            let line = "AA:00:00:00:00:01,WOIO,FULL,1,\(bad)"
+            #expect(throws: ParseError.badLine(line)) { try RejectsReply.parse(lines: Self.rssiHead + [line]) }
+        }
+    }
+
+    @Test func rssiColumnCountMustMatchHeader() {
+        let short = "AA:00:00:00:00:01,WOIO,FULL,1"
+        let long = "AA:00:00:00:00:01,WOIO,FULL,1,-60,9"
+        let rssiUnderOldHeader = "AA:00:00:00:00:01,WOIO,FULL,1,-60"
+        #expect(throws: ParseError.badLine(short)) { try RejectsReply.parse(lines: Self.rssiHead + [short]) }
+        #expect(throws: ParseError.badLine(long)) { try RejectsReply.parse(lines: Self.rssiHead + [long]) }
+        #expect(throws: ParseError.badLine(rssiUnderOldHeader)) { try RejectsReply.parse(lines: Self.head + [rssiUnderOldHeader]) }
+    }
 }

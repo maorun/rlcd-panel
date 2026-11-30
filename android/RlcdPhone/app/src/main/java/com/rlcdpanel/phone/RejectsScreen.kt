@@ -95,7 +95,7 @@ fun RejectsScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("${row.mac}  [${row.format}]", style = MaterialTheme.typography.titleSmall)
-                        Text("${row.reason.wire}, ${row.count}x", style = MaterialTheme.typography.bodyMedium)
+                        Text("${row.reason.wire}, ${row.count}x" + (RejectsReply.rssiText(row.rssi)?.let { ", $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
                         Text(row.advice, style = MaterialTheme.typography.bodySmall)
                         val enabled = !state.isBusy && panelConfig.canWrite
                         when (row.action) {

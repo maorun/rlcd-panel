@@ -28,7 +28,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests for the strongest RSSI of a MAC, the RTC round trip, each rejected byte, a `STATE_VERSION` of the old layout and the new fixture. Run the host unit tests, `./scripts/generate-display-preview.sh` and `arduino-cli compile rlcd_panel`.
   Rank: Score 34/40 (Use 5, Setup 10, Harmony 9, Safety 10, Effort M)
 
-- [ ] Sort rejected sensors by signal strength in the three apps
+- [x] Sort rejected sensors by signal strength in the three apps
   Area: feature, macos, android, wearos
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/RejectsReply.swift, macos/RlcdCompanion/Sources/RlcdCompanion/ScannerView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/RejectsReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/RejectsScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/RejectsReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/SlotReplaceCommand.kt
   Goal: Needs "Signal strength column in the console command REJECTS". Accept the old header and the header with `rssi` in each `RejectsReply` parser (`nil` or `null` for the old header). Show `<N> dBm` in each rejects row. Sort the slot replace candidates of the watch strongest first, and put a candidate without an RSSI last. Keep the Kotlin copies equal except the `package` line.

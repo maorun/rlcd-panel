@@ -137,4 +137,60 @@ class RejectsReplyTest {
     fun weakGivesNoAction() {
         assertNull(RejectsReply.parse(reply("AA:00:00:00:00:02,BTHOME,WEAK,3")).rows.single().action)
     }
+
+    private fun rssiFixtureLines(): List<String> =
+        Fixtures.file("rejects_rssi_reply_sample.txt").readLines().filter { !it.startsWith("CRC32") }
+
+    private fun rssiReply(vararg rows: String) = listOf("BEGIN REJECTS", RejectsReply.HEADER_RSSI) + rows
+
+    @Test
+    fun rssiFixtureParses() {
+        val log = RejectsReply.parse(rssiFixtureLines())
+        assertEquals(
+            listOf(
+                RejectRow("AA:00:00:00:00:13", "METER", RejectReason.FULL, 2, -58),
+                RejectRow("AA:00:00:00:00:14", "ATC", RejectReason.UNASSIGNED, 1, -91),
+                RejectRow("AA:00:00:00:00:01", "WOIO", RejectReason.JUMP, 1, null),
+                RejectRow("AA:00:00:00:00:15", "THERMOPRO", RejectReason.DISABLED, 255, -45)
+            ),
+            log.rows
+        )
+        assertEquals(1, log.dropped)
+    }
+
+    @Test
+    fun rssiFixtureCrcMatches() {
+        val text = Fixtures.file("rejects_rssi_reply_sample.txt").readText()
+        assertEquals(ConsoleReply.Frame(rssiFixtureLines()), ReplyAssembler().append(text.toByteArray()))
+    }
+
+    @Test
+    fun oldHeaderGivesNullRssi() {
+        assertEquals(listOf(null, null, null, null), RejectsReply.parse(fixtureLines()).rows.map { it.rssi })
+    }
+
+    @Test
+    fun rssiTextShowsDbm() {
+        assertEquals("-58 dBm", RejectsReply.rssiText(-58))
+        assertNull(RejectsReply.rssiText(null))
+    }
+
+    @Test
+    fun positiveRssiThrows() {
+        assertThrows(ParseException::class.java) { RejectsReply.parse(rssiReply("AA:00:00:00:00:02,ATC,FULL,1,5")) }
+    }
+
+    @Test
+    fun badRssiNumberThrows() {
+        for (bad in listOf("x", "", "-", "--5", "-129", "1.5", "-1000")) {
+            assertThrows(bad, ParseException::class.java) { RejectsReply.parse(rssiReply("AA:00:00:00:00:02,ATC,FULL,1,$bad")) }
+        }
+    }
+
+    @Test
+    fun rssiColumnCountMustMatchHeader() {
+        assertThrows(ParseException::class.java) { RejectsReply.parse(rssiReply("AA:00:00:00:00:02,ATC,FULL,1")) }
+        assertThrows(ParseException::class.java) { RejectsReply.parse(rssiReply("AA:00:00:00:00:02,ATC,FULL,1,-60,9")) }
+        assertThrows(ParseException::class.java) { RejectsReply.parse(reply("AA:00:00:00:00:02,ATC,FULL,1,-60")) }
+    }
 }

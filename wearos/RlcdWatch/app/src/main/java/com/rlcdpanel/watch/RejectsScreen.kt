@@ -44,8 +44,9 @@ object RejectsText {
     /** The last 5 characters of the MAC, for example `00:13`. */
     fun shortMac(mac: String): String = mac.takeLast(5)
 
-    /** `METER FULL x2`: format, reason and count. */
-    fun detail(row: RejectRow): String = "${row.format} ${row.reason.wire} x${row.count}"
+    /** `METER FULL x2 -58 dBm`: format, reason, count and the RSSI when the panel sent one. */
+    fun detail(row: RejectRow): String =
+        "${row.format} ${row.reason.wire} x${row.count}" + (RejectsReply.rssiText(row.rssi)?.let { " $it" } ?: "")
 }
 
 @Composable

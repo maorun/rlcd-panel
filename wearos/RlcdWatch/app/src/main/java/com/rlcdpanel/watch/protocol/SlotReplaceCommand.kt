@@ -35,9 +35,14 @@ object SlotReplaceCommand {
     fun canReplace(sensor: StatusSensor, config: PanelConfig): Boolean =
         sensor.index in MIN_SLOT..MAX_SLOT && config.values.isNotEmpty() && config.slotEnabled(sensor.index)
 
-    /** MACs of the last `REJECTS` read that a replace can take (`UNASSIGNED`, `FULL`, `WEAK`), uppercase, each once, in row order. */
+    /**
+     * MACs of the last `REJECTS` read that a replace can take (`UNASSIGNED`, `FULL`, `WEAK`), uppercase, each once.
+     * The strongest RSSI comes first, a row without an RSSI comes last, equal RSSI keeps the row order.
+     */
     fun candidates(log: RejectsLog?): List<String> =
-        log?.rows.orEmpty().filter { it.reason in REASONS && isValidMac(it.mac) }.map { it.mac.uppercase() }.distinct()
+        log?.rows.orEmpty().filter { it.reason in REASONS && isValidMac(it.mac) }
+            .sortedWith(compareBy<RejectRow> { it.rssi == null }.thenByDescending { it.rssi })
+            .map { it.mac.uppercase() }.distinct()
 
     fun confirmText(slot: Int, mac: String): String = "Platz $slot: Sensor ${mac.uppercase()} übernehmen?"
 
