@@ -4730,6 +4730,7 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - Scratch buffers of `SerialConsoleRunner` (`config_text`, `config_key_text`, `config_changed_*`, `spread_*`, `tail_buf`, `days_buf`, `status_text`, `config_scratch_buffers`, `verify_row_buffer`) live in the non-template namespace `SerialConsoleBuffers`.
 - This prevents duplicate buffer allocations across template instantiations (`SerialSink` and `BleChunkSink`), saving ~70 KB of static DRAM on the ESP32-S3 (internal DRAM usage drops from 76 % / 251.7 KB to 55 % / 181.9 KB, leaving 145.8 KB free heap for FreeRTOS, BLE controller and Wi-Fi).
 - Prevents early boot crash and reboot loop when Bluetooth controller initializes.
+- Safeguards: `scripts/flash-firmware.sh` checks compiler memory output and aborts if free DRAM is below 115 KB (`--self-test` and `--check-dram`); `tests/test_scripts.sh` verifies that no template class in `rlcd_panel` declares local static arrays.
 
 ## Calibration age in the Android calibration screen
 
