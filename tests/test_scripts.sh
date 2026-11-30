@@ -85,4 +85,76 @@ expect "dump-logs self-test fails for a wrong VERIFY CRC" "$([[ ${status} -eq 1 
 grep -q -- '--verify' "${DUMP}"
 expect "dump-logs usage lists --verify" "$?"
 
+# The self-test of flash-firmware.sh checks the minimum free DRAM safeguard.
+FLASH="${REPO_ROOT}/scripts/flash-firmware.sh"
+status=0
+out="$("${FLASH}" --self-test 2>&1)" || status=$?
+expect "flash-firmware self-test exit 0" "$([[ ${status} -eq 0 ]]; echo $?)"
+expect "flash-firmware self-test passed output" "$(grep -q 'flash-firmware self-test passed.' <<<"${out}"; echo $?)"
+
+# Exercise flash-firmware.sh --check-dram via argument and stdin pipe.
+status=0
+"${FLASH}" --check-dram "leaving 145784 bytes for local variables" >/dev/null 2>&1 || status=$?
+expect "flash-firmware --check-dram arg pass exit 0" "$([[ ${status} -eq 0 ]]; echo $?)"
+status=0
+"${FLASH}" --check-dram "leaving 75904 bytes for local variables" >/dev/null 2>&1 || status=$?
+expect "flash-firmware --check-dram arg fail exit 1" "$([[ ${status} -eq 1 ]]; echo $?)"
+status=0
+printf 'leaving 145784 bytes for local variables\n' | "${FLASH}" --check-dram - >/dev/null 2>&1 || status=$?
+expect "flash-firmware --check-dram stdin pass exit 0" "$([[ ${status} -eq 0 ]]; echo $?)"
+status=0
+printf 'leaving 75904 bytes for local variables\n' | "${FLASH}" --check-dram - >/dev/null 2>&1 || status=$?
+expect "flash-firmware --check-dram stdin fail exit 1" "$([[ ${status} -eq 1 ]]; echo $?)"
+
+# Verify that no template in rlcd_panel declares local static non-const arrays.
+# In templates, local static variables duplicate across every instantiation in BSS / DRAM.
+status=0
+bad_statics=$(python3 -c "
+import glob, re
+
+def check_file(path):
+    content = open(path).read()
+    content = re.sub(r'//.*', '', content)
+    content = re.sub(r'/\*[\s\S]*?\*/', '', content)
+    errors = []
+    for tmpl in re.finditer(r'template\s*<[^>]+>', content):
+        start = tmpl.end()
+        brace_pos = content.find('{', start)
+        if brace_pos == -1:
+            continue
+        depth = 1
+        pos = brace_pos + 1
+        while pos < len(content) and depth > 0:
+            if content[pos] == '{':
+                depth += 1
+            elif content[pos] == '}':
+                depth -= 1
+            pos += 1
+        body = content[brace_pos + 1 : pos - 1]
+        for line in body.splitlines():
+            line = line.strip()
+            if 'static' not in line:
+                continue
+            if re.search(r'\bstatic\s+(?:const\b|constexpr\b)', line):
+                continue
+            m = re.search(r'\bstatic\s+[^;={}()]+?\s+([A-Za-z0-9_]+)\s*\[[^\]]*\]', line)
+            if m:
+                errors.append(f'{path}: {m.group(0)}')
+    return errors
+
+all_errors = []
+for p in sorted(glob.glob('${REPO_ROOT}/rlcd_panel/*.h')):
+    errs = check_file(p)
+    if errs:
+        all_errors.extend(errs)
+
+if all_errors:
+    print('\n'.join(all_errors))
+    exit(1)
+" 2>&1) || status=$?
+if [[ ${status} -ne 0 ]]; then
+  echo "${bad_statics}" >&2
+fi
+expect "no static arrays in template classes" "$([[ ${status} -eq 0 ]]; echo $?)"
+
 exit "${fail}"

@@ -17857,6 +17857,22 @@ void testSerialVerifyReplySample() {
   assert(reply == verifyReply(name, 5, 2, "4"));
 }
 
+void testSerialConsoleBuffersSharedAcrossInstances() {
+  struct OtherSink {
+    bool send(const char*) { return true; }
+    bool put(const uint8_t*, size_t) { return true; }
+  };
+  using RunnerA = SerialConsoleRunner<FakeConsoleStorage, FakeSink>;
+  using RunnerB = SerialConsoleRunner<FakeConsoleStorage, OtherSink>;
+  // Scratch buffers must point to the same memory to avoid duplicate static DRAM allocations.
+  assert(RunnerA::configScratch(0) == RunnerB::configScratch(0));
+  assert(RunnerA::configScratch(1) == RunnerB::configScratch(1));
+  assert(sizeof(SerialConsoleBuffers::config_scratch_buffers[0]) == DeviceConfigParser::MAX_FILE_SIZE + 1);
+  assert(sizeof(SerialConsoleBuffers::tail_buf) == SdLogCodec::TAIL_BYTES);
+  assert(sizeof(SerialConsoleBuffers::days_buf) == SdLogCodec::DAYS_BYTES);
+  assert(sizeof(SerialConsoleBuffers::verify_row_buffer) == SdLogCodec::VERIFY_LINE_SIZE);
+}
+
 void testSerialReceptionParserAndGate() {
   SerialCommand cmd;
   assert(parseText("RECEPTION", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::RECEPTION);
@@ -32990,6 +33006,7 @@ int main() {
   testSerialVerifyFormats();
   testSerialVerifyFailures();
   testSerialVerifyReplySample();
+  testSerialConsoleBuffersSharedAcrossInstances();
   testSerialReceptionRows();
   testSerialReceptionFullWindowAndCrc();
   testSerialReceptionFixture();

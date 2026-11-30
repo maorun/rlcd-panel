@@ -49,6 +49,9 @@ jobs:
       - name: Self-test the dump-logs file name pattern
         run: ./scripts/dump-logs.sh --self-test
 
+      - name: Self-test the flash-firmware DRAM check
+        run: ./scripts/flash-firmware.sh --self-test
+
       - name: Self-test the install-watch-apk target resolution
         run: ./scripts/install-watch-apk.sh --self-test
 
@@ -203,5 +206,6 @@ jobs:
 
       # The profile in sketch.yaml installs esp32:esp32@3.3.12 from its index URL.
       # rlcd_panel/wifi_config.h is optional and not part of the checkout.
-      - name: Compile firmware
-        run: arduino-cli compile --profile rlcd_panel_s3 rlcd_panel
+      - name: Compile firmware and verify DRAM limit
+        run: |
+          arduino-cli compile --profile rlcd_panel_s3 rlcd_panel 2>&1 | tee /dev/stderr | ./scripts/flash-firmware.sh --check-dram -

@@ -4724,6 +4724,14 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - Tests: `testCalibrationAge` (key selection, every key of `DeviceConfigParser::KEYS` maps to one sensor: 4 onboard keys and 3 for each slot, parser, `BAD_ARG`, rule row and gate, `record`, an invalid RTC time without a write, `SET` and `SET COMMIT` stamps, a failed commit without a write, the reply against `calib_age_reply_sample.txt` with its CRC, an untrusted clock, a date in the future, an unreadable store and a short write), `testSerialHelpReply` (fixture), `testSerialHelpGateClosedWithoutRow`; `CalibrationAgeTests` and `ConsoleCommandTests` (macOS), `CalibrationAgeReplyTest` (Android phone, reads the same fixture).
 - Validation: the host tests (`246 firmware logic test suites`), `arduino-cli compile rlcd_panel` and `swift test` (1022 tests) pass locally; `swift test` needs `-Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing` on this host. The Android unit tests run only in CI (no local Android SDK). The NVS write and `CALIB AGE` on a board are not run: no board was connected.
 
+## Shared console scratch buffers (DRAM reduction)
+
+- **Code:** `SerialConsoleBuffers` and `SerialConsoleRunner` in `rlcd_panel/serial_console.h`, `testSerialConsoleBuffersSharedAcrossInstances` in `tests/test_firmware_logic.cpp`.
+- Scratch buffers of `SerialConsoleRunner` (`config_text`, `config_key_text`, `config_changed_*`, `spread_*`, `tail_buf`, `days_buf`, `status_text`, `config_scratch_buffers`, `verify_row_buffer`) live in the non-template namespace `SerialConsoleBuffers`.
+- This prevents duplicate buffer allocations across template instantiations (`SerialSink` and `BleChunkSink`), saving ~70 KB of static DRAM on the ESP32-S3 (internal DRAM usage drops from 76 % / 251.7 KB to 55 % / 181.9 KB, leaving 145.8 KB free heap for FreeRTOS, BLE controller and Wi-Fi).
+- Prevents early boot crash and reboot loop when Bluetooth controller initializes.
+- Safeguards: `scripts/flash-firmware.sh` checks compiler memory output and aborts if free DRAM is below 115 KB (`--self-test` and `--check-dram`); `tests/test_scripts.sh` verifies that no template class in `rlcd_panel` declares local static arrays.
+
 ## Calibration age in the Android calibration screen
 
 - The Android `CalibrationScreen` shows a section `Kalibrieralter` with one row for each sensor 0 to 10 from the `CALIB AGE` reply (`CalibrationText.ageLine`).

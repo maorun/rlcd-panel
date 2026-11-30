@@ -1847,6 +1847,23 @@ struct CalibrationAgeRecorder : CalibrationStamper {
   void forget(uint8_t sensor) override { store.clear(sensor); }
 };
 
+// Non-template scratch buffers for SerialConsoleRunner: prevents duplicate allocations across
+// template instantiations (SerialSink and BleChunkSink), saving ~73 KB of static DRAM on the ESP32-S3.
+namespace SerialConsoleBuffers {
+  inline char config_text[DeviceConfigText::MAX_SIZE + 16 + ConfigRejects::MAX_LINES * 48 + DeviceConfigWarnings::MAX_TEXT_SIZE];
+  inline char config_key_text[DeviceConfigText::MAX_SIZE];
+  inline char config_changed_active[DeviceConfigText::MAX_SIZE];
+  inline char config_changed_defaults[DeviceConfigText::MAX_SIZE];
+  inline char config_changed_reply[DeviceConfigText::MAX_SIZE + 40];
+  inline char spread_text[2048];
+  inline char spread_suggestions[1024];
+  inline char tail_buf[SdLogCodec::TAIL_BYTES];
+  inline char days_buf[SdLogCodec::DAYS_BYTES];
+  inline char status_text[3072];
+  inline char config_scratch_buffers[2][DeviceConfigParser::MAX_FILE_SIZE + 1];
+  inline char verify_row_buffer[SdLogCodec::VERIFY_LINE_SIZE];
+}
+
 template <typename Storage, typename Sink>
 class SerialConsoleRunner {
 public:
@@ -1861,7 +1878,7 @@ public:
   static void showConfig(Sink& sink, const DeviceConfig& config, bool from_sd,
                          const ConfigRejects& rejects = ConfigRejects{}) {
     // Static: 1.4 KB text buffer does not fit the default Arduino loopTask stack.
-    static char text[DeviceConfigText::MAX_SIZE + 16 + ConfigRejects::MAX_LINES * 48 + DeviceConfigWarnings::MAX_TEXT_SIZE];
+    auto& text = SerialConsoleBuffers::config_text;
     size_t len = DeviceConfigText::format(config, text, DeviceConfigText::MAX_SIZE);
     if (len == 0) {
       return;
@@ -1887,7 +1904,7 @@ public:
   // Sends one "<key>=<value>" line of the active configuration and its CRC32 line. The card stays untouched.
   // `key` is a key of DeviceConfigParser::KEYS. The text omits an empty name or MAC, so the value is then empty.
   static void showConfigKey(Sink& sink, const DeviceConfig& config, const char* key) {
-    static char text[DeviceConfigText::MAX_SIZE];
+    auto& text = SerialConsoleBuffers::config_key_text;
     const size_t len = DeviceConfigText::format(config, text, sizeof(text));
     if (len == 0) {
       return;
@@ -1914,9 +1931,9 @@ public:
   // Sends the keys whose value differs from the default DeviceConfig as "<key>=<value>" lines in KEYS order,
   // then "END CHANGED <N>" and the CRC32 line. An empty name or MAC has no text line and equals the default (the default config holds no name and no MAC).
   static void showConfigChanged(Sink& sink, const DeviceConfig& config) {
-    static char active[DeviceConfigText::MAX_SIZE];
-    static char defaults[DeviceConfigText::MAX_SIZE];
-    static char reply[DeviceConfigText::MAX_SIZE + 40];
+    auto& active = SerialConsoleBuffers::config_changed_active;
+    auto& defaults = SerialConsoleBuffers::config_changed_defaults;
+    auto& reply = SerialConsoleBuffers::config_changed_reply;
     const size_t active_len = DeviceConfigText::format(config, active, sizeof(active));
     const size_t default_len = DeviceConfigText::format(DeviceConfig{}, defaults, sizeof(defaults));
     if (active_len == 0 || default_len == 0) {
@@ -1994,9 +2011,9 @@ public:
       send(sink, "ERR BAD_REF\n");
       return;
     }
-    static char text[2048];
+    auto& text = SerialConsoleBuffers::spread_text;
     size_t len = static_cast<size_t>(snprintf(text, sizeof(text), "REFERENCE %s\n", names[reference]));
-    static char suggestions[1024];
+    auto& suggestions = SerialConsoleBuffers::spread_suggestions;
     suggestions[0] = '\0';
     size_t slen = 0;
     char usb_suggestion[40] = {0};
@@ -2659,8 +2676,8 @@ public:
       send(sink, "ERR NO_CARD\n");
       return;
     }
-    // Static: the buffer would use the whole loop task stack, and the console runs one command at a time.
-    static char buf[SdLogCodec::TAIL_BYTES];
+    // Shared: 16 KB read buffer does not fit the loop task stack.
+    auto& buf = SerialConsoleBuffers::tail_buf;
     SdLogCodec::TailSpan newer[SdLogCodec::TAIL_MAX_ROWS];
     SdLogCodec::TailSpan older[SdLogCodec::TAIL_MAX_ROWS];
     size_t newer_count = 0;
@@ -2777,8 +2794,8 @@ public:
       }
       return commas + 1;
     };
-    // static: the buffers would use the whole loop task stack
-    static char buf[SdLogCodec::DAYS_BYTES];
+    // shared: 16 KB read buffer does not fit the loop task stack
+    auto& buf = SerialConsoleBuffers::days_buf;
     struct Source {
       char path[SdLogCodec::MAX_PATH_SIZE];
       SdLogCodec::TailSpan spans[SdLogCodec::DAYS_MAX_ROWS];       // rows of the newer window (at the file end)
@@ -3304,8 +3321,8 @@ public:
         "slot6", "slot7", "slot8", "slot9", "slot10"};
     const DeviceConfig& cfg = *snap.config;
     const SwitchBotRegistry cal = snap.registry->calibrated(cfg.slot_temp_offset_c, cfg.slot_rh_offset_pct, cfg.slot_rh_gain);
-    // Static: buffer does not fit the default Arduino loopTask stack.
-    static char text[3072];
+    // Shared: buffer does not fit the default Arduino loopTask stack.
+    auto& text = SerialConsoleBuffers::status_text;
     size_t len = 0;
     for (size_t i = 0; i < ClimateHistory::SLOT_COUNT; ++i) {
       // A slot name follows the MAC of the sensor in the slot (reading, else fixed MAC), not the slot index.
@@ -4023,10 +4040,10 @@ public:
     char* data_;
   };
 
-  // One scratch buffer of the config commands (0 or 1). Static and shared by SET and SLOT REPLACE: 8 KB buffers do not fit
+  // One scratch buffer of the config commands (0 or 1). Shared by SET and SLOT REPLACE: 8 KB buffers do not fit
   // the 8 KB loop task stack, and a third static buffer overflows the DRAM segment. One console command runs at a time.
   static char* configScratch(size_t which) {
-    static char buffers[2][DeviceConfigParser::MAX_FILE_SIZE + 1];
+    auto& buffers = SerialConsoleBuffers::config_scratch_buffers;
     return buffers[which % 2];
   }
 
@@ -4599,8 +4616,8 @@ private:
       send(sink, "ERR NO_FILE\n");
       return;
     }
-    // Static: the line buffer would use much of the loop task stack, and the console runs one command at a time.
-    static char row_buffer[SdLogCodec::VERIFY_LINE_SIZE];
+    // Shared: the line buffer would use much of the loop task stack, and the console runs one command at a time.
+    auto& row_buffer = SerialConsoleBuffers::verify_row_buffer;
     SdLogCodec::RowVerifier verifier;
     if (!verifier.begin(name, row_buffer, sizeof(row_buffer))) {
       storage.closeLog();
