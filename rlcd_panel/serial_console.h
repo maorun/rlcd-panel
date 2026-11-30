@@ -1512,6 +1512,7 @@ struct SerialStatusSnapshot {
   uint16_t drift_tiles = 0;          // DriftLatch bits, bit 0 onboard, bits 1..10 slots
   uint16_t heat_tiles = 0;           // HeatLatch bits, bit 0 onboard, bits 1..10 slots
   uint16_t stuck_tiles = 0;          // StuckLatch bits, bit 0 onboard, bits 1..10 slots
+  uint16_t calib_due = 0;            // calibration due bits, bit 0 onboard, bits 1..10 slots
   NoiseHistory noise_history;        // RTC copy of the hourly noise levels
   NoiseBand noise_band = NoiseBand::QUIET; // RTC copy of the noise band latch
   DailyNoiseStats daily_noise;       // RTC copy of the noise summary of the current day
@@ -1813,6 +1814,28 @@ struct CalibrationAge {
     for (size_t s = 1; s < SENSOR_COUNT && s - 1 < slot_count; ++s) {
       if (slots != nullptr && slots[s - 1].valid) {
         mask |= static_cast<uint16_t>(1u << s);
+      }
+    }
+    return mask;
+  }
+
+  // Calibration due mask: bit s is set for each sensor of `reading_mask` whose date is more than `max_age_d` days old
+  // (an age equal to the limit is not due). 0 for limit 0, an untrusted `today`, a missing table, an unknown or
+  // impossible date and a sensor without a reading. Same age rule as SelfTestChecks::calibration.
+  static uint16_t dueMask(const uint32_t* dates, size_t count, const RtcTime& today, uint16_t reading_mask,
+                          uint16_t max_age_d) {
+    if (dates == nullptr || max_age_d == 0 || !trusted(today)) {
+      return 0;
+    }
+    const int64_t now_days = NtpTime::daysFromCivil(today.year, today.month, today.day);
+    uint16_t mask = 0;
+    for (size_t s = 0; s < count && s < SENSOR_COUNT; ++s) {
+      if (((reading_mask >> s) & 1u) == 0) {
+        continue;
+      }
+      const int64_t age = ageDays(dates[s], now_days);
+      if (age > static_cast<int64_t>(max_age_d)) {
+        mask = static_cast<uint16_t>(mask | (1u << s));
       }
     }
     return mask;
@@ -3690,7 +3713,7 @@ public:
     if (len >= sizeof(text)) {
       return;
     }
-    len += static_cast<size_t>(snprintf(text + len, sizeof(text) - len, "LATCH vent=%03x dry=%03x batlow=%03x stale=%03x wall=%03x window=%03x rxlow=%03x drift=%03x heat=%03x stuck=%03x\n",
+    len += static_cast<size_t>(snprintf(text + len, sizeof(text) - len, "LATCH vent=%03x dry=%03x batlow=%03x stale=%03x wall=%03x window=%03x rxlow=%03x drift=%03x heat=%03x stuck=%03x cal=%03x\n",
                                         static_cast<unsigned>(snap.ventilate_tiles & 0x7FFu),
                                         static_cast<unsigned>(snap.dry_tiles & 0x7FFu),
                                         static_cast<unsigned>(snap.sensor_battery_latch & 0x3FFu),
@@ -3700,7 +3723,8 @@ public:
                                         static_cast<unsigned>(snap.reception_low & 0x3FFu),
                                         static_cast<unsigned>(snap.drift_tiles & 0x7FFu),
                                         static_cast<unsigned>(snap.heat_tiles & 0x7FFu),
-                                        static_cast<unsigned>(snap.stuck_tiles & 0x7FFu)));
+                                        static_cast<unsigned>(snap.stuck_tiles & 0x7FFu),
+                                        static_cast<unsigned>(snap.calib_due & 0x7FFu)));
     if (len >= sizeof(text)) {
       return;
     }
