@@ -311,3 +311,41 @@ struct WeekChartView: View {
         }
     }
 }
+
+
+/// The `7 days` chart: temperature and humidity of one tile from `TelemetryHistory`. Sends no console command.
+struct SevenDayChartView: View {
+    let model: AppModel
+    let tileNames: [String]
+    private final class ViewState: ObservableObject { @Published var tile = 0 }
+    @StateObject private var state = ViewState()
+    private var tile: Int { state.tile }
+
+    var body: some View {
+        let _ = model.historyRevision
+        let samples = model.telemetryHistory.samples(forTile: tile)
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("7 days", selection: Binding(get: { state.tile }, set: { state.tile = $0 })) {
+                ForEach(0..<TelemetryFrame.totalTileCount, id: \.self) { i in
+                    Text(model.config?.name(forSlot: i) ?? tileNames[min(i, tileNames.count - 1)]).tag(i)
+                }
+            }
+            if samples.isEmpty {
+                Text("No data").font(.caption2).foregroundStyle(.secondary)
+            } else {
+                Text("Temperature (°C), 7 days").font(.caption).foregroundStyle(.secondary)
+                Chart(samples.filter { $0.temperatureC != nil }, id: \.time) {
+                    LineMark(x: .value("Time", $0.time), y: .value("°C", $0.temperatureC ?? 0))
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 110)
+                Text("Humidity (%RH), 7 days").font(.caption).foregroundStyle(.secondary)
+                Chart(samples.filter { $0.humidityPct != nil }, id: \.time) {
+                    LineMark(x: .value("Time", $0.time), y: .value("%RH", $0.humidityPct ?? 0))
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 110)
+            }
+        }
+    }
+}

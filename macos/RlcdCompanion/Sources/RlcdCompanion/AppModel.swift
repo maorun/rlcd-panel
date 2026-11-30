@@ -28,6 +28,10 @@ final class AppModel: ConsoleLinkDelegate {
     /// Local telemetry history (7 days), saved at most once a minute.
     private let logStore = TelemetryLogStore()
     var telemetryLog: TelemetryLog { logStore.log }
+    /// Seven days with one sample each 15 minutes for each tile of both frame pages.
+    private let historyStore = TelemetryHistoryStore()
+    var telemetryHistory: TelemetryHistory { historyStore.history }
+    private(set) var historyRevision = 0
     var events: [EventRow] = []
     /// The newest events for the menu bar, from `EVENTS 5`.
     var recentEvents = RecentEvents.empty
@@ -281,6 +285,7 @@ final class AppModel: ConsoleLinkDelegate {
             self.frameDate = Date()
             self.now = Date()
             self.rssi = r
+            if self.historyStore.record(f) { self.historyRevision += 1 }
             if f.page == 0 && self.logStore.record(f) { self.chartRows = self.logStore.log.downsampled(maxRows: 400) }
             self.publishWidgetSnapshot(merged)
             self.checkAlertNotifications(previous: prev, current: f)
