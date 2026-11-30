@@ -16,11 +16,15 @@ public struct RejectRow: Equatable, Identifiable {
     public let reason: RejectReason
     /// Rejected packets of the MAC in the last scan, 1 to 255.
     public let count: Int
+    /// Strongest RSSI of the MAC in dBm (-128 to -1), `nil` for the old header and for the firmware value 0 (no value).
+    public let rssi: Int?
 }
 
 /// Parsed `REJECTS` reply.
 public struct RejectsReply: Equatable {
     public static let header = "mac,format,reason,count"
+    /// Header of the reply with the strongest RSSI of each MAC.
+    public static let headerRssi = "mac,format,reason,count,rssi"
 
     /// What the user does to get a sensor accepted for the given reject reason.
     public static func advice(_ reason: RejectReason) -> String {
@@ -42,10 +46,14 @@ public struct RejectsReply: Equatable {
     /// MACs that the firmware dropped (`DROPPED,<N>` row), 0 without that row.
     public let dropped: Int
 
+    /// Text of the RSSI of a row, `-58 dBm`, `nil` without a value.
+    public static func rssiText(_ rssi: Int?) -> String? { rssi.map { "\($0) dBm" } }
+
     /// `lines` hold `BEGIN REJECTS`, the header and the rows.
     public static func parse(lines: [String]) throws -> RejectsReply {
         guard lines.first == "BEGIN REJECTS" else { throw ParseError.missingLine("BEGIN REJECTS") }
-        guard lines.count >= 2, lines[1] == header else { throw ParseError.missingLine(header) }
+        guard lines.count >= 2, lines[1] == header || lines[1] == headerRssi else { throw ParseError.missingLine(header) }
+        let columns = lines[1] == headerRssi ? 5 : 4
         var rows: [RejectRow] = []
         var dropped = 0
         var seenDropped = false
@@ -59,12 +67,17 @@ public struct RejectsReply: Equatable {
                 dropped = n
                 continue
             }
-            guard c.count == 4, SlotAssignment.isValidMac(c[0]), ScanReply.formats.contains(c[1]),
+            guard c.count == columns, SlotAssignment.isValidMac(c[0]), ScanReply.formats.contains(c[1]),
                   let reason = RejectReason(rawValue: c[2]), let count = plainInt(c[3]), (1...255).contains(count) else {
                 throw ParseError.badLine(line)
             }
             guard seen.insert(c[0].uppercased()).inserted else { throw ParseError.badLine(line) } // one row per MAC
-            rows.append(RejectRow(mac: c[0].uppercased(), format: c[1], reason: reason, count: count))
+            var rssi: Int?
+            if columns == 5 {
+                guard let value = plainInt(c[4]), (-128...0).contains(value) else { throw ParseError.badLine(line) }
+                rssi = value == 0 ? nil : value
+            }
+            rows.append(RejectRow(mac: c[0].uppercased(), format: c[1], reason: reason, count: count, rssi: rssi))
         }
         return RejectsReply(rows: rows, dropped: dropped)
     }

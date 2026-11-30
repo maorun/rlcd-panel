@@ -11,5 +11,6 @@ class RejectsTextTest {
         val row = RejectRow("AA:00:00:00:00:13", "METER", RejectReason.FULL, 2)
         assertEquals("00:13", RejectsText.shortMac(row.mac))
         assertEquals("METER FULL x2", RejectsText.detail(row))
+        assertEquals("METER FULL x2 -58 dBm", RejectsText.detail(row.copy(rssi = -58)))
     }
 }

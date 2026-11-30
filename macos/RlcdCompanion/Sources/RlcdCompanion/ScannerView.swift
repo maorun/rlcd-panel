@@ -123,6 +123,7 @@ struct ScannerView: View {
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 3))
                 Text(r.reason.rawValue)
                 Text("x\(r.count)").foregroundStyle(.secondary)
+                if let text = RejectsReply.rssiText(r.rssi) { Text(text).foregroundStyle(.secondary) }
                 Spacer()
                 switch r.reason {
                 case .full:

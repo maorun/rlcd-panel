@@ -53,6 +53,24 @@ class SlotReplaceCommandTest {
     }
 
     @Test
+    fun candidatesSortStrongestFirstAndNoRssiLast() {
+        val log = RejectsLog(
+            listOf(
+                RejectRow("AA:BB:CC:DD:EE:01", "WOIO", RejectReason.UNASSIGNED, 1, null),
+                RejectRow("AA:BB:CC:DD:EE:02", "WOIO", RejectReason.FULL, 1, -80),
+                RejectRow("AA:BB:CC:DD:EE:03", "WOIO", RejectReason.WEAK, 1, -45),
+                RejectRow("AA:BB:CC:DD:EE:04", "WOIO", RejectReason.UNASSIGNED, 1, -80),
+                RejectRow("AA:BB:CC:DD:EE:05", "WOIO", RejectReason.JUMP, 1, -30)
+            ),
+            0
+        )
+        assertEquals(
+            listOf("AA:BB:CC:DD:EE:03", "AA:BB:CC:DD:EE:02", "AA:BB:CC:DD:EE:04", "AA:BB:CC:DD:EE:01"),
+            SlotReplaceCommand.candidates(log)
+        )
+    }
+
+    @Test
     fun chipRules() {
         assertTrue(SlotReplaceCommand.canReplace(sensor(1), config))
         assertTrue(SlotReplaceCommand.canReplace(sensor(10), config))
