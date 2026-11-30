@@ -1578,6 +1578,8 @@ void setup() {
       Runner::batchBegin(sink, g_set_batch, nowMs(), transport); // RAM only: no card access, no state change
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET_ABORT) {
       Runner::batchAbort(sink, g_set_batch, transport);
+    } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CONFIG_BACKUP) {
+      Runner::showConfigBackup(console_storage, sink); // reads config.ini and config.bak only; mounts the card itself
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CONFIG_RESTORE) {
       RtcTime restore_now = g_rtc_time; // the wakeup time is old in a long USB session: read the clock again
       if (!g_rtc.readTime(restore_now)) {

@@ -35,7 +35,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add `EventText` tests in the three apps for detail `0x0000`, `0x0100` and an unknown transport byte (raw text). Run `swift test` in `macos/RlcdCompanion`, `gradle testDebugUnitTest` in both Android projects and `./scripts/check-protocol-sync.sh`.
   Rank: Score 32/40 (Use 4, Setup 8, Harmony 10, Safety 10, Effort S)
 
-- [ ] Console command CONFIG BACKUP with the keys that an undo changes
+- [x] Console command CONFIG BACKUP with the keys that an undo changes
   Area: feature, firmware, console, config
   Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialCommandRules`, `SerialConsoleRunner`), rlcd_panel/device_config.h (`DeviceConfigParser`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/config_backup_reply_sample.txt
   Goal: The user cannot see what `CONFIG RESTORE` will change. Add the console command `CONFIG BACKUP`. Parse `config.bak` and `config.ini` with `DeviceConfigParser`. Send `BEGIN CONFIG BACKUP`, the header `key,current,backup`, one row for each key of `KEYS` with a different value in `KEYS` order, `END CONFIG BACKUP <N>` and the `CRC32` line. Reply `ERR NO_BACKUP`, `ERR NO_CARD` or `ERR READ_FAILED`, and `ERR BAD_ARG` for extra text. The command reads only and mounts the card itself. Add the `SerialCommandRules` row (`ble` 1, `write` 0, `card` 1).

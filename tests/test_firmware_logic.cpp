@@ -12537,6 +12537,157 @@ void testConfigBackupAndRestore() {
   }
 }
 
+// ---- Console command CONFIG BACKUP ----
+static std::string configBackupOutput(const std::string& current, const std::string& backup, bool has_bak = true) {
+  FakeConsoleStorage st;
+  FakeSink sink;
+  st.has_config = true;
+  st.config_text = current;
+  st.has_bak = has_bak;
+  st.bak_text = backup;
+  TestRunner::showConfigBackup(st, sink);
+  return sink.out;
+}
+
+void testSerialConfigBackup() {
+  SerialCommand cmd;
+  assert(parseText("CONFIG BACKUP", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::CONFIG_BACKUP);
+  assert(parseText("CONFIG BACKUPX", cmd) != SerialParseStatus::OK);
+  assert(parseText("CONFIG BACKUP 1", cmd) == SerialParseStatus::BAD_ARG);
+  assert(parseText("CONFIG BACKUP ", cmd) == SerialParseStatus::BAD_ARG);
+  assert(parseText("CONFIG RESTORE", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::CONFIG_RESTORE);
+  parseText("CONFIG BACKUP", cmd);
+  const SerialCommandRule* rule = SerialCommandRules::find(cmd);
+  assert(rule != nullptr && rule->ble == 1 && !rule->write && rule->card);
+  for (uint8_t level = 0; level < 3; ++level) {
+    assert(std::string(BleConsoleBridge::gate(cmd, level)).empty());
+  }
+  // two changed keys: two rows in KEYS order (temp_offset_c comes before mold_alert_limit_rh)
+  {
+    const std::string out = configBackupOutput("mold_alert_limit_rh=65\ntemp_offset_c=-1.5\n", "mold_alert_limit_rh=70\ntemp_offset_c=-1.9\n");
+    const size_t crc_at = out.rfind("CRC32 ");
+    assert(crc_at != std::string::npos);
+    const std::string body = out.substr(0, crc_at);
+    assert(out.substr(crc_at) == crcLineOf(body));
+    assert(body == "BEGIN CONFIG BACKUP\nkey,current,backup\ntemp_offset_c,-1.5,-1.9\nmold_alert_limit_rh,65,70\nEND CONFIG BACKUP 2\n");
+  }
+  // a key that only one file sets: the other side shows the default (wake_interval_s default 60)
+  {
+    const std::string out = configBackupOutput("mold_alert_limit_rh=65\n", "mold_alert_limit_rh=70\nwake_interval_s=30\n");
+    assert(out.find("\nmold_alert_limit_rh,65,70\nwake_interval_s,60,30\nEND CONFIG BACKUP 2\n") != std::string::npos);
+  }
+  // equal files: no row
+  {
+    const std::string out = configBackupOutput("wake_interval_s=30\n", "wake_interval_s=30\n");
+    assert(out.find("END CONFIG BACKUP 0\n") != std::string::npos && out.find("key,current,backup\nEND") != std::string::npos);
+  }
+  // a key without a line in the text (an empty name or MAC) gives an empty field
+  {
+    const std::string out = configBackupOutput("slot1_mac=AA:BB:CC:DD:EE:FF\nslot1_name=BAD\n", "");
+    const std::string body = out.substr(0, out.rfind("CRC32 "));
+    // KEYS order: slot1_name (index 19) comes before slot1_mac (index 22)
+    assert(body == "BEGIN CONFIG BACKUP\nkey,current,backup\nslot1_name,BAD,\nslot1_mac,AA:BB:CC:DD:EE:FF,\nEND CONFIG BACKUP 2\n");
+  }
+  // missing backup, no card, failed read: an error line and no change
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=30\n";
+    TestRunner::showConfigBackup(st, sink);
+    assert(sink.out == "ERR NO_BACKUP\n" && st.config_text == "wake_interval_s=30\n" && st.mounts == 1 && st.unmounts == 1);
+  }
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.card = false;
+    TestRunner::showConfigBackup(st, sink);
+    assert(sink.out == "ERR NO_CARD\n");
+  }
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    st.fail_bak_read = true;
+    TestRunner::showConfigBackup(st, sink);
+    assert(sink.out == "ERR READ_FAILED\n" && st.unmounts == 1);
+  }
+  // a missing config.ini counts as the default config; a failed or oversized config read gives ERR READ_FAILED
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    TestRunner::showConfigBackup(st, sink);
+    assert(sink.out.find("\nwake_interval_s,60,30\nEND CONFIG BACKUP 1\n") != std::string::npos && !st.has_config);
+  }
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=90\n";
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    st.fail = FakeConsoleStorage::Fail::READ;
+    TestRunner::showConfigBackup(st, sink);
+    assert(sink.out == "ERR READ_FAILED\n" && st.mounts == 1 && st.unmounts == 1);
+  }
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text.assign(DeviceConfigParser::MAX_FILE_SIZE + 50, '#');
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    TestRunner::showConfigBackup(st, sink);
+    assert(sink.out == "ERR READ_FAILED\n" && st.unmounts == 1);
+  }
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=90\n";
+    st.has_bak = true;
+    st.bak_text.assign(DeviceConfigParser::MAX_FILE_SIZE + 50, '#');
+    TestRunner::showConfigBackup(st, sink);
+    assert(sink.out == "ERR READ_FAILED\n" && st.unmounts == 1 && st.bak_text.size() == DeviceConfigParser::MAX_FILE_SIZE + 50);
+  }
+  // read only: both files and the write counters stay
+  {
+    FakeConsoleStorage st;
+    FakeSink sink;
+    st.has_config = true;
+    st.config_text = "wake_interval_s=90\n";
+    st.has_bak = true;
+    st.bak_text = "wake_interval_s=30\n";
+    TestRunner::showConfigBackup(st, sink);
+    assert(st.config_text == "wake_interval_s=90\n" && st.bak_text == "wake_interval_s=30\n" && st.bak_writes == 0 && st.restores == 0 && !st.has_tmp);
+  }
+  // the buffers shared with CONFIG CHANGED and SET leave no stale text behind
+  {
+    FakeSink changed_sink;
+    DeviceConfig cfg;
+    cfg.wake_interval_s = 90;
+    TestRunner::showConfigChanged(changed_sink, cfg);
+    assert(changed_sink.out.find("wake_interval_s=90\n") != std::string::npos);
+    const std::string out = configBackupOutput("mold_alert_limit_rh=65\ntemp_offset_c=-1.5\n", "mold_alert_limit_rh=70\n");
+    assert(out.find("wake_interval_s") == std::string::npos);
+    assert(out.find("\ntemp_offset_c,-1.5,-1.9\nmold_alert_limit_rh,65,70\n") != std::string::npos);
+  }
+  // fixture
+  {
+    const std::string out = configBackupOutput("mold_alert_limit_rh=65\ntemp_offset_c=-1.5\n", "mold_alert_limit_rh=70\n");
+    std::string here = __FILE__;
+    const size_t cut = here.rfind("tests/");
+    const std::string root = cut == std::string::npos ? std::string() : here.substr(0, cut);
+    std::ifstream in(root + "tests/fixtures/config_backup_reply_sample.txt", std::ios::binary);
+    assert(in.good());
+    const std::string fixture((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    assert(out == fixture);
+  }
+}
+
 void testSerialSetConfigFlow() {
   SerialCommand cmd;
   assert(parseText("SET wake_interval_s=90", cmd) == SerialParseStatus::OK);
@@ -17470,7 +17621,7 @@ void testSerialHelpTableMatchesParser() {
     // the card flag is exact: the commands that mount the card in execute() or in the sketch
     const bool mounts_card = r.kind == SerialCommandKind::LIST || r.kind == SerialCommandKind::INFO ||
                              r.kind == SerialCommandKind::DUMP || r.kind == SerialCommandKind::SET ||
-                             r.kind == SerialCommandKind::SLOT_REPLACE || r.kind == SerialCommandKind::CONFIG_RESTORE || r.kind == SerialCommandKind::SET_COMMIT || r.kind == SerialCommandKind::SELFTEST ||
+                             r.kind == SerialCommandKind::SLOT_REPLACE || r.kind == SerialCommandKind::CONFIG_RESTORE || r.kind == SerialCommandKind::CONFIG_BACKUP || r.kind == SerialCommandKind::SET_COMMIT || r.kind == SerialCommandKind::SELFTEST ||
                              r.kind == SerialCommandKind::TAIL || r.kind == SerialCommandKind::DAYS ||
                              r.kind == SerialCommandKind::VERIFY;
     assert(r.card == mounts_card);
@@ -17482,7 +17633,7 @@ void testSerialHelpGateClosedWithoutRow() {
   assert(none.kind == SerialCommandKind::NONE);
   assert(std::string(BleConsoleBridge::gate(none, 1)).empty());
   SerialCommand unknown;
-  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::CONFIG_RESTORE) + 1); // a kind without a row
+  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::CONFIG_BACKUP) + 1); // a kind without a row
   assert(SerialCommandRules::find(unknown) == nullptr);
   for (uint8_t level = 0; level < 3; ++level) {
     assert(std::string(BleConsoleBridge::gate(unknown, level)) == "ERR NOT_OVER_BLE\n");
@@ -33064,6 +33215,7 @@ testSerialSetParser();
 testDeviceConfigEditor();
 testSerialSetConfigFlow();
 testConfigBackupAndRestore();
+testSerialConfigBackup();
 testSerialSetBatch();
 testSerialConfigRoundTrip();
 testSerialConfigRejectedLines();

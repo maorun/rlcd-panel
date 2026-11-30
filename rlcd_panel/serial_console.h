@@ -41,7 +41,7 @@ private:
   uint32_t crc_ = 0xFFFFFFFFU;
 };
 
-enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE, CONFIG_RESTORE };
+enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE, CONFIG_RESTORE, CONFIG_BACKUP };
 
 enum class SerialParseStatus : uint8_t {
   OK = 0,
@@ -140,6 +140,7 @@ struct SerialCommandRules {
       {"REBOOT", "REBOOT", SerialCommandKind::REBOOT, false, 0, false, false},
       {"CALIB AGE", "CALIB AGE", SerialCommandKind::CALIB_AGE, false, 1, false, false},
       {"CONFIG RESTORE", "CONFIG RESTORE", SerialCommandKind::CONFIG_RESTORE, false, 2, true, true},
+      {"CONFIG BACKUP", "CONFIG BACKUP", SerialCommandKind::CONFIG_BACKUP, false, 1, false, true},
   };
   static constexpr size_t COUNT = sizeof(ROWS) / sizeof(ROWS[0]);
 
@@ -773,6 +774,14 @@ public:
           return SerialParseStatus::BAD_ARG;
         }
         out.kind = SerialCommandKind::CONFIG_RESTORE;
+        return SerialParseStatus::OK;
+      }
+      if (key_len >= 6 && memcmp(key, "BACKUP", 6) == 0) {
+        // "CONFIG BACKUP": no key starts with BACKUP, so any further text is an argument error
+        if (key_len != 6) {
+          return SerialParseStatus::BAD_ARG;
+        }
+        out.kind = SerialCommandKind::CONFIG_BACKUP;
         return SerialParseStatus::OK;
       }
       if (memchr(key, ' ', key_len) != nullptr) {
@@ -1862,6 +1871,7 @@ namespace SerialConsoleBuffers {
   inline char status_text[3072];
   inline char config_scratch_buffers[2][DeviceConfigParser::MAX_FILE_SIZE + 1];
   inline char verify_row_buffer[SdLogCodec::VERIFY_LINE_SIZE];
+  inline DeviceConfig config_backup_parsed;
 }
 
 template <typename Storage, typename Sink>
@@ -1934,6 +1944,7 @@ public:
     auto& active = SerialConsoleBuffers::config_changed_active;
     auto& defaults = SerialConsoleBuffers::config_changed_defaults;
     auto& reply = SerialConsoleBuffers::config_changed_reply;
+    const size_t reply_cap = sizeof(reply);
     const size_t active_len = DeviceConfigText::format(config, active, sizeof(active));
     const size_t default_len = DeviceConfigText::format(DeviceConfig{}, defaults, sizeof(defaults));
     if (active_len == 0 || default_len == 0) {
@@ -1954,14 +1965,14 @@ public:
       if (a == nullptr) {
         continue;
       }
-      const int n = snprintf(reply + reply_len, sizeof(reply) - reply_len, "%.*s\n", static_cast<int>(a_len), a);
-      if (n < 0 || reply_len + static_cast<size_t>(n) + 32 > sizeof(reply)) {
+      const int n = snprintf(reply + reply_len, reply_cap - reply_len, "%.*s\n", static_cast<int>(a_len), a);
+      if (n < 0 || reply_len + static_cast<size_t>(n) + 32 > reply_cap) {
         return;
       }
       reply_len += static_cast<size_t>(n);
       ++count;
     }
-    reply_len += static_cast<size_t>(snprintf(reply + reply_len, sizeof(reply) - reply_len, "END CHANGED %u\n", count));
+    reply_len += static_cast<size_t>(snprintf(reply + reply_len, reply_cap - reply_len, "END CHANGED %u\n", count));
     SerialCrc32 crc;
     crc.update(reinterpret_cast<const uint8_t*>(reply), reply_len);
     if (!put(sink, reinterpret_cast<const uint8_t*>(reply), reply_len)) {
@@ -4137,6 +4148,93 @@ public:
     return true;
   }
 
+  // Console CONFIG BACKUP: compares /sdcard/config.ini with /sdcard/config.bak and sends the keys that CONFIG RESTORE would change.
+  // Reply "BEGIN CONFIG BACKUP", the header "key,current,backup", one row for each key of DeviceConfigParser::KEYS with a different
+  // value in KEYS order (the text of CONFIG; an empty name or MAC, or a key without a line, gives an empty field), "END CONFIG BACKUP <N>"
+  // and the CRC32 line. "ERR NO_CARD", "ERR NO_BACKUP" (no config.bak), "ERR READ_FAILED" (a read failed or a file is too large).
+  // Reads only: no write, no RTC state change, no event. A missing config.ini counts as the default config. Mounts and unmounts the card itself.
+  static void showConfigBackup(Storage& storage, Sink& sink) {
+    if (!storage.mount()) {
+      send(sink, "ERR NO_CARD\n");
+      return;
+    }
+    char* const backup = configScratch(1);
+    char* const current = configScratch(0);
+    size_t backup_len = 0;
+    size_t current_len = 0;
+    bool has_backup = false;
+    bool has_current = false;
+    const bool read_ok =
+        storage.readBackup(backup, DeviceConfigParser::MAX_FILE_SIZE + 1, backup_len, has_backup) &&
+        (!has_backup || storage.readConfig(current, DeviceConfigParser::MAX_FILE_SIZE + 1, current_len, has_current));
+    storage.unmount();
+    if (!read_ok || backup_len > DeviceConfigParser::MAX_FILE_SIZE || current_len > DeviceConfigParser::MAX_FILE_SIZE) {
+      send(sink, "ERR READ_FAILED\n");
+      return;
+    }
+    if (!has_backup) {
+      send(sink, "ERR NO_BACKUP\n");
+      return;
+    }
+    DeviceConfig& parsed = SerialConsoleBuffers::config_backup_parsed; // one shared config: each text is formatted before the next parse
+    // The raw backup text is parsed first and formatted into a static buffer; the raw current text is then parsed and
+    // formatted over the raw backup buffer, which is no longer needed.
+    char* const backup_text = SerialConsoleBuffers::config_changed_active; // CONFIG CHANGED never runs at the same time
+    char* const current_text = backup;
+    // Rejected lines are not reported here: a line the parser rejects keeps its default, like at the load of the file.
+    DeviceConfigParser::parse(backup, backup_len, parsed);
+    const size_t backup_text_len = DeviceConfigText::format(parsed, backup_text, DeviceConfigText::MAX_SIZE);
+    DeviceConfigParser::parse(current, current_len, parsed);
+    const size_t current_text_len = DeviceConfigText::format(parsed, current_text, DeviceConfigText::MAX_SIZE);
+    if (current_text_len == 0 || backup_text_len == 0) {
+      send(sink, "ERR READ_FAILED\n");
+      return;
+    }
+    SerialCrc32 crc;
+    bool sent = true;
+    auto emit = [&](const char* data, size_t n) {
+      crc.update(reinterpret_cast<const uint8_t*>(data), n);
+      sent = sent && put(sink, reinterpret_cast<const uint8_t*>(data), n);
+    };
+    static const char HEADER[] = "BEGIN CONFIG BACKUP\nkey,current,backup\n";
+    emit(HEADER, sizeof(HEADER) - 1);
+    unsigned count = 0;
+    for (size_t i = 0; sent && i < DeviceConfigParser::KEY_COUNT; ++i) {
+      const char* key = DeviceConfigParser::KEYS[i];
+      size_t c_len = 0;
+      size_t b_len = 0;
+      const char* c = findKeyLine(current_text, current_text_len, key, c_len);
+      const char* b = findKeyLine(backup_text, backup_text_len, key, b_len);
+      if (c_len == b_len && (c_len == 0 || memcmp(c, b, c_len) == 0)) {
+        continue;
+      }
+      const size_t key_len = strlen(key);
+      // a line is "<key>=<value>": the value starts after the equal sign; no line gives an empty value
+      const char* c_val = c_len > key_len ? c + key_len + 1 : "";
+      const size_t c_val_len = c_len > key_len ? c_len - key_len - 1 : 0;
+      const char* b_val = b_len > key_len ? b + key_len + 1 : "";
+      const size_t b_val_len = b_len > key_len ? b_len - key_len - 1 : 0;
+      char row[320];
+      const int n = snprintf(row, sizeof(row), "%s,%.*s,%.*s\n", key, static_cast<int>(c_val_len), c_val,
+                             static_cast<int>(b_val_len), b_val);
+      if (n < 0 || static_cast<size_t>(n) >= sizeof(row)) {
+        send(sink, "ERR READ_FAILED\n"); // cannot happen with the valid values of the parser; the host sees an error and no CRC32 line
+        return;
+      }
+      emit(row, static_cast<size_t>(n));
+      ++count;
+    }
+    char end[40];
+    const int end_len = snprintf(end, sizeof(end), "END CONFIG BACKUP %u\n", count);
+    emit(end, static_cast<size_t>(end_len));
+    if (!sent) {
+      return;
+    }
+    char line[24];
+    snprintf(line, sizeof(line), "CRC32 %08lx\n", static_cast<unsigned long>(crc.value()));
+    send(sink, line);
+  }
+
   // Console SLOT REPLACE <N> <MAC>: writes slot<N>_mac and the default offsets and gain of the slot to /sdcard/config.ini in
   // one file write. `apply(const char* text, size_t len)` runs after the new file is in place and takes the new config over
   // (PersistentState::replaceSlotByUser); the reply "OK SLOT REPLACE <N>" follows it. "ERR DUPLICATE_MAC" when the file gives
@@ -4446,7 +4544,7 @@ public:
         command.kind == SerialCommandKind::DAYS || command.kind == SerialCommandKind::RECEPTION ||
         command.kind == SerialCommandKind::ALERTS || command.kind == SerialCommandKind::HELP ||
         command.kind == SerialCommandKind::REBOOT || command.kind == SerialCommandKind::CALIB_AGE ||
-        command.kind == SerialCommandKind::CONFIG_RESTORE) {
+        command.kind == SerialCommandKind::CONFIG_RESTORE || command.kind == SerialCommandKind::CONFIG_BACKUP) {
       return;
     }
     if (!storage.mount()) {
@@ -4493,6 +4591,7 @@ public:
       case SerialCommandKind::REBOOT:
       case SerialCommandKind::CALIB_AGE:
       case SerialCommandKind::CONFIG_RESTORE:
+      case SerialCommandKind::CONFIG_BACKUP:
       case SerialCommandKind::VERSION:
       case SerialCommandKind::SET:
       case SerialCommandKind::SET_BEGIN:
