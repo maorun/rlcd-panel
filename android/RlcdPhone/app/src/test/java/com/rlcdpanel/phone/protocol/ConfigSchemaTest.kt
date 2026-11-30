@@ -73,6 +73,13 @@ class ConfigSchemaTest {
     }
 
     @Test
+    fun rssiLowDbmAcceptsOffAndMinus100ToMinus70() {
+        for (ok in listOf("0", "-100", "-85", "-70")) assertNull("rssi_low_dbm=$ok", ConfigSchema.validate("rssi_low_dbm", ok))
+        for (bad in listOf("-101", "-69", "5", "x", "")) assertNotNull("rssi_low_dbm=$bad", ConfigSchema.validate("rssi_low_dbm", bad))
+        assertEquals("0", ConfigSchema.entry("rssi_low_dbm")!!.defaultValue)
+    }
+
+    @Test
     fun receptionLowPctAcceptsOffAndThirtyToEighty() {
         assertNull(ConfigSchema.validate("reception_low_pct", "0"))
         assertNull(ConfigSchema.validate("reception_low_pct", "30"))

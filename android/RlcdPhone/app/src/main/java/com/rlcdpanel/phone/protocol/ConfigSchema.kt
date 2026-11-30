@@ -107,6 +107,7 @@ object ConfigSchema {
         add(e("stuck_alert_h", c, "h", "Show the F badge on a tile whose hourly samples stay unchanged for this many hours while new packets arrive. 0 is off."))
         add(e("boot_display_mode", c, "", "Select the first view after a power-on. 0 is dashboard, 1 stats, 2 diagnostics, 4 climate chart, 5 week chart. 3 (spectrum) is not allowed because it needs the microphone. A timer or KEY wakeup keeps the current view."))
         add(e("calib_max_age_d", c, "d", "Calibration age limit. The SELFTEST row calib fails above it and the CAL line of the diagnostics view turns inverted. 0 is off."))
+        add(e("rssi_low_dbm", c, "dBm", "Show the R badge also when the mean RSSI of 12 or more received scans of a slot falls below this value. The badge releases 5 dB above it. 0 is off."))
         add(e("heat_alert_limit_c", c, "°C", "Start the heat alert at this feels-like temperature. 0 is off."))
         add(e("dry_alert_limit_rh", c, "%RH", "Show the dry air badge at or below this humidity. 0 is off."))
         add(e("window_drop_c", c, "°C", "Show the W badge on a tile that falls by this temperature within 15 minutes. 0 is off. The badge ends when the tile rises by half the limit or after 2 hours."))

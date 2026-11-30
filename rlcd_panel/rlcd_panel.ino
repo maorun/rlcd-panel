@@ -1507,7 +1507,7 @@ void setup() {
       }
     }
     g_state.recordStaleChanges(g_rtc_time, nowMs(), config().staleTimeoutMs());
-    g_state.recordReceptionChanges(g_rtc_time, config().reception_low_pct);
+    g_state.recordReceptionChanges(g_rtc_time, config().reception_low_pct, config().rssi_low_dbm);
     portEXIT_CRITICAL(&g_registry_mux);
     cycle.advance();
   }

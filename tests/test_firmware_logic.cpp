@@ -912,7 +912,7 @@ void testBatteryOffsetMv() {
   bad[pos] = 0xD3; bad[pos + 1] = 0xFE; // -301 mV
   seal();
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   memcpy(bad, buf, sizeof(bad));
   bad[4] = 33; // old state version without the offset
   seal();
@@ -1352,7 +1352,7 @@ void testComfortZone() {
   assert(memcmp(ok_fb.data(), cold_fb.data(), RLCD_BUFFER_SIZE) != 0);
 
   // No RTC state change
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
 }
 
 void testAbsHumidityStats() {
@@ -1381,7 +1381,7 @@ void testAbsHumidityStats() {
   assert(strcmp(text, "AH 8.6G") == 0);
   DashboardView::formatAbsHumidity(text, sizeof(text), SwitchBotReading{}, now);
   assert(strcmp(text, "AH --") == 0);
-  assert(PowerManager::STATE_VERSION == 93); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 94); // no RTC state change
 
   // Rendering: right edge at x = 392, line y + 54, no overlap with the widest record text
   BatteryReading battery;
@@ -1629,7 +1629,7 @@ void testFeelsLikeStats() {
   DashboardView::renderSensorStats(dashed, battery, slots, MAX_SWITCHBOT_SENSORS, "12:00", now, false, nullptr,
                                    nullptr, &config);
   assert(memcmp(fb.data(), dashed.data(), RLCD_BUFFER_SIZE) != 0);
-  assert(PowerManager::STATE_VERSION == 93); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 94); // no RTC state change
 }
 
 void testReceptionStats() {
@@ -1868,7 +1868,7 @@ void testMoldHoursStats() {
     }
     assert(i == 2 ? !differs : differs); // empty slot shows "MOLD --" in both renders
   }
-  assert(PowerManager::STATE_VERSION == 93); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 94); // no RTC state change
 }
 
 void testDashboardStatsDryHours() {
@@ -1989,7 +1989,7 @@ void testDashboardStatsDryHours() {
       assert(plain.getPixel(x, y) == plain_off.getPixel(x, y)); // nullptr config and limit 0 draw no DRY text
     }
   }
-  assert(PowerManager::STATE_VERSION == 93); // no RTC state change
+  assert(PowerManager::STATE_VERSION == 94); // no RTC state change
 }
 
 void testDashboardClimateLine() {
@@ -2345,7 +2345,7 @@ void testBleSignalStrength() {
   PersistentState back;
   assert(PowerManager::deserialize(buf, sizeof(buf), back));
   assert(back.registry.slot(0).rssi == -75);
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   uint8_t old[PowerManager::SERIALIZED_SIZE];
   memcpy(old, buf, sizeof(buf));
   old[4] = 18;
@@ -3243,7 +3243,7 @@ void testRecordsPersistence() {
   memcpy(old, buf, sizeof(old));
   old[4] = 13;
   reseal(old);
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   assert(!PowerManager::deserialize(old, sizeof(old), out));
 }
 
@@ -3886,7 +3886,7 @@ void testNoiseHistoryPersistence() {
   }
 
   // The previous state version gives a clean start
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   uint8_t old[PowerManager::SERIALIZED_SIZE];
   memcpy(old, buf, sizeof(old));
   old[4] = 8;
@@ -6130,7 +6130,7 @@ void testNtpStatePersistence() {
   PersistentState d;
   assert(!d.ntp.has_attempted && NtpSchedule::due(d.ntp, 0, 24));
   // The previous format (version 4) is rejected, even with a valid CRC
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   buf[4] = 4;
   uint32_t crc = PowerManager::crc32(buf, sizeof(buf) - 4);
   for (int i = 0; i < 4; ++i) buf[sizeof(buf) - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
@@ -6868,9 +6868,9 @@ void testDeviceConfigRtcRoundTrip() {
       {55, 51},  // slot 10 RH gain above range
       {55, 0xCD}, // slot 10 RH gain below range
       {140, 2},  // invalid character in the onboard name
-      {PowerManager::CONFIG_SIZE - 14 - PowerManager::REJECTS_SIZE - 2 - 1, 2}, // unknown flag bit
-      {PowerManager::CONFIG_SIZE - 14 - PowerManager::REJECTS_SIZE - 1, 4}, // slot_enabled_mask bit 10 set
-      {PowerManager::CONFIG_SIZE - 14 - PowerManager::REJECTS_SIZE - 1, 0x80}, // slot_enabled_mask bit 15 set
+      {PowerManager::CONFIG_SIZE - 15 - PowerManager::REJECTS_SIZE - 2 - 1, 2}, // unknown flag bit
+      {PowerManager::CONFIG_SIZE - 15 - PowerManager::REJECTS_SIZE - 1, 4}, // slot_enabled_mask bit 10 set
+      {PowerManager::CONFIG_SIZE - 15 - PowerManager::REJECTS_SIZE - 1, 0x80}, // slot_enabled_mask bit 15 set
   };
   for (const Corrupt& c : cases) {
     memcpy(bad, buf, sizeof(bad));
@@ -6957,7 +6957,7 @@ void testShtc3HumidityOffset() {
   assert(PowerManager::serialize(s, buf, sizeof(buf)));
   PersistentState r;
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && approxEqual(r.config.rh_offset_pct, -4.25f));
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   buf[4] = 16;
   const uint32_t crc = PowerManager::crc32(buf, sizeof(buf) - 4);
   for (int i = 0; i < 4; ++i) buf[sizeof(buf) - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
@@ -7164,7 +7164,7 @@ void testSlotCalibrationOffsets() {
     assert(r.config.slot_temp_offset_c[i] == s.config.slot_temp_offset_c[i]);
     assert(r.config.slot_rh_offset_pct[i] == s.config.slot_rh_offset_pct[i]);
   }
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   uint8_t old[PowerManager::SERIALIZED_SIZE];
   memcpy(old, buf, sizeof(old));
   old[4] = 17;
@@ -7354,7 +7354,7 @@ void testSensorNames() {
   assert(DeviceConfigText::format(defaults, text, sizeof(text)) > 0 && strstr(text, "_name") == nullptr);
 
   // RTC round trip, state version 21, and rejection of a corrupt name
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   PersistentState s;
   s.config = round;
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
@@ -9424,7 +9424,7 @@ void testStatsPageRenderAndState() {
   assert(memcmp(a.data(), base.data(), St7305Framebuffer::BYTE_COUNT) != 0);
 
   // RTC state: the page byte round-trips, 2 is rejected, and the old version 50 is rejected
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   PersistentState st;
   st.stats_page = 1;
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
@@ -9492,7 +9492,7 @@ void testClimateChartKeyHandling() {
 }
 
 void testClimateChartRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   PersistentState s;
   s.mode = DisplayMode::CLIMATE_CHART;
   s.chart_sensor = 5;
@@ -10023,7 +10023,7 @@ void testWeekHistoryInvalidTimeSkipsShift() {
 }
 
 void testWeekChartRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   const ClimateHistory history = weekKnownHistory();
   PersistentState s;
   s.mode = DisplayMode::WEEK_CHART;
@@ -11948,7 +11948,7 @@ void testSerialConfigLineFormat() {
   assert(text.find("\ntemp_unit=C\n") != std::string::npos);
   assert(text.find("\nrh_gain=1.000\n") != std::string::npos && text.find("\nslot10_rh_gain=1.000\n") != std::string::npos);
   assert(text.find("\nslot1_enabled=1\n") != std::string::npos && text.find("\nslot10_enabled=1\n") != std::string::npos);
-  assert(lines == 87);
+  assert(lines == 88);
   assert(text.find("wifi") == std::string::npos && text.find("ssid") == std::string::npos &&
          text.find("pass") == std::string::npos);
   // Too small a buffer gives 0 and an empty string
@@ -13095,7 +13095,7 @@ void testChimeRepeat() {
   assert(AlertEvaluator::repeatableBits(static_cast<uint8_t>(ALERT_FREEZER | ALERT_CHARGE_FULL)) == ALERT_FREEZER);
 
   // RTC round trip: stamp, key and state version
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   PersistentState st;
   st.last_chime_ms = 0xFFFFFF00u;
   st.config.chime_repeat_h = 24;
@@ -13239,7 +13239,7 @@ void testSlotRelease() {
   bad[pos] = 169;
   seal();
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   memcpy(bad, buf, sizeof(bad));
   bad[4] = 34; // old state version without the key
   seal();
@@ -13350,7 +13350,7 @@ void testNightWakeInterval() {
   bad[pos] = 0x09; bad[pos + 1] = 0x07; // 1801 s: above range
   seal();
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   memcpy(bad, buf, sizeof(bad));
   bad[4] = 35; // old state version without the key
   seal();
@@ -13373,7 +13373,7 @@ void testSerialConfigRoundTrip() {
   assert(source_at != std::string::npos);
   DeviceConfig back;
   const ConfigParseResult result = DeviceConfigParser::parse(sink.out.data(), source_at, back);
-  assert(result.file_ok && result.rejected == 0 && result.keys_set == 87);
+  assert(result.file_ok && result.rejected == 0 && result.keys_set == 88);
   assert(back.ble_console == 2 && sink.out.find("\nble_console=2\n") != std::string::npos);
   assert(back.heat_alert_limit_c == 33 && sink.out.find("\nheat_alert_limit_c=33\n") != std::string::npos);
   assert(back.battery_offset_mv == -120 && back.temp_unit == 'F' && back.chime_repeat_h == 12);
@@ -14428,7 +14428,7 @@ void testAutoAssignMinRssi() {
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && r.config.auto_assign_min_rssi == -70 &&
          r.registry.minAssignRssi() == -70);
   // The byte sits at the end of the config trailer; a value outside the range is rejected with a valid CRC
-  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 14;
+  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 15;
   assert(buf[pos] == static_cast<uint8_t>(-70));
   for (const int8_t bad_value : {static_cast<int8_t>(-101), static_cast<int8_t>(-39), static_cast<int8_t>(5)}) {
     uint8_t bad[PowerManager::SERIALIZED_SIZE];
@@ -15300,7 +15300,7 @@ void testAwakeStatsStatusLine() {
 }
 
 void testAwakeStatsRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   assert(PowerManager::AWAKE_SIZE == 6);
   PersistentState s;
   for (int i = 0; i < 9; ++i) s.awake.record(4000 + 100 * static_cast<uint32_t>(i));
@@ -15361,7 +15361,7 @@ void testAwakeStatsRtcRoundTrip() {
 }
 
 void testShtc3RtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   PersistentState s;
   s.shtc3.nack = 513;
   s.shtc3.short_reads = 65535;
@@ -17502,7 +17502,7 @@ void testRejectLogState() {
   bad[4] = 91;
   seal(bad);
   assert(!PowerManager::deserialize(bad, sizeof(bad), out));
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
 }
 
 void testRejectLogMixedReasonMerge() {
@@ -21014,7 +21014,7 @@ void testRhGainCorrection() {
 void testRhGainConfigKeys() {
   DeviceConfig cfg;
   assert(cfg.rh_gain == 1.0f && cfg.slot_rh_gain[4] == 1.0f && cfg.isDefault());
-  assert(DeviceConfigParser::KEY_COUNT == 108);
+  assert(DeviceConfigParser::KEY_COUNT == 109);
   const char* ok_text = "rh_gain=0.9\nslot1_rh_gain=1.1\nslot5_rh_gain=1.05\n";
   ConfigParseResult r = DeviceConfigParser::parse(ok_text, strlen(ok_text), cfg);
   assert(r.rejected == 0 && r.keys_set == 3);
@@ -21393,7 +21393,7 @@ void testNoiseAlertConfigKey() {
   assert(kept.noise_alert_limit_db == 80 && r.rejected == 1 && r.keys_set == 1);
   // Three distinct keys count as three
   parseText("temp_offset_c=1\nnoise_alert_limit_db=60\nlog_retention_months=3\n", &r);
-  assert(r.keys_set == 3 && DeviceConfigParser::KEY_COUNT == 108); // grows with each new key
+  assert(r.keys_set == 3 && DeviceConfigParser::KEY_COUNT == 109); // grows with each new key
   // valid() and isDefault() cover the new field
   DeviceConfig c;
   assert(c.isDefault() && c.valid());
@@ -23199,10 +23199,10 @@ void testSlotMacRtcRoundTrip() {
   const uint8_t other[6] = {1, 2, 3, 4, 5, 6};
   assert(!r.registry.upsert(macReading(other)));
   assert(r.registry.upsert(macReading(MAC_C)) && memcmp(r.registry.slot(2).mac, MAC_C, 6) == 0);
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
 
   // A valid checksum with the same MAC in two keys is rejected
-  const size_t mac_pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 10 - 1 - 1 - 1 - PowerManager::REJECTS_SIZE - 2 - 1 - PowerManager::MACS_SIZE;
+  const size_t mac_pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 11 - 1 - 1 - 1 - PowerManager::REJECTS_SIZE - 2 - 1 - PowerManager::MACS_SIZE;
   uint8_t bad[PowerManager::SERIALIZED_SIZE];
   memcpy(bad, buf, sizeof(bad));
   memcpy(bad + mac_pos + 6, MAC_A, 6);
@@ -24156,7 +24156,7 @@ void testSensorBatteryLatchRtcRoundTrip() {
     }
   }
   // The version is increased
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   // Corrupt records: latch bit above bit 4, flag byte above 7, limit above 50, old version
   st.sensor_battery_latch = 1;
   st.alert_mask = ALERT_NONE;
@@ -24379,7 +24379,7 @@ void testSensorStaleMinConfig() {
 
   // RTC round trip, corrupt values and the version bump
   PersistentState st;
-  assert(st.config.sensor_stale_min == 30 && PowerManager::STATE_VERSION == 93);
+  assert(st.config.sensor_stale_min == 30 && PowerManager::STATE_VERSION == 94);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState out;
   for (uint16_t v : {uint16_t(5), uint16_t(30), uint16_t(240)}) {
@@ -24464,7 +24464,7 @@ void testDisplayInvert() {
 
   // RTC round trip, corrupt value and version bump
   PersistentState st;
-  assert(st.config.display_invert == 0 && PowerManager::STATE_VERSION == 93);
+  assert(st.config.display_invert == 0 && PowerManager::STATE_VERSION == 94);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState out;
   for (uint8_t v : {uint8_t(0), uint8_t(1)}) {
@@ -24603,7 +24603,7 @@ void testClimateAlertTiles() {
 
   // RTC round trip, corrupt value and the old state version
   PersistentState st;
-  assert(st.config.climate_alert_tiles == 2047 && PowerManager::STATE_VERSION == 93);
+  assert(st.config.climate_alert_tiles == 2047 && PowerManager::STATE_VERSION == 94);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState out;
   for (uint16_t v : {uint16_t(0), uint16_t(5), uint16_t(63), uint16_t(2047)}) {
@@ -24864,7 +24864,7 @@ void testSdCardStatus() {
   assert(sample.substr(crc_at) == std::string("CRC32 ") + crc_text + "\n");
 
   // RTC round trip, a corrupt status byte and the old state version
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   PersistentState st;
   st.setSdStatus(SdStatus::FULL, 4242);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
@@ -24922,7 +24922,7 @@ void testSdCardStatus() {
 }
 
 void testEventLog() {
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   const RtcTime t1 = localTime(2026, 11, 14, 9, 30);
   const RtcTime bad_time{}; // invalid
   // Empty ring and one event
@@ -25322,7 +25322,7 @@ void testConfigSetEvents() {
   }
   // BLE: first and last key, transport in the high byte
   const size_t last = DeviceConfigParser::KEY_COUNT - 1;
-  const struct { size_t index; const char* value; } cases[] = {{0, "-1.0"}, {last, "100"}};
+  const struct { size_t index; const char* value; } cases[] = {{0, "-1.0"}, {last, "-80"}};
   for (const auto& c : cases) {
     SerialCommand set;
     const std::string line = std::string("SET ") + DeviceConfigParser::KEYS[c.index] + "=" + c.value;
@@ -25482,7 +25482,7 @@ void testMoldAlertDelayConfig() {
   assert(PowerManager::serialize(st, buf, sizeof(buf)));
   PersistentState r;
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && r.config.mold_alert_delay_h == 7);
-  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 13;
+  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 14;
   assert(buf[pos] == 7 && buf[pos + 1] == 50);
   uint8_t bad[PowerManager::SERIALIZED_SIZE];
   memcpy(bad, buf, sizeof(bad));
@@ -25748,7 +25748,7 @@ void testWallDryAirEvents() {
 
 void testSensorDriftLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_DRIFT) == 26, "SENSOR_DRIFT is event 26");
-  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 93);
+  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 94);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_DRIFT)) == "SENSOR_DRIFT");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 25; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -26133,7 +26133,7 @@ void testSensorDriftLatch() {
 
 void testHeatLatch() {
   static_assert(static_cast<uint8_t>(EventCode::HEAT_TILE) == 27, "HEAT_TILE is event 27");
-  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 93);
+  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 94);
   assert(std::string(SdLogCodec::eventName(EventCode::HEAT_TILE)) == "HEAT_TILE");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 27; t1.hour = 14; t1.minute = 0; t1.second = 0;
@@ -26291,7 +26291,7 @@ void testHeatLatch() {
 
 void testWindowLatchRtcRoundTrip() {
   PersistentState st;
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   assert(st.config.window_drop_c == 0.0f && st.window_tiles == 0 && st.window_anchors.ref[0] == WindowLatch::NO_REF);
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   PersistentState r;
@@ -26565,7 +26565,7 @@ void testWallLatchLogic() {
 }
 
 void testWallTilesRtcAndPreview() {
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   PersistentState st;
   uint8_t buf[PowerManager::SERIALIZED_SIZE];
   st.wall_tiles = 0x403;
@@ -27074,7 +27074,7 @@ void testCalibMaxAgeD() {
   assert(!badcfg.valid());
 
   // RTC round trip of the two bytes (little-endian), and a corrupt value behind a valid checksum is rejected
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   for (uint16_t v : {uint16_t(0), uint16_t(90), uint16_t(365), uint16_t(730)}) {
     PersistentState st;
     st.config.calib_max_age_d = v;
@@ -27234,7 +27234,7 @@ void testBootDisplayMode() {
   assert(PowerManager::serialize(st, buf, sizeof(buf)));
   PersistentState back;
   assert(PowerManager::deserialize(buf, sizeof(buf), back) && back.config.boot_display_mode == 5);
-  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 3; // the two calib_max_age_d bytes follow it
+  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 4; // the two calib_max_age_d bytes follow it
   assert(buf[pos] == 5);
   for (uint8_t v : {3, 6, 255}) {
     uint8_t bad[PowerManager::SERIALIZED_SIZE];
@@ -27245,12 +27245,12 @@ void testBootDisplayMode() {
     PersistentState probe;
     assert(!PowerManager::deserialize(bad, sizeof(bad), probe));
   }
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
 }
 
 void testStuckLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_STUCK) == 28, "SENSOR_STUCK is event 28");
-  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 93 && DeviceConfigParser::KEY_COUNT == 108);
+  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 94 && DeviceConfigParser::KEY_COUNT == 109);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_STUCK)) == "SENSOR_STUCK");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 28; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -27421,7 +27421,7 @@ void testStuckLatch() {
     // serialize clamps nothing: a stored bad value must fail the read
     PersistentState valid_state;
     assert(PowerManager::serialize(valid_state, bytes, sizeof(bytes)));
-    const size_t cfg_pos2 = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 4;
+    const size_t cfg_pos2 = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 5;
     bytes[cfg_pos2] = v;
     resign(bytes);
     PersistentState out;
@@ -27520,7 +27520,7 @@ void testStuckBadge() {
 
 void testScanFaultEvents() {
   assert(static_cast<uint8_t>(EventCode::SCAN_FAULT) == 21 && EventRing::MAX_CODE == 29);
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   RtcTime t;
   t.valid = true;
   t.year = 2026;
@@ -27778,7 +27778,7 @@ void testSlotStaleEvents() {
 // SPREAD QUICK: 5-minute means on USB power, 12 samples for each sensor, console reply equal to SPREAD
 void testQuickSpread() {
   static_assert(QuickSpread::SAMPLES == 12 && QuickSpread::WINDOW_MS == 300000UL, "12 samples of 5 minutes");
-  assert(PowerManager::STATE_VERSION == 93 && PowerManager::QUICK_SPREAD_SIZE == QuickSpread::SERIALIZED_SIZE);
+  assert(PowerManager::STATE_VERSION == 94 && PowerManager::QUICK_SPREAD_SIZE == QuickSpread::SERIALIZED_SIZE);
   int16_t t[QuickSpread::SENSORS] = {};
   int16_t h[QuickSpread::SENSORS] = {};
   const auto set = [&](size_t i, int16_t tt, int16_t hh) { t[i] = tt; h[i] = hh; };
@@ -28157,6 +28157,119 @@ void testReceptionLowPctLatch() {
   assert(z.reception_low == 0 && z.events.size() == 1);
 }
 
+void testRssiLowDbmConfig() {
+  DeviceConfig cfg;
+  auto parse = [&](const char* text) { return DeviceConfigParser::parse(text, strlen(text), cfg); };
+  parse("");
+  assert(cfg.rssi_low_dbm == 0 && cfg.isDefault() && cfg.valid());
+  assert(strcmp(DeviceConfigParser::KEYS[DeviceConfigParser::KEY_COUNT - 1], "rssi_low_dbm") == 0);
+  assert(parse("rssi_low_dbm=-100\n").keys_set == 1 && cfg.rssi_low_dbm == -100 && !cfg.isDefault());
+  assert(parse("rssi_low_dbm=-70\n").keys_set == 1 && cfg.rssi_low_dbm == -70);
+  assert(parse("rssi_low_dbm=0\n").keys_set == 1 && cfg.rssi_low_dbm == 0);
+  for (const char* bad : {"rssi_low_dbm=-101\n", "rssi_low_dbm=-69\n", "rssi_low_dbm=5\n", "rssi_low_dbm=x\n", "rssi_low_dbm=\n"}) {
+    parse("");
+    auto r = parse(bad);
+    assert(r.keys_set == 0 && r.rejected == 1 && cfg.rssi_low_dbm == 0);
+  }
+  assert(DeviceConfigParser::checkSetting("rssi_low_dbm", 12, "-80", 3) == DeviceConfigParser::SettingCheck::OK);
+  assert(DeviceConfigParser::checkSetting("rssi_low_dbm", 12, "-60", 3) == DeviceConfigParser::SettingCheck::BAD_VALUE);
+  cfg.rssi_low_dbm = -60;
+  assert(!cfg.valid());
+  cfg.rssi_low_dbm = -85;
+  char text[DeviceConfigText::MAX_SIZE];
+  assert(DeviceConfigText::format(cfg, text, sizeof(text)) > 0 && strstr(text, "\nrssi_low_dbm=-85\n") != nullptr);
+  DeviceConfig back;
+  assert(DeviceConfigParser::parse(text, strlen(text), back).rejected == 0 && back.rssi_low_dbm == -85);
+  // RTC round trip and a corrupt value
+  PersistentState st;
+  st.config.rssi_low_dbm = -85;
+  uint8_t buf[PowerManager::SERIALIZED_SIZE];
+  assert(PowerManager::serialize(st, buf, sizeof(buf)));
+  PersistentState r;
+  assert(PowerManager::deserialize(buf, sizeof(buf), r) && r.config.rssi_low_dbm == -85);
+  st.config.rssi_low_dbm = -50;
+  assert(PowerManager::serialize(st, buf, sizeof(buf)));
+  assert(!PowerManager::deserialize(buf, sizeof(buf), r));
+  assert(PowerManager::STATE_VERSION == 94);
+}
+
+void testRssiLowDbmLatch() {
+  RtcTime t1;
+  t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 30; t1.hour = 9; t1.minute = 0; t1.second = 0;
+  SwitchBotReading rd;
+  rd.valid = true;
+  memset(rd.mac, 0, 6);
+  rd.mac[5] = 1;
+  rd.temperature_c = 20.0f;
+  rd.humidity_pct = 50.0f;
+  rd.battery_pct = 80;
+  // One slot: `scans` counted scans, the newest `received` of them got a packet, each with `dbm`.
+  auto load = [&](PersistentState& st, uint8_t scans, uint8_t received, int8_t dbm) {
+    int8_t rssi[ReceptionHistory::WINDOW] = {};
+    uint32_t mask = 0;
+    for (uint8_t age = 0; age < received; ++age) {
+      mask |= 1u << age;
+      rssi[age] = dbm;
+    }
+    assert(st.reception.restore(0, mask, scans));
+    assert(st.reception.restoreRssi(0, rssi));
+  };
+  // the limit: a mean equal to the limit gives no badge, one dBm below sets it
+  PersistentState a;
+  assert(a.registry.upsert(rd));
+  load(a, 24, 24, -75);
+  a.recordReceptionChanges(t1, 50, -75);
+  assert(a.reception_low == 0 && a.events.size() == 0);
+  load(a, 24, 24, -76);
+  a.recordReceptionChanges(t1, 50, -75);
+  assert(a.reception_low == 1 && a.events.size() == 1 && a.events.at(0).detail == 0x0101);
+  // the release margin: 5 dB above the limit; -71 holds, -70 releases
+  load(a, 24, 24, -71);
+  a.recordReceptionChanges(t1, 50, -75);
+  assert(a.reception_low == 1 && a.events.size() == 1);
+  load(a, 24, 24, -70);
+  a.recordReceptionChanges(t1, 50, -75);
+  assert(a.reception_low == 0 && a.events.size() == 2 && a.events.at(1).detail == 0x0001);
+  // limit 0: a weak signal gives no badge (the old rule)
+  PersistentState z;
+  assert(z.registry.upsert(rd));
+  load(z, 24, 24, -95);
+  z.recordReceptionChanges(t1, 50, 0);
+  z.recordReceptionChanges(t1);
+  assert(z.reception_low == 0 && z.events.size() == 0);
+  // fewer than 12 received scans: no signal rule (11 of 24 is 45 %, above the rate limit 30)
+  PersistentState f;
+  assert(f.registry.upsert(rd));
+  load(f, 24, 11, -95);
+  f.recordReceptionChanges(t1, 30, -75);
+  assert(f.reception_low == 0 && f.events.size() == 0);
+  load(f, 24, 12, -95);
+  f.recordReceptionChanges(t1, 30, -75);
+  assert(f.reception_low == 1 && f.events.size() == 1);
+  // the rate keeps the bit: a good signal does not release a low rate
+  load(f, 24, 14, -60); // 58 %: between the rate limit 50 and the release 70
+  f.recordReceptionChanges(t1, 50, -75);
+  assert(f.reception_low == 1 && f.events.size() == 1);
+  // the signal keeps the bit: a good rate does not release a weak signal
+  PersistentState g;
+  assert(g.registry.upsert(rd));
+  load(g, 24, 24, -80);
+  g.recordReceptionChanges(t1, 50, -75);
+  assert(g.reception_low == 1);
+  load(g, 24, 24, -73);
+  g.recordReceptionChanges(t1, 50, -75);
+  assert(g.reception_low == 1 && g.events.size() == 1);
+  // rate limit 0 with a signal limit: only the signal rule works
+  PersistentState o;
+  assert(o.registry.upsert(rd));
+  load(o, 24, 12, -90);
+  o.recordReceptionChanges(t1, 0, -75);
+  assert(o.reception_low == 1 && o.events.size() == 1);
+  load(o, 24, 12, -60);
+  o.recordReceptionChanges(t1, 0, -75);
+  assert(o.reception_low == 0 && o.events.size() == 2);
+}
+
 void testReceptionLowEvents() {
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 24; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -28475,7 +28588,7 @@ void testTempUnitRtcRoundTrip() {
   // The unit byte follows the night wake interval in the config trailer
   const size_t cfg_pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - PowerManager::CONFIG_SIZE;
   assert(buf[cfg_pos + 36] == 'C');
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
 }
 
 // ---- BLE telemetry broadcast (BleTelemetryCodec, ble_broadcast_enabled) ----
@@ -28906,7 +29019,7 @@ void testBleBroadcastRtcRoundTrip() {
   assert(PowerManager::serialize(s, buf, sizeof(buf)));
   PersistentState r;
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && r.config.ble_broadcast_enabled == 1);
-  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 10 -
+  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 11 -
                          1 - 1 - 1 - 1 - PowerManager::REJECTS_SIZE - 2 - PowerManager::MACS_SIZE - PowerManager::NAMES_SIZE - 2 * DeviceConfig::SLOT_COUNT * 4 - 4 - (1 + DeviceConfig::SLOT_COUNT) - 1 - 1 - 1 - 1 - 1;
   assert(buf[pos] == 1);
   auto seal = [](uint8_t* b) {
@@ -28924,7 +29037,7 @@ void testBleBroadcastRtcRoundTrip() {
   bad[4] = 43; // old state version without the key
   seal(bad);
   assert(!PowerManager::deserialize(bad, sizeof(bad), r));
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
 }
 
 
@@ -29014,7 +29127,7 @@ void testBleConsoleRtcRoundTrip() {
   assert(PowerManager::serialize(s, buf, sizeof(buf)));
   PersistentState r;
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && r.config.ble_console == 2);
-  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 10 -
+  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 11 -
                         1 - 1 - 1 - 1 - PowerManager::REJECTS_SIZE - 2 - PowerManager::MACS_SIZE - PowerManager::NAMES_SIZE - 2 * DeviceConfig::SLOT_COUNT * 4 - 4 - (1 + DeviceConfig::SLOT_COUNT) - 1 - 1 - 1 - 1;
   assert(buf[pos] == 2);
   auto seal = [](uint8_t* b) {
@@ -29032,7 +29145,7 @@ void testBleConsoleRtcRoundTrip() {
   bad[4] = 44; // old state version without the key
   seal(bad);
   assert(!PowerManager::deserialize(bad, sizeof(bad), r));
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
 }
 
 void testBleConsoleGate() {
@@ -29389,7 +29502,7 @@ void testStatusChimeSnoozeLine() {
 }
 
 void testSnoozeRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 93 && PowerManager::SNOOZE_SIZE == 6);
+  assert(PowerManager::STATE_VERSION == 94 && PowerManager::SNOOZE_SIZE == 6);
   PersistentState st;
   assert(st.snooze.minutes == 0 && st.snooze.start_ms == 0); // a power-on sets both to 0
   st.snooze.start(0x12345678u, 720);
@@ -30399,7 +30512,7 @@ void testFrameRefreshPatternInvalidates() {
 }
 
 void testFrameRefreshRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   assert(PowerManager::FRAME_SIZE == 5);
   PersistentState s;
   s.frame.recordFlush(0xDEADBEEFU);
@@ -30642,7 +30755,7 @@ void testTileLayoutsDifferByCount() {
 void testFiveSlotConfigKeys() {
   DeviceConfig cfg;
   assert(DeviceConfig::SLOT_COUNT == 10 && MAX_SWITCHBOT_SENSORS == 10 && ClimateHistory::SLOT_COUNT == 11);
-  assert(DeviceConfigParser::KEY_COUNT == 108);
+  assert(DeviceConfigParser::KEY_COUNT == 109);
   const char* text =
       "slot4_name=GARAGE\nslot5_name=ATTIC 2\nslot4_mac=AA:BB:CC:DD:EE:04\nslot5_mac=aa:bb:cc:dd:ee:05\n"
       "outdoor_slot=5\nclimate_alert_tiles=63\n";
@@ -30738,7 +30851,7 @@ void testFiveSlotRegistryAndFixedMac() {
 }
 
 void testFiveSlotRtcRoundTrip() {
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(PowerManager::STATE_VERSION == 94);
   PersistentState s;
   DeviceConfig cfg;
   strcpy(cfg.slot_name[3], "GARAGE");
@@ -32615,7 +32728,7 @@ void testDryAlertDelayConfig() {
   assert(DeviceConfigParser::parse(text, strlen(text), back).rejected == 0 && back.dry_alert_delay_h == 5);
   assert(DeviceConfigParser::checkSetting("dry_alert_delay_h", 17, "4", 1) == DeviceConfigParser::SettingCheck::OK);
   assert(DeviceConfigParser::checkSetting("dry_alert_delay_h", 17, "13", 2) == DeviceConfigParser::SettingCheck::BAD_VALUE);
-  assert(DeviceConfigParser::KEY_COUNT == 108 && std::string(DeviceConfigParser::KEYS[98]) == "dry_alert_delay_h");
+  assert(DeviceConfigParser::KEY_COUNT == 109 && std::string(DeviceConfigParser::KEYS[98]) == "dry_alert_delay_h");
   // RTC round trip: the byte follows reception_low_pct
   PersistentState st;
   st.config.mold_alert_delay_h = 3;
@@ -32625,7 +32738,7 @@ void testDryAlertDelayConfig() {
   assert(PowerManager::serialize(st, buf, sizeof(buf)));
   PersistentState r;
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && r.config.dry_alert_delay_h == 7);
-  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 13;
+  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 14;
   assert(buf[pos] == 3 && buf[pos + 1] == 45 && buf[pos + 2] == 7);
   // A corrupt value is rejected, also with a valid checksum
   uint8_t bad[PowerManager::SERIALIZED_SIZE];
@@ -32728,7 +32841,7 @@ void testJumpLimitConfig() {
   assert(DeviceConfigParser::checkSetting("jump_limit_c", 12, "10.0", 4) == DeviceConfigParser::SettingCheck::OK);
   assert(DeviceConfigParser::checkSetting("jump_limit_c", 12, "2.5", 3) == DeviceConfigParser::SettingCheck::BAD_VALUE);
   assert(DeviceConfigParser::checkSetting("jump_limit_rh", 13, "51", 2) == DeviceConfigParser::SettingCheck::BAD_VALUE);
-  assert(DeviceConfigParser::KEY_COUNT == 108 && std::string(DeviceConfigParser::KEYS[99]) == "jump_limit_c" &&
+  assert(DeviceConfigParser::KEY_COUNT == 109 && std::string(DeviceConfigParser::KEYS[99]) == "jump_limit_c" &&
          std::string(DeviceConfigParser::KEYS[100]) == "jump_limit_rh");
 
   // A jump of 9.0 C passes at once with jump_limit_c=10.0.
@@ -32787,7 +32900,7 @@ void testJumpLimitConfig() {
   r.registry.upsert(jumpReading(29.0f, 50, 3000));
   assert(r.registry.upsert(jumpReading(37.0f, 90, 3500)) && !r.registry.hasPending(0));
   // The two bytes follow dry_alert_delay_h: tenths of jump_limit_c, then jump_limit_rh.
-  const size_t tail = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 10;
+  const size_t tail = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 11;
   assert(buf[tail] == 100 && buf[tail + 1] == 0);
   // A trailer byte outside the range is rejected, also with a valid checksum.
   auto reseal = [](uint8_t* b) {
@@ -32929,8 +33042,8 @@ void testHeatAlertDelayConfig() {
   assert(DeviceConfigParser::parse(text, strlen(text), back).rejected == 0 && back.heat_alert_delay_h == 5);
   assert(DeviceConfigParser::checkSetting("heat_alert_delay_h", 18, "4", 1) == DeviceConfigParser::SettingCheck::OK);
   assert(DeviceConfigParser::checkSetting("heat_alert_delay_h", 18, "13", 2) == DeviceConfigParser::SettingCheck::BAD_VALUE);
-  assert(DeviceConfigParser::KEY_COUNT == 108 && std::string(DeviceConfigParser::KEYS[103]) == "heat_alert_delay_h");
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(DeviceConfigParser::KEY_COUNT == 109 && std::string(DeviceConfigParser::KEYS[103]) == "heat_alert_delay_h");
+  assert(PowerManager::STATE_VERSION == 94);
   // RTC round trip: the byte follows drift_limit_rh
   PersistentState st;
   st.config.heat_alert_delay_h = 6;
@@ -32939,7 +33052,7 @@ void testHeatAlertDelayConfig() {
   assert(PowerManager::serialize(st, buf, sizeof(buf)));
   PersistentState r;
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && r.config.heat_alert_delay_h == 6);
-  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 5;
+  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 6;
   assert(buf[pos - 1] == 6);
   // A corrupt value is rejected, also with a valid checksum
   buf[pos - 1] = 13;
@@ -33063,8 +33176,8 @@ void testFreezeAlertDelayConfig() {
   assert(DeviceConfigParser::parse(text, strlen(text), back).rejected == 0 && back.freeze_alert_delay_h == 5);
   assert(DeviceConfigParser::checkSetting("freeze_alert_delay_h", 20, "4", 1) == DeviceConfigParser::SettingCheck::OK);
   assert(DeviceConfigParser::checkSetting("freeze_alert_delay_h", 20, "13", 2) == DeviceConfigParser::SettingCheck::BAD_VALUE);
-  assert(DeviceConfigParser::KEY_COUNT == 108 && std::string(DeviceConfigParser::KEYS[104]) == "freeze_alert_delay_h");
-  assert(PowerManager::STATE_VERSION == 93);
+  assert(DeviceConfigParser::KEY_COUNT == 109 && std::string(DeviceConfigParser::KEYS[104]) == "freeze_alert_delay_h");
+  assert(PowerManager::STATE_VERSION == 94);
   // RTC round trip: the byte is the last byte of the config trailer, after heat_alert_delay_h
   PersistentState st;
   st.config.freeze_alert_delay_h = 7;
@@ -33073,7 +33186,7 @@ void testFreezeAlertDelayConfig() {
   assert(PowerManager::serialize(st, buf, sizeof(buf)));
   PersistentState r;
   assert(PowerManager::deserialize(buf, sizeof(buf), r) && r.config.freeze_alert_delay_h == 7 && r.config.heat_alert_delay_h == 6);
-  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 5;
+  const size_t pos = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 6;
   assert(buf[pos] == 7 && buf[pos - 1] == 6);
   // A corrupt value is rejected, also with a valid checksum
   buf[pos] = 13;
@@ -33116,7 +33229,7 @@ void testDriftLimitConfig() {
   assert(DeviceConfigParser::checkSetting("drift_limit_c", 13, "0.2", 3) == DeviceConfigParser::SettingCheck::BAD_VALUE);
   assert(DeviceConfigParser::checkSetting("drift_limit_c", 13, "2.1", 3) == DeviceConfigParser::SettingCheck::BAD_VALUE);
   assert(DeviceConfigParser::checkSetting("drift_limit_rh", 14, "2.3", 3) == DeviceConfigParser::SettingCheck::BAD_VALUE);
-  assert(DeviceConfigParser::KEY_COUNT == 108 && std::string(DeviceConfigParser::KEYS[101]) == "drift_limit_c" &&
+  assert(DeviceConfigParser::KEY_COUNT == 109 && std::string(DeviceConfigParser::KEYS[101]) == "drift_limit_c" &&
          std::string(DeviceConfigParser::KEYS[102]) == "drift_limit_rh");
 
   // The defaults give the old limits and the old release limits.
@@ -33185,7 +33298,7 @@ void testDriftLimitConfig() {
   assert(PowerManager::serialize(st, buf, sizeof(buf)));
   PersistentState rest;
   assert(PowerManager::deserialize(buf, sizeof(buf), rest) && rest.config.drift_limit_c == 1.0f && rest.config.drift_limit_rh == 3.5f);
-  const size_t tail = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 8;
+  const size_t tail = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE - 9;
   assert(buf[tail] == 10 && buf[tail + 1] == 35);
   // A trailer byte outside the range is rejected, also with a valid checksum.
   auto reseal = [](uint8_t* b) {
@@ -33897,6 +34010,8 @@ testSerialConfigNegativeSmallOffset();
   testQuickSpread();
   testReceptionLowPctConfig();
   testReceptionLowPctLatch();
+  testRssiLowDbmConfig();
+  testRssiLowDbmLatch();
   testDryAlertDelayConfig();
   testDryAlertDelayLatch();
   testDryAlertDelayHistory();
