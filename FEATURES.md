@@ -4858,3 +4858,10 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - The restore rejects an RSSI above 0 dBm and a stray RSSI byte in an unused entry.
 - Fixtures: `tests/fixtures/rejects_rssi_reply_sample.txt` holds the new reply. `tests/fixtures/rejects_reply_sample.txt` stays the old sample for the app parsers.
 - Tests: `testRejectLogStrongestRssi`, `testRejectLogState`, `testSerialRejectsReplyAndFixture`. Validation: host unit tests (246 suites) passed locally.
+
+### Config key `calib_max_age_d` (calibration age limit)
+
+- `calib_max_age_d` (0 is off, else 90 to 730 days, default 365) replaces the fixed 365 days in the `SELFTEST` row `calib` (`SelfTestChecks::calibration(..., max_age_d)`, the age must be above the limit to fail, limit 0 never fails) and in the `CAL <N>D` line of the diagnostics view (`DashboardView::calibrationOverLimit`, `SystemInfo::calib_max_age_d`): the line draws inverted above the limit.
+- The key is the last field of the config trailer (2 bytes little-endian). `DeviceConfigParser::KEY_COUNT` is 108 (index 107) and `PowerManager::STATE_VERSION` is 93. The template, `ConfigSchema` (macOS, Android, Wear OS), `ConfigBackup` and `tests/fixtures/config_backup_sample.ini` list the key.
+- The apps still use 365 days; the roadmap item "Calibration age limit from the config in the three apps" reads the key.
+- Validation: host unit tests (246 suites), `check-protocol-sync.sh` and the macOS `swift test` passed locally. The Kotlin tests ran only in CI (no local Android SDK).

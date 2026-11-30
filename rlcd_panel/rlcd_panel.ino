@@ -525,6 +525,7 @@ void renderDashboard() {
     CalibrationAge::loadDates(calib_store, calib_dates);
     const uint16_t calib_mask = CalibrationAge::readingMask(snapshot, MAX_SWITCHBOT_SENSORS);
     info.calib_oldest_days = CalibrationAge::oldestDays(calib_dates, CalibrationAge::SENSOR_COUNT, g_rtc_time, calib_mask);
+    info.calib_max_age_d = config().calib_max_age_d;
   }
 
   DashboardView::renderMode(
@@ -1859,7 +1860,7 @@ void setup() {
               slots[i] = g_state.registry.slot(i);
             }
             const uint16_t mask = CalibrationAge::readingMask(slots, MAX_SWITCHBOT_SENSORS);
-            return SelfTestChecks::calibration(dates, CalibrationAge::SENSOR_COUNT, calib_now, mask);
+            return SelfTestChecks::calibration(dates, CalibrationAge::SENSOR_COUNT, calib_now, mask, config().calib_max_age_d);
           });
       if (!over_ble) {
         ble_console.start(); // the scan check stopped the BLE stack
