@@ -16,7 +16,7 @@ import Testing
 
     @Test func parsesFixture() throws {
         let h = try Self.help()
-        #expect(h.rows.count == 45)
+        #expect(h.rows.count == 46)
         #expect(h.row(forCommand: "CONFIG BACKUP") == HelpRow(word: "CONFIG BACKUP", usb: true, ble: 1, write: false, card: true))
         #expect(h.rows.first == HelpRow(word: "LIST", usb: true, ble: 1, write: false, card: true))
         #expect(h.row(forCommand: "SET BEGIN")?.ble == 2)
