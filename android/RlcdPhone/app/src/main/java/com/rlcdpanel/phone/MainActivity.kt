@@ -451,6 +451,7 @@ class MainActivity : ComponentActivity() {
                     onPickFrsiHours = { calibState = calibState.copy(frsiHours = it, frsi = null, message = null, isError = false) },
                     onFrsi = { withConsolePermission { readFrsi() } },
                     onApplyFrsi = { withConsolePermission { applyFrsi() } },
+                    quickAvailable = SpreadCommand.quickAvailable(healthState.status?.powerSource),
                     onPickSpreadHours = { calibState = calibState.copy(spreadHours = it, spread = null, message = null, isError = false) },
                     onSpread = { withConsolePermission { readSpread() } },
                     onApplySpread = { proposal -> withConsolePermission { applySpread(proposal) } },
@@ -2101,7 +2102,11 @@ class MainActivity : ComponentActivity() {
     private fun readSpread(hours: Int = calibState.spreadHours, note: String? = null) {
         stopBleScan()
         calibState = calibState.copy(isBusy = true, isError = false, message = note, spread = null, spreadHours = hours)
-        consoleClient.send(SpreadCommand.line(hours)) { reply ->
+        consoleClient.send(SpreadCommand.lineFor(hours)) { reply ->
+            if (reply is ConsoleReply.Status && SpreadCommand.isQuick(hours) && SpreadCommand.isOldFirmwareQuick(reply.line)) {
+                readSpread(SpreadCommand.DEFAULT_HOURS, SpreadCommand.QUICK_OLD_FIRMWARE_TEXT)
+                return@send
+            }
             if (reply is ConsoleReply.Status && SpreadCommand.isOldFirmware(hours, reply.line)) {
                 readSpread(SpreadCommand.DEFAULT_HOURS, SpreadCommand.OLD_FIRMWARE_TEXT)
                 return@send
@@ -2128,7 +2133,7 @@ class MainActivity : ComponentActivity() {
         val appliedKeys = mutableListOf<CalibrationProposal>()
         fun fail(text: String) {
             // The SET commands that went through already changed the panel.
-            if (appliedKeys.isNotEmpty()) recordCheck(CalibrationCheckRecord.Source.SPREAD, calibState.spreadReplyHours, appliedKeys, oldValues)
+            if (appliedKeys.isNotEmpty() && !SpreadCommand.isQuick(calibState.spreadReplyHours)) recordCheck(CalibrationCheckRecord.Source.SPREAD, calibState.spreadReplyHours, appliedKeys, oldValues)
             calibState = calibState.copy(isBusy = false, isError = true, message = text)
         }
         val proposals = listOf(
@@ -2138,8 +2143,9 @@ class MainActivity : ComponentActivity() {
         fun step(commands: List<String>) {
             if (commands.isEmpty()) {
                 val hours = calibState.spreadReplyHours
-                recordCheck(CalibrationCheckRecord.Source.SPREAD, hours, appliedKeys, oldValues)
-                consoleClient.send(SpreadCommand.line(hours)) { reply ->
+                // The later check of a Quick apply has no 1 h window to re-read, so only the hour windows record one.
+                if (!SpreadCommand.isQuick(hours)) recordCheck(CalibrationCheckRecord.Source.SPREAD, hours, appliedKeys, oldValues)
+                consoleClient.send(SpreadCommand.lineFor(hours)) { reply ->
                     calibState = when (reply) {
                         is ConsoleReply.Frame -> try {
                             calibState.copy(

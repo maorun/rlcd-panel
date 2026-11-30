@@ -62,6 +62,8 @@ fun SpreadScreen(
     state: SpreadState,
     hours: Int = SpreadCommand.DEFAULT_HOURS,
     onPickHours: (Int) -> Unit = {},
+    /** False on battery power: the Quick chip stays disabled (`SpreadCommand.quickAvailable`). */
+    quickAvailable: Boolean = true,
     onRead: () -> Unit,
     onAsk: (Int) -> Unit = {},
     onCancel: () -> Unit = {},
@@ -98,8 +100,26 @@ fun SpreadScreen(
                 }
                 item {
                     Chip(
+                        onClick = { onPickHours(SpreadCommand.QUICK_HOURS) },
+                        enabled = !state.isReading && !state.isApplying && quickAvailable,
+                        modifier = Modifier.fillMaxWidth(0.85f),
+                        colors = if (SpreadCommand.isQuick(hours)) ChipDefaults.primaryChipColors() else ChipDefaults.secondaryChipColors(),
+                        label = { Text("Quick (1 h)", fontSize = 11.sp, maxLines = 1) }
+                    )
+                }
+                if (!quickAvailable) item {
+                    Text(
+                        SpreadCommand.NEEDS_USB_TEXT,
+                        fontSize = 10.sp,
+                        color = Color(0xFFFFB74D),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
+                item {
+                    Chip(
                         onClick = onRead,
-                        enabled = !state.isReading && !state.isApplying,
+                        enabled = !state.isReading && !state.isApplying && (quickAvailable || !SpreadCommand.isQuick(hours)),
                         modifier = Modifier.fillMaxWidth(0.85f),
                         colors = ChipDefaults.secondaryChipColors(),
                         label = { Text(if (state.isReading) "Lese SPREAD ..." else "Read SPREAD", fontSize = 12.sp, maxLines = 1) }
@@ -132,6 +152,15 @@ fun SpreadScreen(
                         is SpreadReply.Outcome.Skipped -> item {
                             Text(
                                 SpreadText.SKIP_TEXT,
+                                fontSize = 11.sp,
+                                color = Color(0xFFFFB74D),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                        is SpreadReply.Outcome.SkippedSamples -> item {
+                            Text(
+                                SpreadText.samples(outcome.samples),
                                 fontSize = 11.sp,
                                 color = Color(0xFFFFB74D),
                                 textAlign = TextAlign.Center,

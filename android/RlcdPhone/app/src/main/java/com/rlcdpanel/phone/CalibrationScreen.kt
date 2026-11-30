@@ -162,6 +162,8 @@ fun CalibrationScreen(
     onFrsi: () -> Unit,
     onApplyFrsi: () -> Unit,
     onPickSpreadHours: (Int) -> Unit,
+    /** False on battery power: the Quick chip stays disabled (`SpreadCommand.quickAvailable`). */
+    quickAvailable: Boolean = true,
     onSpread: () -> Unit,
     onApplySpread: (SpreadReply.Proposal) -> Unit,
     onCheck: (String) -> Unit,
@@ -374,9 +376,16 @@ fun CalibrationScreen(
                             label = { Text("$h h") }
                         )
                     }
+                    FilterChip(
+                        selected = SpreadCommand.isQuick(state.spreadHours),
+                        onClick = { onPickSpreadHours(SpreadCommand.QUICK_HOURS) },
+                        enabled = !state.isBusy && quickAvailable,
+                        label = { Text("Quick (1 h)") }
+                    )
                 }
             }
-            item { Button(onClick = onSpread, enabled = !state.isBusy) { Text("Read SPREAD") } }
+            if (!quickAvailable) item { Text(SpreadCommand.NEEDS_USB_TEXT, style = MaterialTheme.typography.bodySmall) }
+            item { Button(onClick = onSpread, enabled = !state.isBusy && (quickAvailable || !SpreadCommand.isQuick(state.spreadHours))) { Text("Read SPREAD") } }
             state.spread?.let { r ->
                 when (val o = r.outcome) {
                     is SpreadReply.Outcome.Measured -> {
@@ -399,6 +408,7 @@ fun CalibrationScreen(
                         }
                     }
                     is SpreadReply.Outcome.Skipped -> item { Text(SpreadText.SKIP_TEXT) }
+                    is SpreadReply.Outcome.SkippedSamples -> item { Text(SpreadText.samples(o.samples)) }
                 }
             }
             state.message?.let {

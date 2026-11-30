@@ -28,6 +28,9 @@ data class SpreadReply(val outcome: Outcome) {
 
         /** `SKIP sensors=<n>`: fewer than 3 sensors have 6 hours of samples. */
         data class Skipped(val sensors: Long) : Outcome()
+
+        /** `SKIP samples=<n>` of `SPREAD QUICK`: [samples] is the largest count of any sensor, below 12. */
+        data class SkippedSamples(val samples: Long) : Outcome()
     }
 
     companion object {
@@ -43,6 +46,10 @@ data class SpreadReply(val outcome: Outcome) {
             val first = body.firstOrNull() ?: throw ParseException("SPREAD")
             val words = first.split(' ').filter { it.isNotEmpty() }
             val f = CalibrationReply.fields(first)
+            if (first.startsWith("SKIP samples=")) {
+                val n = if (words.size == 2 && body.size == 1) CalibrationReply.hours(f["samples"]) else null
+                return SpreadReply(Outcome.SkippedSamples(n ?: throw ParseException(first)))
+            }
             if (first.startsWith("SKIP ")) {
                 val n = if (words.size == 2 && body.size == 1) CalibrationReply.hours(f["sensors"]) else null
                 return SpreadReply(Outcome.Skipped(n ?: throw ParseException(first)))
@@ -93,6 +100,9 @@ data class SpreadReply(val outcome: Outcome) {
 object SpreadText {
     const val SKIP_TEXT = "Put 3 or more sensors at one place for 6 hours"
 
+    /** Text of `SKIP samples=<n>`: the largest sample count of any sensor against the 12 that Quick needs. */
+    fun samples(n: Long): String = "No samples yet: $n of ${SpreadCommand.QUICK_SAMPLES} samples"
+
     fun summary(m: SpreadReply.Outcome.Measured): String =
         "${m.sensors} sensors, median ${m.tempMedian} °C / ${m.rhMedian} %RH"
 
@@ -103,5 +113,6 @@ object SpreadText {
     fun outcome(reply: SpreadReply): String = when (val o = reply.outcome) {
         is SpreadReply.Outcome.Measured -> summary(o)
         is SpreadReply.Outcome.Skipped -> SKIP_TEXT
+        is SpreadReply.Outcome.SkippedSamples -> samples(o.samples)
     }
 }
