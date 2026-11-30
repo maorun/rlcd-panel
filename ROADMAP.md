@@ -65,7 +65,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests for the range, the default, the RTC round trip, the `SELFTEST` row at the limit and one day above, and limit 0. Run the host unit tests, `./scripts/generate-display-preview.sh`, `arduino-cli compile rlcd_panel` and `swift test` in `macos/RlcdCompanion`.
   Rank: Score 30/40 (Use 4, Setup 9, Harmony 8, Safety 9, Effort M)
 
-- [ ] Calibration age vibration on the Wear OS watch
+- [x] Calibration age vibration on the Wear OS watch
   Area: feature, wearos, calibration
   Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/service/CalibrationAgeNotice.kt
   Goal: The macOS and Android apps send a notice for a calibration age above 365 days. The watch shows the age only on the calibration screen. Port the due rule of `CalibrationAgeNotice` to a shared protocol file. After each `CALIB AGE` read, vibrate once and show `Calibrate <room>` for each sensor above the limit with the `STATUS` state `OK`, `STALE` or `BATLOW`. Keep a 30-day quiet time for each sensor in `SharedPreferences`.

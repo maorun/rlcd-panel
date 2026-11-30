@@ -39,7 +39,10 @@ import com.rlcdpanel.watch.protocol.AlertVibration
 import com.rlcdpanel.watch.protocol.SignalMeter
 import com.rlcdpanel.watch.protocol.AlertLimitStepper
 import com.rlcdpanel.watch.protocol.AlertLimits
+import com.rlcdpanel.watch.protocol.AgeDuePrefs
+import com.rlcdpanel.watch.protocol.CalibrationAgeDue
 import com.rlcdpanel.watch.protocol.CalibrationAgeReply
+import com.rlcdpanel.watch.protocol.CalibrationAgeRow
 import com.rlcdpanel.watch.protocol.CalibrationBatch
 import com.rlcdpanel.watch.protocol.ConfigCache
 import com.rlcdpanel.watch.protocol.CalibrationProposal
@@ -147,6 +150,13 @@ class MainActivity : ComponentActivity() {
     private val driftWatch = DriftWatch()
     private val stuckWatch = StuckWatch()
     private val dryWatch = DryWatch()
+    private val calibAgeDue: CalibrationAgeDue by lazy {
+        val store = getSharedPreferences(CalibrationAgeDue.PREFS_NAME, Context.MODE_PRIVATE)
+        CalibrationAgeDue(object : AgeDuePrefs {
+            override fun getLong(key: String): Long? = if (store.contains(key)) store.getLong(key, 0L) else null
+            override fun putLong(key: String, value: Long) { store.edit().putLong(key, value).apply() }
+        }, System::currentTimeMillis)
+    }
 
     private var configStatus by mutableStateOf<String?>(null)
     private var isReadingConfig by mutableStateOf(false)
@@ -1832,6 +1842,36 @@ onApply = { applySpread(it) }
         startCalibAgeRead()
     }
 
+    /**
+     * Vibrates once and posts `Calibrate <room>` for each due sensor. A row above the limit first triggers one fresh
+     * `STATUS` read, so the sensor states are current. A failed or busy `STATUS` read gives no notice and no vibration.
+     * The watch vibrates only after a post went out: a denied notification permission gives neither a notice nor a
+     * vibration. The 30 day gate of a sensor starts only after its post went out, so a denied permission keeps it open.
+     */
+    private fun checkCalibrationAgeNotices(rows: List<CalibrationAgeRow>) {
+        if (rows.none { it.isOld && it.date != null }) return
+        consoleClient.send("STATUS") { reply ->
+            runCatching {
+                val status = StatusReply.parseReply(reply)
+                showCalibrationAgeNotices(rows, status.sensors.associate { it.index to it.state })
+            }
+        }
+    }
+
+    private fun showCalibrationAgeNotices(rows: List<CalibrationAgeRow>, states: Map<Int, String?>) {
+        val alerts = calibAgeDue.plan(rows, states) { CalibrationAgeDue.sensorName(it, panelConfig) }
+        if (alerts.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val posted = calibAgeDue.deliver(alerts) {
+            postVentilationNotification(title = "RLCD Alarm", message = it.message, notificationId = it.notificationId)
+        }
+        if (posted) vibrateNotice()
+    }
+
     /** A failed CRC-32, a timeout or an `ERR` reply keeps the old rows and shows one reason. */
     private fun startCalibAgeRead() {
         if (consoleClient.isRunning) {
@@ -1841,7 +1881,9 @@ onApply = { applySpread(it) }
         consoleClient.send(CalibrationAgeReply.COMMAND) { reply ->
             calibState = when (reply) {
                 is ConsoleReply.Frame -> try {
-                    calibState.copy(isReadingAge = false, age = CalibrationAgeReply.parse(reply.lines), ageError = null)
+                    val rows = CalibrationAgeReply.parse(reply.lines)
+                    runCatching { checkCalibrationAgeNotices(rows) }
+                    calibState.copy(isReadingAge = false, age = rows, ageError = null)
                 } catch (e: ParseException) {
                     calibState.copy(isReadingAge = false, ageError = "Antwort nicht lesbar")
                 }
@@ -2946,8 +2988,8 @@ onApply = { applySpread(it) }
         vibrateNotice()
     }
 
-    private fun postVentilationNotification(title: String, message: String, notificationId: Int) {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    private fun postVentilationNotification(title: String, message: String, notificationId: Int): Boolean {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
@@ -2956,6 +2998,7 @@ onApply = { applySpread(it) }
             .setAutoCancel(true)
             .build()
         manager.notify(notificationId, notification)
+        return true
     }
 
     companion object {
