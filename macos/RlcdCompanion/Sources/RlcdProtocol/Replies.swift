@@ -766,6 +766,8 @@ public enum ConsoleCommand: Equatable {
     /// `SPREAD` (6 hours) or `SPREAD <H>` (H 7 to 24): the co-location check of all sensors (RTC copy only).
     /// An older firmware answers `ERR BAD_ARG` for `SPREAD <H>`.
     case spread(hours: Int)
+    /// `SPREAD QUICK`: one hour of five-minute means (USB power only). An older firmware answers `ERR BAD_ARG`.
+    case spreadQuick
     /// `TAIL N` (N 1 to 72): the newest N hourly climate rows from the MicroSD card (USB and BLE).
     case tail(Int)
     /// `DAYS N` (N 1 to 31): the newest N daily summary rows from the MicroSD card (USB and BLE).
@@ -796,6 +798,28 @@ public enum ConsoleCommand: Equatable {
     public static let frsiMaxHours = 24
     /// Windows of the picker in `CalibrationView`.
     public static let frsiWindows = [3, 6, 12, 24]
+    /// Picker tag of the `Quick (1 h)` choice; the hour windows use their hour count.
+    public static let spreadQuickTag = 0
+    /// Samples that `SPREAD QUICK` needs (12 five-minute means).
+    public static let spreadQuickSamples = 12
+    /// Text for the disabled Quick choice on battery power.
+    public static let spreadQuickPowerText = "Needs USB power"
+
+    /// The command of a picker tag: `SPREAD QUICK` for the Quick tag, else `SPREAD <H>`.
+    public static func spreadCommand(tag: Int) -> ConsoleCommand {
+        tag == spreadQuickTag ? .spreadQuick : .spread(hours: tag)
+    }
+
+    /// `Needs USB power` when the `POWER` line of `STATUS` gives `src=BAT`, else `nil` (unknown power does not block).
+    public static func spreadQuickBlockText(powerSource: String?) -> String? {
+        powerSource == "BAT" ? spreadQuickPowerText : nil
+    }
+
+    /// Message for a failed `SPREAD QUICK`: an older firmware answers `ERR BAD_ARG`.
+    public static func spreadQuickErrorMessage(text: String) -> String? {
+        text == "ERR BAD_ARG" ? spreadFirmwareText : nil
+    }
+
     /// Text for `ERR BAD_ARG` of `SPREAD <H>` from a firmware without the hour argument.
     public static let spreadFirmwareText = "Firmware update needed"
 
@@ -944,6 +968,7 @@ public enum ConsoleCommand: Equatable {
         case let .spread(hours):
             guard (ConsoleCommand.spreadMinHours...ConsoleCommand.spreadMaxHours).contains(hours) else { return nil }
             return hours == ConsoleCommand.spreadMinHours ? "SPREAD" : "SPREAD \(hours)"
+        case .spreadQuick: return "SPREAD QUICK"
         case .help: return "HELP"
         case .today: return "TODAY"
         case let .todaySensor(n): return (0...10).contains(n) ? "TODAY \(n)" : nil

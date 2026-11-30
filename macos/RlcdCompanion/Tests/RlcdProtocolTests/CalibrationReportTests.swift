@@ -86,6 +86,12 @@ import Testing
             salt: .init(try Self.salt("SKIP slot1 hours=3"), date: Self.read), saltMagnesium: .init(nil, date: nil))
         #expect(text.contains("No offset or gain differs from the default."))
         #expect(text.contains("Skipped: 2 sensor(s) with enough samples."))
+        let quick = CalibrationReport.render(
+            generated: Self.generated, version: .init(nil, date: nil),
+            changed: .init([ConfigChangedEntry(key: "mold_alert_limit_rh", value: "65")], date: Self.read),
+            spread: .init(SpreadReply(outcome: .quickSkipped(samples: 11)), date: Self.read),
+            salt: .init(nil, date: nil), saltMagnesium: .init(nil, date: nil))
+        #expect(quick.contains("Skipped: 11 of 12 samples."))
         #expect(text.contains("Skipped: slot1 has 3 hour(s)."))
     }
 

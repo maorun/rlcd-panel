@@ -115,16 +115,25 @@ struct CalibrationView: View {
     private var spreadSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Co-location check").font(.headline)
-            Text("Put all sensors at one place for \(model.spreadHours) hours, then read the deviation of each sensor.")
+            Text(model.spreadHours == ConsoleCommand.spreadQuickTag
+                 ? "Put all sensors at one place for 1 hour (Quick), then read the deviation of each sensor."
+                 : "Put all sensors at one place for \(model.spreadHours) hours, then read the deviation of each sensor.")
                 .font(.caption).foregroundStyle(.secondary)
             Picker("Window", selection: $model.spreadHours) {
                 ForEach(ConsoleCommand.spreadWindows, id: \.self) { Text("\($0) h").tag($0) }
+                Text("Quick (1 h)").tag(ConsoleCommand.spreadQuickTag)
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 220)
+            .frame(maxWidth: 320)
             .disabled(!model.isIdle)
+            .onChange(of: model.spreadHours) { _, hours in
+                if hours == ConsoleCommand.spreadQuickTag { model.refreshPowerForQuick() }
+            }
+            let quickBlock = model.spreadHours == ConsoleCommand.spreadQuickTag
+                ? ConsoleCommand.spreadQuickBlockText(powerSource: model.status?.powerSource) : nil
             Button("Read spread") { model.spreadCheck() }
-                .disabled(!model.isIdle)
+                .disabled(!model.isIdle || quickBlock != nil)
+            if let quickBlock { Text(quickBlock).font(.caption).foregroundStyle(.orange) }
             if let reply = model.spread {
                 switch reply.outcome {
                 case let .measured(sensors, tempMedian, rhMedian, rows):
@@ -141,8 +150,13 @@ struct CalibrationView: View {
                         Button("Apply selected offsets") { model.applySpread() }
                             .disabled(model.spreadChanges.isEmpty || !model.isIdle)
                     }
+                case let .quickSkipped(samples):
+                    Text("Quick: \(samples) of \(ConsoleCommand.spreadQuickSamples) samples. Keep the sensors together for 1 hour on USB power.")
+                        .font(.caption).foregroundStyle(.secondary)
                 case let .skipped(sensors):
-                    Text("\(sensors) sensors have \(model.spreadReplyHours) hours of data (3 needed). Put 3 or more sensors at one place for \(model.spreadReplyHours) hours.")
+                    Text(model.spreadReplyHours == ConsoleCommand.spreadQuickTag
+                         ? "\(sensors) sensors have 1 hour of data (3 needed). Put 3 or more sensors at one place for 1 hour."
+                         : "\(sensors) sensors have \(model.spreadReplyHours) hours of data (3 needed). Put 3 or more sensors at one place for \(model.spreadReplyHours) hours.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

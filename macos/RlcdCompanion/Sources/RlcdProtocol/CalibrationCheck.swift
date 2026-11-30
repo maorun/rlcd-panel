@@ -150,6 +150,7 @@ public enum CalibrationCheck {
         case .spread:
             guard let spread else { return .unavailable("No SPREAD reply") }
             if case let .skipped(sensors) = spread.outcome { return .unavailable("Only \(sensors) sensors have data (3 needed)") }
+            if case let .quickSkipped(samples) = spread.outcome { return .unavailable("\(samples) of \(ConsoleCommand.spreadQuickSamples) samples") }
             if let row = spread.rows.first(where: { $0.name == record.sensor }) {
                 return verdict(temp: record.changesTemperature ? row.tempDev : nil, rh: record.changesHumidity ? row.rhDev : nil)
             }

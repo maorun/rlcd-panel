@@ -1644,7 +1644,12 @@ final class AppModel: ConsoleLinkDelegate {
         message = nil
         batchSummary = nil
         respreadAfterBatch = true
-        pendingCheckApply = (.spread, spreadReplyHours, changes)
+        // A quick read has no hour window, so its apply makes no later check record.
+        if spreadReplyHours == ConsoleCommand.spreadQuickTag {
+            pendingCheckApply = nil
+        } else {
+            pendingCheckApply = (.spread, spreadReplyHours, changes)
+        }
         batch = ConfigBatch(changes: changes)
         sendNextBatchCommand()
     }
@@ -1684,18 +1689,34 @@ final class AppModel: ConsoleLinkDelegate {
         calibrationFocusRequest = true
     }
 
+    /// Reads `STATUS` once when the user picks Quick, so the `Needs USB power` gate sees the current power source.
+    func refreshPowerForQuick() {
+        guard consoleConnected, pendingCommand == nil, queue.isEmpty, batch == nil else {
+            message = "Wait for the running command, then pick Quick again"
+            return
+        }
+        queue = [.status]
+        sendNext()
+    }
+
     /// Reads the co-location check of `SPREAD`. Runs only on the user's button press; the firmware reads the RTC copy.
     /// Returns false when the command did not start.
     @discardableResult
     func spreadCheck() -> Bool {
         guard consoleConnected, pendingCommand == nil, queue.isEmpty, batch == nil else { message = "Wait for the running command"; return false }
-        guard ConsoleCommand.spread(hours: spreadHours).line != nil else { message = "Pick 6 to 24 hours"; return false }
+        let command = ConsoleCommand.spreadCommand(tag: spreadHours)
+        guard command.line != nil else { message = "Pick 6 to 24 hours"; return false }
+        if command == .spreadQuick, let text = ConsoleCommand.spreadQuickBlockText(powerSource: status?.powerSource) {
+            message = text
+            spread = nil // the proposals of another window must not stay appliable
+            return false
+        }
         message = nil
         batchSummary = nil
         spread = nil
         spreadSelection = []
         spreadReplyHours = spreadHours
-        queue = [.spread(hours: spreadHours)]
+        queue = [command]
         sendNext()
         return true
     }
@@ -1982,7 +2003,8 @@ final class AppModel: ConsoleLinkDelegate {
             if respreadAfterBatch {
                 respreadAfterBatch = false
                 let summary = batchSummary
-                spreadCheck()
+                // A blocked quick read (battery power) leaves no reply: the old proposals no longer match the panel.
+                if !spreadCheck() { spread = nil }
                 batchSummary = summary // spreadCheck clears the batch result
             }
             if let mac = assigningMac {
@@ -2182,6 +2204,10 @@ final class AppModel: ConsoleLinkDelegate {
                 if case .calib = cmd, !wasCheck { calibration = nil }
                 if case .salt = cmd, !wasCheck { salt = nil }
                 if case .saltMagnesium = cmd { saltMagnesium = nil }
+                if cmd == .spreadQuick, !wasCheck {
+                    spread = nil
+                    if let text = ConsoleCommand.spreadQuickErrorMessage(text: text) { message = text }
+                }
                 if case let .spread(hours) = cmd, !wasCheck {
                     spread = nil
                     if let text = ConsoleCommand.spreadErrorMessage(hours: hours, text: text) { message = text }
@@ -2355,7 +2381,7 @@ final class AppModel: ConsoleLinkDelegate {
                 today = TodayReply.keepOnly(try TodayReply.parse(lines: lines), sensor: todayKeepOnly)
                 if todayKeepOnly != nil { message = nil } // the fallback notice is no error after a good read
             case (.today, .file), (.todaySensor, .file): message = "Unexpected file reply"
-            case let (.spread, .frame(lines)):
+            case let (.spread, .frame(lines)), let (.spreadQuick, .frame(lines)):
                 let parsed = try SpreadReply.parse(lines: lines)
                 if runningCheck?.command == cmd { finishCalibrationCheck(cmd, spread: parsed); break }
                 spread = nil
