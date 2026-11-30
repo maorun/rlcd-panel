@@ -47,6 +47,7 @@ import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.SensorHealth
 import com.rlcdpanel.phone.protocol.SensorTrend
 import com.rlcdpanel.phone.protocol.ReceptionRow
+import com.rlcdpanel.phone.protocol.ReceptionWatch
 import com.rlcdpanel.phone.protocol.SelfTestReply
 import com.rlcdpanel.phone.protocol.SelfTestState as CheckState
 
@@ -474,6 +475,9 @@ fun ReceptionStrip(row: ReceptionRow) {
             style = MaterialTheme.typography.bodySmall,
             color = if (row.isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground
         )
+        ReceptionWatch.weakMeanAdvice(row)?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for (cell in row.cells) {
                 Box(modifier = Modifier.size(width = 9.dp, height = 14.dp).background(if (cell) fill else empty))
