@@ -30,6 +30,15 @@ class SensorHealthTextTest {
     private fun fixtureLines(): List<String> = (fixtureReply() as ConsoleReply.Frame).lines
 
     @Test
+    fun calibrationDueMark() {
+        assertEquals("⚠ Calibration due", SensorHealthText.calibrationDueMark(LatchState(0, 0, 0, 0, calibrationDue = 0x001), 0))
+        assertNull(SensorHealthText.calibrationDueMark(LatchState(0, 0, 0, 0, calibrationDue = 0x001), 1))
+        assertNull(SensorHealthText.calibrationDueMark(null, 0))
+        assertNull(SensorHealthText.calibrationDueMark(LatchState(0, 0, 0, 0), 0))
+        assertNull(SensorHealthText.calibrationDueMark(LatchState(0, 0, 0, 0, calibrationDue = 0x7FF), 11))
+    }
+
+    @Test
     fun stuckMark() {
         assertEquals("⚠ Sensor frozen", SensorHealthText.stuckMark(LatchState(0, 0, 0, 0, stuck = 0x001), 0))
         assertNull(SensorHealthText.stuckMark(LatchState(0, 0, 0, 0, stuck = 0x001), 1))

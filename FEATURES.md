@@ -4931,3 +4931,12 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `OK SLOT ADOPT <N> <MAC> <RSSI>` shows as `Slot <N>: adopted <MAC> (<RSSI> dBm)`. `ERR NO_CANDIDATE` shows `No sensor near the panel`. `ERR AMBIGUOUS` shows `Move the other sensors away`. The apps also map `ERR DUPLICATE_MAC`, `ERR READ_ONLY`, `ERR NO_CARD`, `ERR WRITE_FAILED`, `ERR TOO_LARGE` and `ERR BAD_ARG`.
 - `SlotAdoptCommand.kt` is equal in the phone and the watch except the `package` line. `scripts/check-protocol-sync.sh` lists it.
 - Tests: `SlotAdoptTests` (macOS), `SlotAdoptCommandTest` (phone and watch). They read `tests/fixtures/slot_adopt_reply_sample.txt` and `tests/fixtures/help_reply_sample.txt` (also without the `SLOT ADOPT` row), and cover each error reply.
+
+## Calibration due mask in the Android and Wear OS sensor health screens
+
+- **Code:** `android/RlcdPhone/.../protocol/StatusReply.kt`, `android/RlcdPhone/.../SensorHealthScreen.kt`, `wearos/RlcdWatch/.../protocol/StatusReply.kt`, `wearos/RlcdWatch/.../SensorHealthScreen.kt`
+- Both `StatusReply` parsers read the optional field ` cal=<3 hex digits>` of the `STATUS` line `LATCH` into `LatchState.calibrationDue` (bit 0 onboard, bits 1 to 10 slots). A missing field gives `null`. A value that is not 3 hex digits, or above `7ff`, throws `ParseException`.
+- `LatchState.hasCalibrationDue(tile)` is true for a set bit. `SensorHealthText.calibrationDueMark` gives `⚠ Calibration due` for each flagged sensor row on the phone and the watch.
+- The firmware does not send the field yet. The apps show nothing until it does.
+- `StatusReply.kt` is equal in the phone and the watch except the `package` line.
+- Tests: `StatusReplyTest.parsesCalibrationDueMask` and `SensorHealthTextTest.calibrationDueMark` (phone and watch).

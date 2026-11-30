@@ -451,6 +451,30 @@ class StatusReplyTest {
     }
 
     @Test
+    fun parsesCalibrationDueMask() {
+        val base = "LATCH vent=002 dry=000 batlow=008 stale=004"
+        val set = replace("LATCH ", "$base cal=402").latch!!
+        assertEquals(0x402, set.calibrationDue)
+        assertEquals(true, set.hasCalibrationDue(1))
+        assertEquals(true, set.hasCalibrationDue(10))
+        assertEquals(false, set.hasCalibrationDue(0))
+        assertEquals(false, set.hasCalibrationDue(11))
+        val none = replace("LATCH ", "$base cal=000").latch!!
+        assertEquals(0x000, none.calibrationDue)
+        assertEquals(false, none.hasCalibrationDue(0))
+        val old = replace("LATCH ", base).latch!!
+        assertNull(old.calibrationDue)
+        assertEquals(false, old.hasCalibrationDue(0))
+        for (extra in listOf("cal=800", "cal=", "cal=00g", "cal=1")) {
+            try {
+                replace("LATCH ", "$base $extra")
+                fail("expected ParseException for $extra")
+            } catch (e: ParseException) {
+            }
+        }
+    }
+
+    @Test
     fun parsesStuckMask() {
         val latch = StatusReply.parse(fixtureLines()).latch!!
         assertEquals(0x000, latch.stuck)
