@@ -30,13 +30,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: Configuration and Control (Score 28–33)
 
-- [ ] Config key rssi_low_dbm for the weak signal badge
-  Area: feature, firmware, config
-  Location: rlcd_panel/device_config.h (`DeviceConfigParser::KEYS`, `KEY_COUNT`), rlcd_panel/power_manager.h (`PersistentState::recordReceptionChanges`, `STATE_VERSION`), docs/config.example.ini, macos/RlcdCompanion/Sources/RlcdProtocol/ConfigSchema.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigSchema.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ConfigSchema.kt, tests/test_firmware_logic.cpp
-  Goal: The `R` badge uses only the reception rate. A sensor with a good rate and a weak mean RSSI gives no badge. Add the key `rssi_low_dbm` (0 is off, else -100 to -70 dBm, default 0; 1 byte `int8` at the end of the config trailer). Set the `reception_low` bit also when the mean RSSI of 12 or more received scans is below the limit. Release the RSSI part 5 dB above the limit. Keep the `RECEPTION_LOW` event rules. Increase `KEY_COUNT` and `STATE_VERSION` by one. Add the key to the template and to the three `ConfigSchema` files.
-  Test: Add host tests for the range, the default, the RTC round trip, the limit, one dBm below, the release margin, limit 0 and fewer than 12 received scans. Run the host unit tests, `./scripts/generate-display-preview.sh`, `arduino-cli compile rlcd_panel`, `swift test` in `macos/RlcdCompanion` and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 31/40 (Use 5, Setup 8, Harmony 9, Safety 9, Effort M)
-
 - [x] Heat tile notification in the macOS and Android apps
   Area: feature, macos, android
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/HeatWatch.swift, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/HeatWatch.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt

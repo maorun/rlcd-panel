@@ -65,6 +65,7 @@ object ConfigKeys {
         add(int("stuck_alert_h", 6, 48, "0", off = 0))
         add(ConfigEntry("boot_display_mode", ConfigKind.Enumeration(listOf("0", "1", "2", "4", "5")), "0"))
         add(int("calib_max_age_d", 90, 730, "365", off = 0))
+        add(int("rssi_low_dbm", -100, -70, "0", off = 0))
         add(int("heat_alert_limit_c", 27, 45, "0", off = 0))
         add(int("dry_alert_limit_rh", 20, 45, "0", off = 0))
         add(dec("window_drop_c", 1.0, 5.0, "0", off = 0.0))
