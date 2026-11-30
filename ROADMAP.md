@@ -65,7 +65,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 3: Display and Logging (Score 22–27)
 
-- [ ] Seven-day telemetry history in the macOS app
+- [x] Seven-day telemetry history in the macOS app
   Area: feature, macos, logging
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, macos/RlcdCompanion/Sources/RlcdCompanion/ClimateChartView.swift, macos/RlcdCompanion/Tests/RlcdProtocolTests/
   Goal: The Android and Wear OS apps keep seven days of telemetry frames, the macOS app keeps only the `HISTORY` reply. Keep one sample each 15 minutes for each tile from the received telemetry frames in a file in the application support folder. Drop samples older than seven days at each write. Add a `7 days` chart with the temperature and the humidity of one tile. A corrupt file starts an empty history.

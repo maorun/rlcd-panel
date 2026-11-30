@@ -110,6 +110,7 @@ struct MainView: View {
                 Text("No telemetry frame yet. Set ble_broadcast_enabled=1 on the panel.").foregroundStyle(.secondary)
             }
             if !model.chartRows.isEmpty { logChartsView }
+            SevenDayChartView(model: model, tileNames: tileNames)
             loginItemRow
             exportButtons
         }
