@@ -84,6 +84,7 @@ import com.rlcdpanel.phone.protocol.HistoryRange
 import com.rlcdpanel.phone.protocol.TelemetryHistory
 import com.rlcdpanel.phone.protocol.DriftWatch
 import com.rlcdpanel.phone.protocol.StuckWatch
+import com.rlcdpanel.phone.protocol.HeatWatch
 import com.rlcdpanel.phone.protocol.DryWatch
 import com.rlcdpanel.phone.protocol.WallText
 import com.rlcdpanel.phone.protocol.DiagnosticsReport
@@ -154,6 +155,7 @@ class MainActivity : ComponentActivity() {
     private val windowWatch = WindowWatch()
     private val driftWatch = DriftWatch()
     private val stuckWatch = StuckWatch()
+    private val heatWatch = HeatWatch()
     private val dryWatch = DryWatch()
     private val receptionNotice = ReceptionNotice()
     private var panelConfigBase by mutableStateOf(PanelConfig())
@@ -1658,6 +1660,7 @@ class MainActivity : ComponentActivity() {
             checkWindowNotifications(status)
             checkDriftNotifications(status)
             checkStuckNotifications(status)
+            checkHeatNotifications(status)
             checkDryNotifications(status)
             checkReceptionNotifications(status)
             chimeState.copy(
@@ -2546,6 +2549,7 @@ class MainActivity : ComponentActivity() {
                 checkWindowNotifications(status)
                 checkDriftNotifications(status)
                 checkStuckNotifications(status)
+                checkHeatNotifications(status)
                 checkDryNotifications(status)
                 checkReceptionNotifications(status)
                 val limit = panelConfig.values["sensor_battery_limit_pct"]?.toDoubleOrNull()
@@ -2792,6 +2796,17 @@ class MainActivity : ComponentActivity() {
                 message = DriftWatch.message(panelConfig.tileName(tileIndex)),
                 notificationId = DriftWatch.notificationId(tileIndex),
                 openCalibration = true
+            )
+        }
+    }
+
+    /** Posts one notification for each heat bit of `LATCH` that rose since the previous `STATUS` read. */
+    private fun checkHeatNotifications(status: StatusReply) {
+        for (tileIndex in heatWatch.update(status.latch?.heat)) {
+            postVentilationNotification(
+                title = "RLCD Alarm",
+                message = HeatWatch.message(panelConfig.tileName(tileIndex)),
+                notificationId = HeatWatch.notificationId(tileIndex)
             )
         }
     }

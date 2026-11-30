@@ -44,7 +44,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests for the range, the default, the RTC round trip, the limit, one dBm below, the release margin, limit 0 and fewer than 12 received scans. Run the host unit tests, `./scripts/generate-display-preview.sh`, `arduino-cli compile rlcd_panel`, `swift test` in `macos/RlcdCompanion` and `./scripts/check-protocol-sync.sh`.
   Rank: Score 31/40 (Use 5, Setup 8, Harmony 9, Safety 9, Effort M)
 
-- [ ] Heat tile notification in the macOS and Android apps
+- [x] Heat tile notification in the macOS and Android apps
   Area: feature, macos, android
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/HeatWatch.swift, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/HeatWatch.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt
   Goal: The apps parse the `LATCH` field `heat=`, but no app sends a notice. Add `HeatWatch` with the edge rules of `DryWatch`. Post one notification `Heat: <name>` for each rising bit after a `STATUS` read. Post nothing for the first read after the app start and for a missing field. Use the sensor names of `DeviceConfig::nameForMac` from the `STATUS` reply.
