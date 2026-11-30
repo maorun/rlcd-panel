@@ -778,6 +778,8 @@ public enum ConsoleCommand: Equatable {
     case calibAge
     /// `CONFIG RESTORE`: swaps `config.bak` back to `config.ini` (undo of the last write; a second restore undoes the first). The firmware answers `OK CONFIG RESTORE`, `ERR NO_BACKUP`, `ERR NO_CARD`, `ERR TOO_LARGE`, `ERR WRITE_FAILED` or `ERR READ_ONLY` (BLE with `ble_console` 1).
     case configRestore
+    /// `CONFIG BACKUP`: the keys that `CONFIG RESTORE` would change, with the current and the backup value (read only, USB and BLE at each `ble_console` level). An older firmware answers `ERR BAD_ARG` or an unknown-command error.
+    case configBackup
     /// `TODAY`: minimum, maximum and mean of each sensor since local midnight (RTC copy only, USB and BLE).
     case today
     /// `TODAY N` (N 0 to 10): the row of one sensor only. An older firmware answers `ERR BAD_ARG`.
@@ -982,6 +984,7 @@ public enum ConsoleCommand: Equatable {
         case .reboot: return "REBOOT"
         case .calibAge: return "CALIB AGE"
         case .configRestore: return "CONFIG RESTORE"
+        case .configBackup: return "CONFIG BACKUP"
         case .identify: return "IDENTIFY"
         case let .slotClear(slot):
             guard SlotAssignment.slots.contains(slot) else { return nil }

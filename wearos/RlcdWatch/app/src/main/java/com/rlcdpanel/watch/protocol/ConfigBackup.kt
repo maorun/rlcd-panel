@@ -294,3 +294,83 @@ data class ConfigRestorePlan(
         }
     }
 }
+
+/** One row of the `CONFIG BACKUP` reply: a key that `CONFIG RESTORE` would change. */
+data class ConfigBackupRow(val key: String, val current: String, val backup: String) {
+    /** `key: current -> backup`; an empty value shows as `(empty)`. */
+    val text: String get() = "$key: ${current.ifEmpty { "(empty)" }} -> ${backup.ifEmpty { "(empty)" }}"
+}
+
+/** What the `Undo last change` confirmation shows, decided by the reply to `CONFIG BACKUP`. */
+sealed class UndoPreview {
+    /** The undo changes these keys. */
+    data class Rows(val rows: List<ConfigBackupRow>) : UndoPreview() {
+        /** Count line, then at most [MAX_SHOWN_ROWS] rows and a `weitere` line. */
+        fun listing(): String {
+            val shown = rows.take(MAX_SHOWN_ROWS).joinToString("\n") { it.text }
+            val more = if (rows.size > MAX_SHOWN_ROWS) "\n+${rows.size - MAX_SHOWN_ROWS} weitere" else ""
+            return "${rows.size} Schlüssel ändern sich (aktuell -> Backup):\n$shown$more"
+        }
+    }
+
+    /** No backup, or a backup equal to `config.ini`: the undo changes nothing, so the button stays off. */
+    object NothingToUndo : UndoPreview()
+
+    /** The firmware has no usable preview (`ERR BAD_ARG`, an unknown command or another error): the old confirmation text. */
+    object Unavailable : UndoPreview()
+
+    /** The card failed (`ERR NO_CARD`, `ERR READ_FAILED`): `CONFIG RESTORE` fails too, so no confirmation opens. */
+    data class Failed(val line: String) : UndoPreview()
+
+    /** True when the confirmation dialog opens. */
+    val opensConfirmation: Boolean get() = this is Rows || this === Unavailable
+
+    companion object {
+        /** Rows that the confirmation lists at most. */
+        const val MAX_SHOWN_ROWS = 8
+
+        /** `ERR NO_BACKUP` ends the undo, a card error blocks it, any other one-line reply keeps the old confirmation. */
+        fun fromStatus(line: String): UndoPreview = when (line) {
+            "ERR NO_BACKUP" -> NothingToUndo
+            "ERR NO_CARD", "ERR READ_FAILED" -> Failed(line)
+            else -> Unavailable
+        }
+
+        /** A frame that does not parse keeps the old confirmation. */
+        fun fromLines(lines: List<String>): UndoPreview {
+            val rows = try { ConfigBackupReply.parse(lines) } catch (e: ParseException) { return Unavailable }
+            return if (rows.isEmpty()) NothingToUndo else Rows(rows)
+        }
+    }
+}
+
+/**
+ * Parser of the `CONFIG BACKUP` reply (`SerialConsoleRunner::showConfigBackup` of the firmware): `BEGIN CONFIG BACKUP`,
+ * the header `key,current,backup`, one row for each key that differs, `END CONFIG BACKUP <N>` and the `CRC32` line.
+ */
+object ConfigBackupReply {
+    const val COMMAND = "CONFIG BACKUP"
+    const val HEADER = "key,current,backup"
+    private val END = Regex("^END CONFIG BACKUP (0|[1-9][0-9]*)$")
+
+    /**
+     * [lines] hold the reply without the `CRC32` line. A missing `BEGIN`, header or `END` line, a row without exactly
+     * 3 columns, an unknown or repeated key and a count that differs from the row count throw [ParseException].
+     */
+    fun parse(lines: List<String>): List<ConfigBackupRow> {
+        if (lines.firstOrNull() != "BEGIN CONFIG BACKUP") throw ParseException("BEGIN CONFIG BACKUP")
+        if (lines.getOrNull(1) != HEADER) throw ParseException(HEADER)
+        if (lines.size < 3) throw ParseException("END CONFIG BACKUP")
+        val end = lines.last()
+        val count = END.matchEntire(end)?.groupValues?.get(1)?.toIntOrNull() ?: throw ParseException(end)
+        val rows = ArrayList<ConfigBackupRow>()
+        val seen = HashSet<String>()
+        for (line in lines.subList(2, lines.size - 1)) {
+            val cols = line.split(',')
+            if (cols.size != 3 || ConfigKeys.entry(cols[0]) == null || !seen.add(cols[0])) throw ParseException(line)
+            rows.add(ConfigBackupRow(cols[0], cols[1], cols[2]))
+        }
+        if (rows.size != count) throw ParseException(end)
+        return rows
+    }
+}

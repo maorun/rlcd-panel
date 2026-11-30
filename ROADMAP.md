@@ -42,7 +42,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests with the fake `Storage`: two changed keys give two rows in `KEYS` order, equal files give `END CONFIG BACKUP 0`, a missing backup gives `ERR NO_BACKUP`, and no file changes. Add the reply fixture and update the `HELP` fixture. Run the host unit tests and `arduino-cli compile rlcd_panel`.
   Rank: Score 31/40 (Use 4, Setup 9, Harmony 8, Safety 10, Effort M)
 
-- [ ] Undo preview from CONFIG BACKUP in the macOS and Android apps
+- [x] Undo preview from CONFIG BACKUP in the macOS and Android apps
   Area: feature, macos, android, config
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift (`ConsoleCommand`), macos/RlcdCompanion/Sources/RlcdProtocol/ConfigBackup.swift, macos/RlcdCompanion/Sources/RlcdCompanion/ConfigEditorView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigBackup.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/ConfigBackupScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt
   Goal: Needs "Console command CONFIG BACKUP with the keys that an undo changes". Send `CONFIG BACKUP` before the confirmation of `Undo last change`. Show each key with the current and the backup value in the confirmation. Disable the button for `END CONFIG BACKUP 0` and for `ERR NO_BACKUP`. Keep the old confirmation text when the firmware replies `ERR BAD_ARG` or an unknown command.

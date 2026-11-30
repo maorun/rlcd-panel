@@ -26,8 +26,8 @@ struct ConfigEditorView: View {
                         Button("Discard") { model.draft = [:] }.disabled(model.draft.isEmpty)
                         Button("Save backup…") { model.saveBackup() }
                         Button("Restore backup…") { model.loadBackup() }
-                        Button("Undo last change") { model.showingUndoConfigAlert = true }
-                            .disabled(!model.canUndoConfigChange)
+                        Button("Undo last change") { model.requestUndoConfirmation() }
+                            .disabled(!model.canUndoConfigChange || !model.undoPreviewAllowsUndo)
                     }
                     profilesSection
                     if !model.canSet {
@@ -51,12 +51,19 @@ struct ConfigEditorView: View {
             Button("Undo", role: .destructive) { model.undoLastConfigChange() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The panel swaps config.ini with its backup from before the last write.")
+            Text(Self.undoMessage(model.undoPreview))
         }
         .sheet(isPresented: $model.showDiff) { diffSheet }
         .sheet(isPresented: $model.showRestore) { restoreSheet }
         .sheet(isPresented: Binding(get: { model.profileReview != nil }, set: { if !$0 { model.closeProfileReview() } })) { profileSheet }
         .onChange(of: model.showRestore) { _, shown in if !shown { model.restore = nil; model.restoreFileName = nil } }
+    }
+
+    /// Keys with the current and the backup value; the old text when the panel gives no preview.
+    static func undoMessage(_ preview: UndoPreview?) -> String {
+        let base = "The panel swaps config.ini with its backup from before the last write."
+        guard let summary = preview?.summary else { return base }
+        return "\(base)\n\(summary)"
     }
 
     private var changedKeys: Set<String> { Set((model.configChanged ?? []).map(\.key)) }
