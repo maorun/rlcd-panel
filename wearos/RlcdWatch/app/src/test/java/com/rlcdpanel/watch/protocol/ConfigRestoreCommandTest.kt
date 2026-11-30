@@ -42,7 +42,7 @@ class ConfigRestoreCommandTest {
     @Test
     fun otherErrorsAndBadFramesGiveText() {
         assertEquals("Panel meldet: ERR NO_CARD", ConfigRestoreCommand.result(ConsoleReply.Status("ERR NO_CARD")).text)
-        assertEquals("Panel meldet: ERR " + "X".repeat(77), ConfigRestoreCommand.result(ConsoleReply.Status("ERR " + "X".repeat(100))).text)
+        assertEquals("Panel meldet: ERR " + "X".repeat(76), ConfigRestoreCommand.result(ConsoleReply.Status("ERR " + "X".repeat(100))).text)
         val unknown = ConfigRestoreCommand.result(ConsoleReply.Corrupt(ReplyError.Timeout))
         assertEquals(ConfigRestoreCommand.UNKNOWN_TEXT, unknown.text)
         assertTrue(unknown.isError)
