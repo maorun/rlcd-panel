@@ -51,7 +51,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add tests against `tests/fixtures/spread_quick_reply_sample.txt`, for `SKIP samples=0` and `SKIP samples=11`, and for the command text. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
   Rank: Score 32/40 (Use 4, Setup 10, Harmony 8, Safety 10, Effort S)
 
-- [ ] Weak mean signal advice in the Android and Wear OS reception screens
+- [x] Weak mean signal advice in the Android and Wear OS reception screens
   Area: feature, android, wearos
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ReceptionWatch.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ReceptionWatch.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ReceptionScreen.kt
   Goal: The macOS reception strip warns when the mean RSSI is below -90 dBm, also at a good rate. The phone and the watch show only the mean. Add `ReceptionWatch.WEAK_MEAN_BELOW_DBM` (-90) and `hasWeakMean(row)` to the shared Kotlin file. Show the warning symbol and the text `Move the sensor nearer` for a weak mean. A row without RSSI values gives no warning.

@@ -26,6 +26,7 @@ import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import com.rlcdpanel.watch.protocol.ReceptionRow
+import com.rlcdpanel.watch.protocol.ReceptionWatch
 
 /** Result of one `RECEPTION` read: the rows, or a text that tells why there are none. */
 data class ReceptionState(
@@ -114,6 +115,9 @@ fun ReceptionScreen(
                                 fontSize = 10.sp,
                                 color = if (row.isLow) Color(0xFFFFB74D) else Color(0xFFB0BEC5)
                             )
+                            ReceptionWatch.weakMeanAdvice(row)?.let {
+                                Text(it, fontSize = 10.sp, color = Color(0xFFFFB74D), maxLines = 1)
+                            }
                             if (row.scans > 0) {
                                 Text(
                                     ReceptionText.strip(row),

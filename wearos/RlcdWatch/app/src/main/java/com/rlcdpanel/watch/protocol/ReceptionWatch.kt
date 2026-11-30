@@ -26,6 +26,18 @@ class ReceptionWatch {
 
         fun message(name: String): String = "Weak signal: $name"
 
+        /** A mean RSSI below this value (in dBm) is weak at any reception rate (same limit as the macOS strip). */
+        const val WEAK_MEAN_BELOW_DBM = -90
+
+        /** Advice text for a weak mean RSSI. */
+        const val WEAK_MEAN_ADVICE = "Move the sensor nearer"
+
+        /** True when the mean RSSI of the row is below [WEAK_MEAN_BELOW_DBM]; a row without RSSI values gives false. */
+        fun hasWeakMean(row: ReceptionRow): Boolean = (row.rssiMean ?: return false) < WEAK_MEAN_BELOW_DBM
+
+        /** `⚠ Move the sensor nearer` for a weak mean, else null. */
+        fun weakMeanAdvice(row: ReceptionRow): String? = if (hasWeakMean(row)) "⚠ $WEAK_MEAN_ADVICE" else null
+
         fun notificationId(slot: Int): Int = NOTIFICATION_ID_BASE + slot
     }
 }

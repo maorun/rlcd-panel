@@ -1,6 +1,8 @@
 package com.rlcdpanel.phone.protocol
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,5 +64,33 @@ class ReceptionWatchTest {
     fun missingFieldBeforeFirstReadStaysFirstRead() {
         assertTrue(watch.update(null).isEmpty())
         assertTrue(watch.update(0b1).isEmpty())
+    }
+
+    private fun row(mean: Int?) = ReceptionRow(
+        slot = 1, mac = "AA:BB:CC:DD:EE:01", name = "", scans = 24, received = 24,
+        mask = "1".repeat(24), rssiMin = mean, rssiMean = mean, rssiMax = mean
+    )
+
+    @Test
+    fun meanBelowLimitIsWeak() {
+        assertTrue(ReceptionWatch.hasWeakMean(row(-91)))
+    }
+
+    @Test
+    fun meanAtLimitIsNotWeak() {
+        assertFalse(ReceptionWatch.hasWeakMean(row(-90)))
+    }
+
+    @Test
+    fun rowWithoutRssiIsNotWeak() {
+        assertFalse(ReceptionWatch.hasWeakMean(row(null)))
+        assertNull(ReceptionWatch.weakMeanAdvice(row(null)))
+    }
+
+    @Test
+    fun weakMeanGivesAdviceText() {
+        assertEquals(-90, ReceptionWatch.WEAK_MEAN_BELOW_DBM)
+        assertEquals("⚠ Move the sensor nearer", ReceptionWatch.weakMeanAdvice(row(-91)))
+        assertNull(ReceptionWatch.weakMeanAdvice(row(-90)))
     }
 }
