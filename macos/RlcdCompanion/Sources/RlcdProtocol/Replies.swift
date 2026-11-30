@@ -588,6 +588,14 @@ public struct ConfigReply: Equatable {
     /// `WARN key=<key> reason=<REASON>` lines of the firmware, in reply order. Empty for an old firmware.
     public let warnings: [ConfigWarning]
 
+    /// `calib_max_age_d`: calibration age limit in days, 0 is off. A missing key (older firmware) or a value that is not
+    /// 0 or a plain number from 90 to 730 keeps `CalibrationAgeRow.warnAboveDays`.
+    public var calibMaxAgeDays: Int {
+        guard let text = values["calib_max_age_d"]?.trimmingCharacters(in: .whitespaces), let n = Int(text), n == 0 || (90...730).contains(n)
+        else { return CalibrationAgeRow.warnAboveDays }
+        return n
+    }
+
     public init(values: [String: String], keys: [String] = [], source: String? = nil, rejectedLines: [Int] = [],
                 rejectedReasons: [String?]? = nil, warnings: [ConfigWarning] = []) {
         self.warnings = warnings

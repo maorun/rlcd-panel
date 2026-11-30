@@ -458,11 +458,11 @@ struct DiagnosticsView: View {
                         .help("Sensor drift: open the calibration and read the spread")
                         .accessibilityLabel("Sensor drift, open calibration")
                     }
-                    if let age = model.calibAgeResult?.rows.first(where: { $0.sensor == r.slot }), age.isOld {
+                    if let age = model.calibAgeResult?.rows.first(where: { $0.sensor == r.slot }), age.isOld(limitDays: model.lastConfig?.calibMaxAgeDays ?? CalibrationAgeRow.warnAboveDays) {
                         Button("Calibrate") { model.openCalibration(sensor: r.slot) }
                             .buttonStyle(.borderless)
                             .help("\(age.text): open the calibration with this sensor selected")
-                            .accessibilityLabel("Calibration over a year old, open calibration")
+                            .accessibilityLabel("Calibration is older than the limit, open calibration")
                     }
                     if model.diagnostics?.latch?.hasHeat(sensor: r.slot) == true {
                         Image(systemName: "thermometer.sun.fill").foregroundStyle(.red)

@@ -2274,9 +2274,9 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var calibAgeNotice: CalibrationAgeNotice
 
-    /** Posts `Calibrate <name>` for each sensor above 365 days, at most once in 30 days; a tap opens the calibration. */
+    /** Posts `Calibrate <name>` for each sensor above `calib_max_age_d` days (default 365, 0 is off), at most once in 30 days; a tap opens the calibration. */
     private fun checkCalibrationAgeNotifications(rows: List<com.rlcdpanel.phone.protocol.CalibrationAgeRow>) {
-        for (alert in calibAgeNotice.plan(rows) { CalibrationAgeNotice.sensorName(it, panelConfig) }) {
+        for (alert in calibAgeNotice.plan(rows, { CalibrationAgeNotice.sensorName(it, panelConfig) }, panelConfig.calibMaxAgeDays)) {
             val posted = postVentilationNotification(
                 title = "RLCD Alarm",
                 message = alert.message,

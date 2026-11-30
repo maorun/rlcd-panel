@@ -406,7 +406,7 @@ fun SensorHealthScreen(
                         label = { Text("Co-location check", fontSize = 12.sp, maxLines = 1) }
                     )
                 }
-                CalibrationAgeSummary.oldestLine(calibrationAge) { CalibrationAgeSummary.sensorName(it, panelConfig) }?.let { line ->
+                CalibrationAgeSummary.oldestLine(calibrationAge, { CalibrationAgeSummary.sensorName(it, panelConfig) }, panelConfig.calibMaxAgeDays)?.let { line ->
                     item {
                         Text(
                             text = line,

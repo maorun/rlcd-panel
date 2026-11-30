@@ -43,6 +43,14 @@ data class PanelConfig(
     /** `ble_console` level (0 off, 1 read only, 2 read and write; default 0). */
     val bleConsole: Int get() = values["ble_console"]?.trim()?.toIntOrNull() ?: 0
 
+    /**
+     * `calib_max_age_d`: calibration age limit in days, 0 is off. A missing key (older firmware) or a value that is
+     * not 0 or a plain number from 90 to 730 keeps [CalibrationAgeRow.WARN_ABOVE_DAYS].
+     */
+    val calibMaxAgeDays: Int
+        get() = values["calib_max_age_d"]?.trim()?.toIntOrNull()?.takeIf { it == 0 || it in 90..730 }
+            ?: CalibrationAgeRow.WARN_ABOVE_DAYS
+
     /** True only when `ble_console` is 2: the panel accepts `SET` over BLE. */
     val canWrite: Boolean get() = bleConsole == 2
 

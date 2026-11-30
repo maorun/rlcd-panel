@@ -239,8 +239,11 @@ data class CalibrationAgeRow(
     /** Whole days since [date], null for an unknown date and for an untrusted panel clock. */
     val days: Int?
 ) {
-    /** True above [WARN_ABOVE_DAYS] days. */
-    val isOld: Boolean get() = (days ?: 0) > WARN_ABOVE_DAYS
+    /** True above [WARN_ABOVE_DAYS] days (the default limit). */
+    val isOld: Boolean get() = isOld(WARN_ABOVE_DAYS)
+
+    /** True above [limitDays] days; a limit of 0 is off and never warns (`calib_max_age_d`, see [PanelConfig.calibMaxAgeDays]). */
+    fun isOld(limitDays: Int): Boolean = limitDays > 0 && (days ?: 0) > limitDays
 
     /** `Calibrated <N> days ago`, `Calibration date unknown` without a date, `Calibrated on <date>` without a day count. */
     val text: String

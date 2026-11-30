@@ -15,7 +15,7 @@ data class CalibrationAgeAlert(val sensor: Int, val message: String, val notific
 /**
  * Decides which `Calibrate <name>` notifications to post after a `CALIB AGE` read.
  *
- * A row counts when its day count is above [CalibrationAgeRow.WARN_ABOVE_DAYS]. A row without a date or without a
+ * A row counts when its day count is above [limitDays] (`calib_max_age_d`, default [CalibrationAgeRow.WARN_ABOVE_DAYS]; 0 gives no notice). A row without a date or without a
  * day count, and a row that [nameOf] maps to null (an empty slot), give no notice. Each sensor posts at most once in
  * [GATE_MS]. [plan] stores nothing: the caller calls [markPosted] only after the notification went out, so a denied
  * permission keeps the gate open. A stored stamp in the future (the phone clock ran back) counts as expired.
@@ -23,11 +23,15 @@ data class CalibrationAgeAlert(val sensor: Int, val message: String, val notific
  */
 class CalibrationAgeNotice(private val prefs: AgeNoticePrefs, private val clock: () -> Long) {
 
-    fun plan(rows: List<CalibrationAgeRow>, nameOf: (CalibrationAgeRow) -> String?): List<CalibrationAgeAlert> {
+    fun plan(
+        rows: List<CalibrationAgeRow>,
+        nameOf: (CalibrationAgeRow) -> String?,
+        limitDays: Int = CalibrationAgeRow.WARN_ABOVE_DAYS
+    ): List<CalibrationAgeAlert> {
         val now = clock()
         val alerts = ArrayList<CalibrationAgeAlert>()
         for (row in rows) {
-            if (row.date == null || !row.isOld) continue
+            if (row.date == null || !row.isOld(limitDays)) continue
             val name = nameOf(row) ?: continue
             val key = KEY_PREFIX + row.sensor
             val last = prefs.getLong(key)

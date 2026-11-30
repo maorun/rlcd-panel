@@ -648,6 +648,7 @@ class MainActivity : ComponentActivity() {
                 CalibrationScreen(
                     state = calibState,
                     picker = CalibrationText.picker(panelConfig),
+                    ageLimitDays = panelConfig.calibMaxAgeDays,
                     onPick = { calibState = CalibrationState(reference = it, age = calibState.age, ageError = calibState.ageError) },
                     onRead = { readCalib() },
                     onApply = { applyCalib() },
@@ -1856,7 +1857,7 @@ onApply = { applySpread(it) }
      * vibration. The 30 day gate of a sensor starts only after its post went out, so a denied permission keeps it open.
      */
     private fun checkCalibrationAgeNotices(rows: List<CalibrationAgeRow>) {
-        if (rows.none { it.isOld && it.date != null }) return
+        if (rows.none { it.isOld(panelConfig.calibMaxAgeDays) && it.date != null }) return
         consoleClient.send("STATUS") { reply ->
             runCatching {
                 val status = StatusReply.parseReply(reply)
@@ -1866,7 +1867,7 @@ onApply = { applySpread(it) }
     }
 
     private fun showCalibrationAgeNotices(rows: List<CalibrationAgeRow>, states: Map<Int, String?>) {
-        val alerts = calibAgeDue.plan(rows, states) { CalibrationAgeDue.sensorName(it, panelConfig) }
+        val alerts = calibAgeDue.plan(rows, states, { CalibrationAgeDue.sensorName(it, panelConfig) }, panelConfig.calibMaxAgeDays)
         if (alerts.isEmpty()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

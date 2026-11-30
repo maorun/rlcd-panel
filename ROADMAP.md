@@ -74,7 +74,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 3: Display and Logging (Score 22–27)
 
-- [ ] Calibration age limit from the config in the three apps
+- [x] Calibration age limit from the config in the three apps
   Area: feature, macos, android, wearos
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/Calibration.swift (`CalibrationAgeRow`, `CalibrationAgeWatch`), android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/CalibrationReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigSchema.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/CalibrationReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ConfigSchema.kt
   Goal: Needs "Config key calib_max_age_d for the calibration age limit". The apps use a fixed limit of 365 days. Read `calib_max_age_d` from the cached `CONFIG` reply and use it for the warning symbol and the notices. Limit 0 gives no warning. A missing key (older firmware) keeps 365 days. Add the key to the Kotlin `ConfigSchema`.
