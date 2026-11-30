@@ -500,6 +500,7 @@ void renderDashboard() {
   info.drift_tiles = g_state.drift_tiles;
   info.heat_tiles = g_state.heat_tiles;
   info.stuck_tiles = g_state.stuck_tiles;
+  info.calib_due = g_state.calib_due;
   info.sensor_battery_latch = g_state.sensor_battery_latch;
   info.loopback = g_loopback;
   info.spectrum = g_spectrum;
@@ -1165,6 +1166,23 @@ void logDailySummary(uint32_t now, bool card_ok);
 void logWeekSummary(uint32_t now);
 void logEvents(bool card_ok);
 
+// Calculates the calibration due bits from the NVS dates and `calib_max_age_d`. It runs at each hourly write and after
+// each calibration stamp, never on a render. No date, no trusted RTC time and limit 0 give no bit.
+void refreshCalibDue(const RtcTime& now) {
+  CalibDateStore store;
+  uint32_t dates[CalibrationAge::SENSOR_COUNT];
+  CalibrationAge::loadDates(store, dates);
+  SwitchBotReading readings[MAX_SWITCHBOT_SENSORS];
+  portENTER_CRITICAL(&g_registry_mux); // the BLE callback writes the registry
+  for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
+    readings[i] = g_state.registry.slot(i);
+  }
+  portEXIT_CRITICAL(&g_registry_mux);
+  g_state.calib_due = CalibrationAge::dueMask(
+      dates, CalibrationAge::SENSOR_COUNT, now, CalibrationAge::readingMask(readings, MAX_SWITCHBOT_SENSORS),
+      config().calib_max_age_d);
+}
+
 // Appends one hourly record to the MicroSD card. A missing card or a failed write never blocks
 // the cycle; the next attempt follows after a short retry interval. The wake cycle that writes the
 // record, also a timer wakeup, runs one 5 s noise window first. It is skipped with a low battery
@@ -1238,6 +1256,7 @@ void logToSdCard() {
     g_state.daily.noise.add(NoiseHistory::encode(cal.splDb(g_noise.rms)), g_rtc_time.hour, g_noise.events);
   }
   logEvents(card_ok);
+  refreshCalibDue(g_rtc_time);
 }
 
 // Appends the events of the ring to the yearly events file at the hourly write. The ring is cleared
@@ -1592,6 +1611,7 @@ void setup() {
           console_storage, sink,
           [&restore_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(restore_now, text, len); },
           &g_state.events, &restore_now, transport, &restore_stamper);
+      refreshCalibDue(restore_now); // the stamp and a new limit change the due bits
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET_COMMIT) {
       RtcTime commit_now = g_rtc_time; // the wakeup time is old in a long USB session: read the clock again
       if (!g_rtc.readTime(commit_now)) {
@@ -1603,6 +1623,7 @@ void setup() {
           console_storage, sink, g_set_batch,
           [&commit_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(commit_now, text, len); },
           &g_state.events, &commit_now, transport, &commit_stamper);
+      refreshCalibDue(commit_now); // the stamp and a new limit change the due bits
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET && g_set_batch.ownedBy(transport)) {
       Runner::queueSet(sink, g_set_batch, command, nowMs()); // check the value, keep it in RAM: no card access
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CONFIG) {
@@ -1716,6 +1737,7 @@ void setup() {
           console_storage, sink, command,
           [&set_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(set_now, text, len); },
           &g_state.events, &set_now, transport, &set_stamper);
+      refreshCalibDue(set_now); // the stamp and a new limit change the due bits
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::STATUS) {
       // The RTC copy answers: no card access, so the console keeps running.
       portENTER_CRITICAL(&g_registry_mux); // the BLE callback writes the registry
@@ -1737,6 +1759,7 @@ void setup() {
       snap.drift_tiles = g_state.drift_tiles;
       snap.heat_tiles = g_state.heat_tiles;
       snap.stuck_tiles = g_state.stuck_tiles;
+      snap.calib_due = g_state.calib_due;
       snap.noise_history = g_state.noise_history;
       snap.noise_band = g_state.noise_band;
       snap.daily_noise = g_state.daily.noise;

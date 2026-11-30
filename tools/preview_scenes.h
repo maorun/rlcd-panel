@@ -37,9 +37,10 @@ struct PreviewScene {
   bool drift = false;         // sensor drift: the onboard tile and slot 1 show the "S" badge
   bool heat = false;          // heat: the onboard tile and slot 1 show the "H" badge
   bool stuck = false;         // frozen reading: the onboard tile and slot 1 show the "F" badge
+  bool calib_due = false;     // calibration due: the onboard tile and slot 1 show the "A" badge
 };
 
-constexpr uint8_t PREVIEW_SCENE_COUNT = 25;
+constexpr uint8_t PREVIEW_SCENE_COUNT = 26;
 
 constexpr PreviewScene PREVIEW_SCENES[PREVIEW_SCENE_COUNT] = {
     {"display_preview_dashboard", DisplayMode::DASHBOARD, false, false},
@@ -67,6 +68,7 @@ constexpr PreviewScene PREVIEW_SCENES[PREVIEW_SCENE_COUNT] = {
     {"display_preview_drift", DisplayMode::DASHBOARD, false, false, false, false, false, false, 0, 0, false, false, false, false, false, false, true},
     {"display_preview_heat", DisplayMode::DASHBOARD, false, false, false, false, false, false, 0, 0, false, false, false, false, false, false, false, true},
     {"display_preview_stuck", DisplayMode::DASHBOARD, false, false, false, false, false, false, 0, 0, false, false, false, false, false, false, false, false, true},
+    {"display_preview_calib_due", DisplayMode::DASHBOARD, false, false, false, false, false, false, 0, 0, false, false, false, false, false, false, false, false, false, true},
 };
 
 // Renders one mode with the fixed sample data used for all documentation previews.
@@ -75,7 +77,7 @@ inline void renderScene(
     bool long_runtime = false, bool battery_empty = false, bool ventilate = false,
     bool invert = false, uint8_t tiles = 0, uint8_t stats_page = 0, bool dry = false,
     bool muted = false, bool window = false, bool wall = false, bool identify = false, bool weak = false,
-    bool drift = false, bool heat = false, bool stuck = false) {
+    bool drift = false, bool heat = false, bool stuck = false, bool calib_due = false) {
   if (identify) {
     DashboardView::renderIdentify(fb, 0x3F2A, "1.0.0", "USB");
     return;
@@ -293,6 +295,9 @@ inline void renderScene(
   }
   if (stuck) {
     info.stuck_tiles = 0x3; // the onboard tile and slot 1 send frozen readings
+  }
+  if (calib_due) {
+    info.calib_due = 0x3; // the onboard tile and slot 1 need a new calibration
   }
   if (heat) {
     info.heat_tiles = 0x3; // the onboard tile and slot 1 feel hotter than the limit
