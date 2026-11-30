@@ -78,6 +78,7 @@ import com.rlcdpanel.watch.protocol.TailRow
 import com.rlcdpanel.watch.protocol.TodayCommand
 import com.rlcdpanel.watch.protocol.TodayReply
 import com.rlcdpanel.watch.protocol.DaysReply
+import com.rlcdpanel.watch.protocol.DaysRow
 import com.rlcdpanel.watch.protocol.MoldSummary
 import com.rlcdpanel.watch.protocol.HelpReply
 import com.rlcdpanel.watch.protocol.HistoryReply
@@ -235,6 +236,7 @@ class MainActivity : ComponentActivity() {
     private var pendingTailRead = false
     private var showMold by mutableStateOf(false)
     private var moldState by mutableStateOf(MoldSummaryState())
+    private var daysStored by mutableStateOf<List<DaysRow>>(emptyList())
     private var pendingMoldRead = false
 
     private var scanPermissionDenied = false
@@ -678,7 +680,13 @@ onApply = { applySpread(it) }
 
             if (showSensorHealth && showMold) {
                 BackHandler { closeMold() }
-                MoldSummaryScreen(state = moldState, onRead = { readMold() })
+                MoldSummaryScreen(
+                    state = moldState,
+                    onRead = { readMold() },
+                    storedRows = daysStored,
+                    sensor = focusedRoomIndex.coerceIn(0, DaysReply.SENSOR_COUNT - 1),
+                    sensorName = panelConfig.tileName(focusedRoomIndex.coerceIn(0, DaysReply.SENSOR_COUNT - 1))
+                )
                 return@setContent
             }
 
@@ -771,7 +779,7 @@ onApply = { applySpread(it) }
                     onOpenAlertLimits = { showAlertLimits = true },
                     onOpenToday = { showToday = true },
                     onOpenTail = { showTail = true },
-                    onOpenMold = { showMold = true },
+                    onOpenMold = { daysStored = DaysStore.load(this@MainActivity); showMold = true },
                     onOpenSalt = {
                         saltRoom = focusedRoomIndex
                         showSalt = true
@@ -2047,7 +2055,9 @@ onApply = { applySpread(it) }
         consoleClient.send(MoldSummary.COMMAND) { reply ->
             moldState = when (reply) {
                 is ConsoleReply.Frame -> try {
-                    MoldSummaryState(rooms = MoldSummary.build(DaysReply.parse(reply.lines), panelConfig), hasRead = true)
+                    val rows = DaysReply.parse(reply.lines)
+                    daysStored = DaysStore.add(this, rows)
+                    MoldSummaryState(rooms = MoldSummary.build(rows, panelConfig), hasRead = true)
                 } catch (e: ParseException) {
                     MoldSummaryState(message = "Antwort nicht lesbar")
                 }
