@@ -212,6 +212,10 @@ object SensorHealthText {
     fun stuckMark(latch: LatchState?, sensor: StatusSensor): String? =
         if (StuckWatch.isStuck(latch?.stuck, sensor.index)) "$WARNING ${StuckWatch.TEXT}" else null
 
+    /** Calibration due mark of one sensor row (tile 0 onboard, 1 to 10 slots); null without a `LATCH` line, without `cal` and for an unflagged sensor. */
+    fun calibrationDueMark(latch: LatchState?, sensor: StatusSensor): String? =
+        if (latch?.hasCalibrationDue(sensor.index) == true) "$WARNING Calibration due" else null
+
     fun isMold(sensor: StatusSensor): Boolean = (sensor.moldHours ?: 0) > 0
 
     fun isDry(sensor: StatusSensor): Boolean = (sensor.dryHours ?: 0) > 0
@@ -898,6 +902,9 @@ fun SensorHealthScreen(
                                     Text(mark, fontSize = 10.sp, color = Color(0xFFFFB74D))
                                 }
                                 SensorHealthText.stuckMark(status.latch, sensor)?.let { mark ->
+                                    Text(mark, fontSize = 10.sp, color = Color(0xFFFFB74D))
+                                }
+                                SensorHealthText.calibrationDueMark(status.latch, sensor)?.let { mark ->
                                     Text(mark, fontSize = 10.sp, color = Color(0xFFFFB74D))
                                 }
                             }

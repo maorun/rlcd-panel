@@ -60,13 +60,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add parser tests for a set bit, `000`, a missing field and a bad value, and a row test for the text. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
   Rank: Score 26/40 (Use 4, Setup 7, Harmony 6, Safety 9, Effort S)
 
-- [ ] Calibration due mask in the Android and Wear OS sensor health screens
-  Area: feature, android, wearos, calibration
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/StatusReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/StatusReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt
-  Goal: Needs "Calibration due badge on the dashboard tiles". Parse ` cal=<3 hex digits>` of the `STATUS` line `LATCH` in both `StatusReply` parsers (`null` for a missing field, `ParseException` for a bad value). Show `Calibration due` with a warning symbol in each sensor row with a set bit. Keep the shared Kotlin code equal except the `package` line.
-  Test: Add parser tests for a set bit, `000`, a missing field and a bad value in both apps. Run `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 25/40 (Use 4, Setup 6, Harmony 6, Safety 9, Effort S)
-
 ## Rules for ranking
 
 Rate each entry with the feature model. The model has four criteria. Each criterion has a value from 0 to 10. The total score is the sum, with a maximum of 40.

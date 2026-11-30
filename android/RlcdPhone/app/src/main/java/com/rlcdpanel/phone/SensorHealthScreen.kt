@@ -169,6 +169,9 @@ object SensorHealthText {
     /** Frozen reading mark of one tile (0 onboard, 1 to 10 slots); null without a `LATCH` line, without `stuck` and for an unflagged tile. */
     fun stuckMark(latch: LatchState?, tile: Int): String? = if (latch?.hasStuck(tile) == true) "⚠ ${StuckWatch.TEXT}" else null
 
+    /** Calibration due mark of one tile (0 onboard, 1 to 10 slots); null without a `LATCH` line, without `cal` and for an unflagged tile. */
+    fun calibrationDueMark(latch: LatchState?, tile: Int): String? = if (latch?.hasCalibrationDue(tile) == true) "⚠ Calibration due" else null
+
     fun isHeat(row: SensorHealth): Boolean = (row.heatHours ?: 0) > 0
     fun trendSymbol(trend: SensorTrend?): String = trend?.symbol ?: "–"
     fun trend(row: SensorHealth, temperature: Double?, humidity: Double?): String =
@@ -408,6 +411,9 @@ fun SensorHealthScreen(
                             SensorHealthText.stuckMark(state.status?.latch, 0)?.let {
                                 Text("$it: ${panelConfig.tileName(0)}", color = MaterialTheme.colorScheme.error)
                             }
+                            SensorHealthText.calibrationDueMark(state.status?.latch, 0)?.let {
+                                Text("$it: ${panelConfig.tileName(0)}", color = MaterialTheme.colorScheme.error)
+                            }
                             for ((warn, text) in lines) {
                                 Text(
                                     (if (warn) "⚠ " else "") + text,
@@ -432,6 +438,9 @@ fun SensorHealthScreen(
                             Text(it, color = MaterialTheme.colorScheme.error)
                         }
                         SensorHealthText.stuckMark(state.status?.latch, row.slot)?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error)
+                        }
+                        SensorHealthText.calibrationDueMark(state.status?.latch, row.slot)?.let {
                             Text(it, color = MaterialTheme.colorScheme.error)
                         }
                         Text(SensorHealthText.rssi(row))
