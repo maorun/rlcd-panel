@@ -19,15 +19,15 @@ object CalibrationText {
             n == 0 || (config.slotEnabled(n) && (config.slotMac(n) != null || config.slotName(n) != null))
         }.map { it to config.tileName(it) }
 
-    /** One short row of the `CALIB AGE` reply: `<name> <N> d`, `--` without a date, `?` without a day count, a warning sign above 365 days. */
-    fun ageLine(row: CalibrationAgeRow, fallbackName: String): String {
+    /** One short row of the `CALIB AGE` reply: `<name> <N> d`, `--` without a date, `?` without a day count, a warning sign above [limitDays] days (`calib_max_age_d`, 0 is off). */
+    fun ageLine(row: CalibrationAgeRow, fallbackName: String, limitDays: Int = CalibrationAgeRow.WARN_ABOVE_DAYS): String {
         val name = row.name.ifEmpty { fallbackName }
         val value = when {
             row.date == null -> "--"
             row.days == null -> "?"
             else -> "${row.days} d"
         }
-        return "$name $value" + if (row.isOld) " \u26A0" else ""
+        return "$name $value" + if (row.isOld(limitDays)) " \u26A0" else ""
     }
 
     fun reference(reply: CalibrationReply): String = "Referenz: ${reply.reference}"

@@ -49,7 +49,9 @@ fun CalibrationScreen(
     onApply: () -> Unit,
     onReadAge: () -> Unit,
     /** Name of sensor 0 to 10 for a row without a configured name. */
-    ageName: (Int) -> String
+    ageName: (Int) -> String,
+    /** `calib_max_age_d`: rows above it get the warning; 0 is off. */
+    ageLimitDays: Int = CalibrationAgeRow.WARN_ABOVE_DAYS
 ) {
     val busy = state.isReading || state.isApplying || state.isReadingAge
     val listState = rememberScalingLazyListState()
@@ -104,9 +106,9 @@ fun CalibrationScreen(
                     for (row in rows) {
                         item {
                             Text(
-                                CalibrationText.ageLine(row, ageName(row.sensor)),
+                                CalibrationText.ageLine(row, ageName(row.sensor), ageLimitDays),
                                 fontSize = 10.sp,
-                                color = if (row.isOld) Color(0xFFFF8A80) else Color.White,
+                                color = if (row.isOld(ageLimitDays)) Color(0xFFFF8A80) else Color.White,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 12.dp)
                             )

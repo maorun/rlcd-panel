@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.rlcdpanel.phone.protocol.CalibrationAgeRow
 import com.rlcdpanel.phone.protocol.CalibrationProposal
 import com.rlcdpanel.phone.protocol.CalibrationReply
+import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.FrsiCommand
 import com.rlcdpanel.phone.protocol.FrsiReply
 import com.rlcdpanel.phone.protocol.FrsiText
@@ -107,15 +108,15 @@ object CalibrationText {
 
     /**
      * Text of one `CALIB AGE` row: `Not calibrated` for an empty date, `Clock not set` for a date without a day count,
-     * else [CalibrationAgeRow.text]; a warning symbol follows a row above 365 days.
+     * else [CalibrationAgeRow.text]; a warning symbol follows a row above [limitDays] (`calib_max_age_d`, 0 is off).
      */
-    fun ageLine(row: CalibrationAgeRow): String {
+    fun ageLine(row: CalibrationAgeRow, limitDays: Int = CalibrationAgeRow.WARN_ABOVE_DAYS): String {
         val text = when {
             row.date == null -> "Not calibrated"
             row.days == null -> "Clock not set"
             else -> row.text
         }
-        return "${ageName(row)}: $text" + if (row.isOld) " \u26A0" else ""
+        return "${ageName(row)}: $text" + if (row.isOld(limitDays)) " \u26A0" else ""
     }
 
     fun sensor(s: CalibrationReply.Sensor): String =
@@ -179,6 +180,7 @@ fun CalibrationScreen(
             nowMs = clock()
         }
     }
+    val ageLimit = PanelConfig(currentConfig).calibMaxAgeDays
     val evaluation = remember(state.naCl, state.mgCl2, currentConfig) {
         TwoPointCalibration.evaluate(state.naCl, state.mgCl2, currentConfig.takeIf { it.isNotEmpty() })
     }
@@ -218,8 +220,8 @@ fun CalibrationScreen(
                 }
             } else {
                 items(age) { row ->
-                    Text(CalibrationText.ageLine(row), style = MaterialTheme.typography.bodySmall,
-                        color = if (row.isOld) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground)
+                    Text(CalibrationText.ageLine(row, ageLimit), style = MaterialTheme.typography.bodySmall,
+                        color = if (row.isOld(ageLimit)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground)
                 }
             }
             item {

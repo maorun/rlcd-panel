@@ -575,7 +575,11 @@ public struct CalibrationAgeRow: Equatable, Identifiable, Sendable {
     /// Days above this count raise the warning.
     public static let warnAboveDays = 365
 
-    public var isOld: Bool { (days ?? 0) > Self.warnAboveDays }
+    /// True above the default limit of `warnAboveDays`.
+    public var isOld: Bool { isOld(limitDays: Self.warnAboveDays) }
+
+    /// True above `limitDays` days; a limit of 0 is off and never warns (`calib_max_age_d`, see `ConfigReply.calibMaxAgeDays`).
+    public func isOld(limitDays: Int) -> Bool { limitDays > 0 && (days ?? 0) > limitDays }
 
     /// `Calibrated <N> days ago`, `Calibration date unknown` without a date, `Calibrated on <date>` without a day count.
     public var text: String {
@@ -642,7 +646,7 @@ public struct CalibrationAgeReply: Equatable, Sendable {
 }
 
 /// Decides which sensors get a calibration age notice. A sensor needs a reading (state `OK`, `STALE` or `BATLOW`)
-/// and an age above `CalibrationAgeRow.warnAboveDays`. After a notice the sensor stays quiet for `repeatDays`.
+/// and an age above the limit (`calib_max_age_d`, default `CalibrationAgeRow.warnAboveDays`, 0 is off). After a notice the sensor stays quiet for `repeatDays`.
 /// The last notice date of each sensor lives in a key-value store (`UserDefaults` in the app).
 public final class CalibrationAgeWatch {
     public static let repeatDays = 30
@@ -659,11 +663,12 @@ public final class CalibrationAgeWatch {
 
     /// The sensors (0 to 10, ascending) that need a notice now; each one is stored as noticed.
     /// Without a `status` no sensor has a known reading, so the result is empty.
-    public func due(reply: CalibrationAgeReply, status: [StatusSensor]?) -> [Int] {
+    /// `limitDays` is `calib_max_age_d` (`ConfigReply.calibMaxAgeDays`); 0 gives no notice.
+    public func due(reply: CalibrationAgeReply, status: [StatusSensor]?, limitDays: Int = CalibrationAgeRow.warnAboveDays) -> [Int] {
         guard let status else { return [] }
         let now = clock().timeIntervalSince1970
         var result: [Int] = []
-        for row in reply.rows where row.isOld {
+        for row in reply.rows where row.isOld(limitDays: limitDays) {
             guard status.contains(where: { $0.index == row.sensor && Self.readingStates.contains($0.state) }) else { continue }
             let key = Self.keyPrefix + String(row.sensor)
             if let text = store.string(forKey: key), let last = TimeInterval(text),

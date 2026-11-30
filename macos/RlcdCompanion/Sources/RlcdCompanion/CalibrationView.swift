@@ -61,7 +61,7 @@ struct CalibrationView: View {
         .onDisappear { model.stopSaltWatch(.viewClosed) }
     }
 
-    /// Date of the last offset or gain `SET` of each sensor (`CALIB AGE`). A warning shows above 365 days.
+    /// Date of the last offset or gain `SET` of each sensor (`CALIB AGE`). A warning shows above `calib_max_age_d` days (default 365, 0 is off).
     @ViewBuilder private var calibAgeSection: some View {
         Text("Calibration age").font(.headline)
         Button("Read calibration age") { model.readCalibAge() }
@@ -72,10 +72,11 @@ struct CalibrationView: View {
                 Text("No calibration date stored yet.").font(.caption).foregroundStyle(.secondary)
             }
             ForEach(known) { row in
+                let old = row.isOld(limitDays: model.lastConfig?.calibMaxAgeDays ?? CalibrationAgeRow.warnAboveDays)
                 HStack(spacing: 4) {
-                    if row.isOld { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    if old { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                     Text("\(Self.sensorLabel(row)): \(row.text)").font(.caption)
-                    if row.isOld { Text("(over a year)").font(.caption).foregroundStyle(.orange) }
+                    if old { Text("(over the limit)").font(.caption).foregroundStyle(.orange) }
                 }
             }
         }

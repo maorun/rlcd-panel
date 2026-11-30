@@ -163,7 +163,7 @@ final class AppModel: ConsoleLinkDelegate {
     private var driftWatch = DriftWatch()
     private var stuckWatch = StuckWatch()
     private var receptionWatch = ReceptionWatch()
-    /// Posts one calibration age notice for each sensor above 365 days, at most once in 30 days (`UserDefaults`).
+    /// Posts one calibration age notice for each sensor above `calib_max_age_d` days (default 365, 0 is off), at most once in 30 days (`UserDefaults`).
     private let calibrationAgeWatch = CalibrationAgeWatch(store: UserDefaults.standard)
     private static let silenceNotificationId = "rlcd_panel_silence"
     /// Login item logic; the state comes from `SMAppService` on each refresh.
@@ -488,11 +488,11 @@ final class AppModel: ConsoleLinkDelegate {
         }
     }
 
-    /// Posts one notification for each sensor with a reading and a calibration older than 365 days, then none for 30 days.
+    /// Posts one notification for each sensor with a reading and a calibration older than `calib_max_age_d` days (default 365, 0 is off), then none for 30 days.
     /// The watch stores the notice date, so it runs on each reply and a read while notifications are off uses no notice.
     private func checkCalibrationAgeNotifications(_ reply: CalibrationAgeReply) {
         guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
-        for sensor in calibrationAgeWatch.due(reply: reply, status: status?.sensors) {
+        for sensor in calibrationAgeWatch.due(reply: reply, status: status?.sensors, limitDays: lastConfig?.calibMaxAgeDays ?? CalibrationAgeRow.warnAboveDays) {
             let content = UNMutableNotificationContent()
             content.title = "RLCD Panel Calibration"
             content.body = CalibrationAgeWatch.notificationBody(sensor: sensor, days: reply.rows[sensor].days ?? 0, config: lastConfig)
