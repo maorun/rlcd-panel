@@ -17704,7 +17704,7 @@ void testSerialHelpTableMatchesParser() {
     // the card flag is exact: the commands that mount the card in execute() or in the sketch
     const bool mounts_card = r.kind == SerialCommandKind::LIST || r.kind == SerialCommandKind::INFO ||
                              r.kind == SerialCommandKind::DUMP || r.kind == SerialCommandKind::SET ||
-                             r.kind == SerialCommandKind::SLOT_REPLACE || r.kind == SerialCommandKind::CONFIG_RESTORE || r.kind == SerialCommandKind::CONFIG_BACKUP || r.kind == SerialCommandKind::SET_COMMIT || r.kind == SerialCommandKind::SELFTEST ||
+                             r.kind == SerialCommandKind::SLOT_REPLACE || r.kind == SerialCommandKind::SLOT_ADOPT || r.kind == SerialCommandKind::CONFIG_RESTORE || r.kind == SerialCommandKind::CONFIG_BACKUP || r.kind == SerialCommandKind::SET_COMMIT || r.kind == SerialCommandKind::SELFTEST ||
                              r.kind == SerialCommandKind::TAIL || r.kind == SerialCommandKind::DAYS ||
                              r.kind == SerialCommandKind::VERIFY;
     assert(r.card == mounts_card);
@@ -17716,7 +17716,7 @@ void testSerialHelpGateClosedWithoutRow() {
   assert(none.kind == SerialCommandKind::NONE);
   assert(std::string(BleConsoleBridge::gate(none, 1)).empty());
   SerialCommand unknown;
-  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::CONFIG_BACKUP) + 1); // a kind without a row
+  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::SLOT_ADOPT) + 1); // a kind without a row
   assert(SerialCommandRules::find(unknown) == nullptr);
   for (uint8_t level = 0; level < 3; ++level) {
     assert(std::string(BleConsoleBridge::gate(unknown, level)) == "ERR NOT_OVER_BLE\n");
@@ -32281,6 +32281,178 @@ void testSlotReplaceClearsCalibrationDate() {
   }
 }
 
+// Console SLOT ADOPT: the nearest rejected sensor goes into a slot through the SLOT REPLACE path.
+void testSlotAdoptCommand() {
+  SerialCommand cmd;
+  assert(parseText("SLOT ADOPT 2", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::SLOT_ADOPT && cmd.reference == 2);
+  assert(parseText("SLOT ADOPT 10", cmd) == SerialParseStatus::OK && cmd.reference == 10);
+  const char* bad[] = {"SLOT ADOPT", "SLOT ADOPT ", "SLOT ADOPT 0", "SLOT ADOPT 11", "SLOT ADOPT 02", "SLOT ADOPT 100", "SLOT ADOPT x",
+                       "SLOT ADOPT 1x", "SLOT ADOPT 1 2", "SLOT ADOPT 2 AA:BB:CC:DD:EE:02", "SLOT ADOPT -1"};
+  for (const char* line : bad) {
+    assert(parseText(line, cmd) == SerialParseStatus::BAD_ARG && cmd.kind == SerialCommandKind::NONE);
+  }
+  assert(parseText("SLOT ADOPTX 1", cmd) == SerialParseStatus::UNKNOWN);
+
+  auto entry = [](RejectLog& log, uint8_t last, RejectReason reason, int8_t rssi) {
+    const uint8_t mac[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, last};
+    log.record(mac, BleFormat::WOIO, reason, rssi);
+  };
+  auto pick = [](const RejectLog& log, SlotAdopt::Candidate& c) { return SlotAdopt::select(log, c); };
+  SlotAdopt::Candidate c;
+  // the strongest of the three reasons wins with a gap of 10 dB
+  {
+    RejectLog log;
+    entry(log, 0x01, RejectReason::FULL, -80);
+    entry(log, 0x09, RejectReason::UNASSIGNED, -58);
+    entry(log, 0x03, RejectReason::WEAK, -68);
+    assert(pick(log, c) == SlotAdopt::Result::OK && c.mac[5] == 0x09 && c.rssi == -58);
+  }
+  { // the three allowed reasons each count
+    for (RejectReason reason : {RejectReason::FULL, RejectReason::UNASSIGNED, RejectReason::WEAK}) {
+      RejectLog log;
+      entry(log, 0x04, reason, -60);
+      assert(pick(log, c) == SlotAdopt::Result::OK && c.mac[5] == 0x04);
+    }
+  }
+  { // -70 dBm passes, -71 dBm gives no candidate
+    RejectLog ok;
+    entry(ok, 0x01, RejectReason::FULL, -70);
+    assert(pick(ok, c) == SlotAdopt::Result::OK && c.rssi == -70);
+    RejectLog weak;
+    entry(weak, 0x01, RejectReason::FULL, -71);
+    assert(pick(weak, c) == SlotAdopt::Result::NO_CANDIDATE);
+  }
+  { // a gap of 10 dB passes, a gap of 9 dB is ambiguous
+    RejectLog ten;
+    entry(ten, 0x01, RejectReason::FULL, -50);
+    entry(ten, 0x02, RejectReason::FULL, -60);
+    assert(pick(ten, c) == SlotAdopt::Result::OK && c.mac[5] == 0x01);
+    RejectLog nine;
+    entry(nine, 0x01, RejectReason::FULL, -50);
+    entry(nine, 0x02, RejectReason::FULL, -59);
+    assert(pick(nine, c) == SlotAdopt::Result::AMBIGUOUS);
+    RejectLog tie;
+    entry(tie, 0x01, RejectReason::WEAK, -50);
+    entry(tie, 0x02, RejectReason::UNASSIGNED, -50);
+    assert(pick(tie, c) == SlotAdopt::Result::AMBIGUOUS);
+  }
+  { // JUMP and DISABLED entries are no candidates and no second entry
+    RejectLog log;
+    entry(log, 0x05, RejectReason::JUMP, -40);
+    entry(log, 0x06, RejectReason::SLOT_OFF, -41);
+    assert(pick(log, c) == SlotAdopt::Result::NO_CANDIDATE);
+    entry(log, 0x07, RejectReason::FULL, -60);
+    assert(pick(log, c) == SlotAdopt::Result::OK && c.mac[5] == 0x07);
+  }
+  { // an empty log and an entry without an RSSI value give no candidate; a second entry without RSSI is ambiguous
+    RejectLog empty;
+    assert(pick(empty, c) == SlotAdopt::Result::NO_CANDIDATE);
+    RejectLog none;
+    entry(none, 0x01, RejectReason::FULL, 0);
+    assert(pick(none, c) == SlotAdopt::Result::NO_CANDIDATE);
+    RejectLog mixed;
+    entry(mixed, 0x01, RejectReason::FULL, -50);
+    entry(mixed, 0x02, RejectReason::FULL, 0);
+    assert(pick(mixed, c) == SlotAdopt::Result::AMBIGUOUS);
+  }
+
+  const std::string old_config = "slot1_mac=AA:BB:CC:DD:EE:01\nslot2_mac=AA:BB:CC:DD:EE:02\nslot2_name=KITCHEN\n";
+  auto run = [&](FakeConsoleStorage& storage, FakeSink& sink, FakeCalibDates& nvs, const RejectLog& log, const char* text,
+                 int& applied) {
+    SerialCommand a;
+    assert(parseText(text, a) == SerialParseStatus::OK);
+    RtcTime now = calibNow(2026, 11, 28);
+    CalibrationAgeRecorder<FakeCalibDates> rec(nvs, now);
+    return TestRunner::adoptSlot(storage, sink, a, log, [&](const char*, size_t) { ++applied; }, &rec);
+  };
+  RejectLog good;
+  entry(good, 0x09, RejectReason::UNASSIGNED, -58);
+  entry(good, 0x03, RejectReason::FULL, -75);
+  // success: the reply sample, one file write, the SLOT REPLACE defaults, the calibration date of slot 2 goes
+  {
+    FakeCalibDates nvs;
+    for (size_t i = 0; i < CalibrationAge::SENSOR_COUNT; ++i) {
+      nvs.value[i] = 20261100U + static_cast<uint32_t>(i) + 1U;
+    }
+    FakeConsoleStorage storage;
+    storage.has_config = true;
+    storage.config_text = old_config;
+    FakeSink sink;
+    int applied = 0;
+    assert(run(storage, sink, nvs, good, "SLOT ADOPT 2", applied));
+    assert(sink.out == readRepoFile("tests/fixtures/slot_adopt_reply_sample.txt") && applied == 1);
+    assert(storage.mounts == 1 && storage.unmounts == 1 && !storage.has_tmp);
+    DeviceConfig written;
+    DeviceConfigParser::parse(storage.config_text.c_str(), storage.config_text.size(), written);
+    assert(written.slot_mac[1][5] == 0x09 && written.slot_temp_offset_c[1] == 0.0f && written.slot_rh_gain[1] == 1.0f);
+    assert(std::string(written.slot_name[1]) == "KITCHEN" && written.slot_mac[0][5] == 0x01);
+    assert(nvs.clears == 1 && nvs.value[2] == 0);
+  }
+  // no candidate and ambiguous: the card stays unmounted
+  {
+    FakeCalibDates nvs;
+    FakeConsoleStorage storage;
+    storage.has_config = true;
+    storage.config_text = old_config;
+    int applied = 0;
+    FakeSink none;
+    assert(!run(storage, none, nvs, RejectLog{}, "SLOT ADOPT 2", applied) && none.out == "ERR NO_CANDIDATE\n");
+    RejectLog close;
+    entry(close, 0x01, RejectReason::FULL, -50);
+    entry(close, 0x02, RejectReason::WEAK, -59);
+    FakeSink amb;
+    assert(!run(storage, amb, nvs, close, "SLOT ADOPT 2", applied) && amb.out == "ERR AMBIGUOUS\n");
+    assert(storage.mounts == 0 && applied == 0 && storage.config_text == old_config && nvs.clears == 0);
+  }
+  // the SLOT REPLACE errors stay: duplicate MAC, no card, failed write
+  {
+    FakeCalibDates nvs;
+    RejectLog dup;
+    entry(dup, 0x01, RejectReason::UNASSIGNED, -55); // slot 1 holds this MAC
+    FakeConsoleStorage storage;
+    storage.has_config = true;
+    storage.config_text = old_config;
+    int applied = 0;
+    FakeSink d;
+    assert(!run(storage, d, nvs, dup, "SLOT ADOPT 2", applied) && d.out == "ERR DUPLICATE_MAC\n");
+    assert(applied == 0 && storage.config_text == old_config);
+    FakeConsoleStorage nocard;
+    nocard.card = false;
+    FakeSink nc;
+    assert(!run(nocard, nc, nvs, good, "SLOT ADOPT 2", applied) && nc.out == "ERR NO_CARD\n");
+    FakeConsoleStorage failing;
+    failing.has_config = true;
+    failing.config_text = old_config;
+    failing.fail = FakeConsoleStorage::Fail::WRITE;
+    FakeSink wf;
+    assert(!run(failing, wf, nvs, good, "SLOT ADOPT 2", applied) && wf.out == "ERR WRITE_FAILED\n");
+    assert(applied == 0 && nvs.clears == 0);
+  }
+  // a hand-built command of another kind: ERR BAD_ARG
+  {
+    FakeConsoleStorage storage;
+    FakeSink sink;
+    SerialCommand wrong;
+    wrong.kind = SerialCommandKind::SLOT_REPLACE;
+    wrong.reference = 2;
+    assert(!TestRunner::adoptSlot(storage, sink, wrong, good, [](const char*, size_t) {}) && sink.out == "ERR BAD_ARG\n");
+    assert(storage.mounts == 0);
+  }
+  // HELP row, execute() and the BLE gate
+  {
+    FakeSink help;
+    TestRunner::showHelp(help);
+    assert(help.out.find("\nSLOT ADOPT,1,2,1,1\n") != std::string::npos);
+    FakeConsoleStorage storage;
+    FakeSink exec;
+    assert(parseText("SLOT ADOPT 2", cmd) == SerialParseStatus::OK);
+    TestRunner::execute(storage, exec, cmd);
+    assert(storage.mounts == 0 && exec.out.empty());
+    assert(std::string(BleConsoleBridge::gate(cmd, 1)) == "ERR READ_ONLY\n");
+    assert(std::string(BleConsoleBridge::gate(cmd, 2)).empty());
+  }
+}
+
 void testRebootCommand() {
   SerialCommand cmd;
   assert(parseText("REBOOT", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::REBOOT);
@@ -33618,6 +33790,7 @@ testSerialConfigNegativeSmallOffset();
   testCalibrationAgeHelpers();
   testConfigRestoreCalibrationDate();
   testSlotReplaceClearsCalibrationDate();
+  testSlotAdoptCommand();
   testRtcTrimStatusLine();
   testRtcDriftIntervalPersistence();
   testDiagnosticsRtcDriftLine();

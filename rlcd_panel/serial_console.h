@@ -41,7 +41,7 @@ private:
   uint32_t crc_ = 0xFFFFFFFFU;
 };
 
-enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE, CONFIG_RESTORE, CONFIG_BACKUP };
+enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE, CONFIG_RESTORE, CONFIG_BACKUP, SLOT_ADOPT };
 
 enum class SerialParseStatus : uint8_t {
   OK = 0,
@@ -121,6 +121,7 @@ struct SerialCommandRules {
       {"SLOT CLEAR", "SLOT CLEAR 1", SerialCommandKind::SLOT_CLEAR, false, 2, true, false},
       {"SLOT SWAP", "SLOT SWAP 1 2", SerialCommandKind::SLOT_SWAP, false, 2, true, false},
       {"SLOT REPLACE", "SLOT REPLACE 1 AA:BB:CC:DD:EE:FF", SerialCommandKind::SLOT_REPLACE, false, 2, true, true},
+      {"SLOT ADOPT", "SLOT ADOPT 1", SerialCommandKind::SLOT_ADOPT, false, 2, true, true},
       {"REJECTS", "REJECTS", SerialCommandKind::REJECTS, false, 1, false, false},
       {"ACK", "ACK 0", SerialCommandKind::ACK, false, 2, true, false},
       {"IDENTIFY", "IDENTIFY", SerialCommandKind::IDENTIFY, false, 1, false, false},
@@ -451,6 +452,35 @@ public:
         out.reference = static_cast<uint8_t>(slot);
         memcpy(out.set_value, q + 1, left - 1);
         out.set_value[left - 1] = '\0';
+        return SerialParseStatus::OK;
+      }
+      static const char adopt_prefix[] = "SLOT ADOPT";
+      const size_t adopt_len = sizeof(adopt_prefix) - 1;
+      const bool is_adopt = len >= adopt_len && memcmp(line, adopt_prefix, adopt_len) == 0 &&
+                            (len == adopt_len || line[adopt_len] == ' ');
+      if (is_adopt) {
+        // "SLOT ADOPT <N>": N 1 to 10 without a leading zero, nothing after it
+        if (len <= adopt_len + 1) {
+          return SerialParseStatus::BAD_ARG;
+        }
+        const char* q = line + adopt_len + 1;
+        const size_t left = len - (adopt_len + 1);
+        int slot = 0;
+        size_t digits = 0;
+        if (left >= 2 && q[0] == '1' && q[1] == '0') {
+          slot = 10;
+          digits = 2;
+        } else if (left >= 1 && q[0] >= '1' && q[0] <= '9') {
+          slot = q[0] - '0';
+          digits = 1;
+        } else {
+          return SerialParseStatus::BAD_ARG;
+        }
+        if (left != digits) {
+          return SerialParseStatus::BAD_ARG;
+        }
+        out.kind = SerialCommandKind::SLOT_ADOPT;
+        out.reference = static_cast<uint8_t>(slot);
         return SerialParseStatus::OK;
       }
       if (!is_clear && !is_swap) {
@@ -1841,6 +1871,47 @@ inline SelfTestOutcome SelfTestChecks::calibration(const uint32_t* dates, size_t
   snprintf(detail, sizeof(detail), "oldest=%dd", static_cast<int>(oldest > 99999 ? 99999 : oldest));
   return SelfTestOutcome::of(Status::OK, detail);
 }
+
+// Console SLOT ADOPT: picks the sensor to adopt from the RejectLog of the last scan. Only the reasons FULL, UNASSIGNED and
+// WEAK count: the other reasons (DISABLED, JUMP) belong to a sensor that the registry knows. The strongest entry needs at
+// least MIN_RSSI_DBM. The second entry must be at least MIN_GAP_DB weaker. An entry without an RSSI value (0) cannot be
+// a candidate, and it blocks the choice (AMBIGUOUS) when it is a second entry, because it proves no gap.
+struct SlotAdopt {
+  static constexpr int MIN_RSSI_DBM = -70;
+  static constexpr int MIN_GAP_DB = 10;
+  enum class Result : uint8_t { OK, NO_CANDIDATE, AMBIGUOUS };
+  struct Candidate {
+    uint8_t mac[6] = {0, 0, 0, 0, 0, 0};
+    int8_t rssi = 0;
+  };
+
+  static bool eligible(const RejectLog::Entry& e) {
+    return e.reason == RejectReason::UNASSIGNED || e.reason == RejectReason::FULL || e.reason == RejectReason::WEAK;
+  }
+
+  static Result select(const RejectLog& log, Candidate& out) {
+    const RejectLog::Entry* best = nullptr;
+    for (const RejectLog::Entry& e : log.entries) {
+      if (eligible(e) && e.rssi != 0 && (best == nullptr || e.rssi > best->rssi)) {
+        best = &e;
+      }
+    }
+    if (best == nullptr || best->rssi < MIN_RSSI_DBM) {
+      return Result::NO_CANDIDATE;
+    }
+    for (const RejectLog::Entry& e : log.entries) {
+      if (&e == best || !eligible(e)) {
+        continue;
+      }
+      if (e.rssi == 0 || best->rssi - e.rssi < MIN_GAP_DB) {
+        return Result::AMBIGUOUS;
+      }
+    }
+    memcpy(out.mac, best->mac, 6);
+    out.rssi = best->rssi;
+    return Result::OK;
+  }
+};
 
 // Hook of setConfig and commitBatch: called once after a successful write with the sensors whose offset or gain key changed.
 struct CalibrationStamper {
@@ -4284,9 +4355,46 @@ public:
   template <typename Apply>
   static bool replaceSlot(Storage& storage, Sink& sink, const SerialCommand& command, Apply apply,
                           CalibrationStamper* stamper = nullptr) {
+    if (command.kind != SerialCommandKind::SLOT_REPLACE) {
+      reject(sink, SerialParseStatus::BAD_ARG); // defense in depth: the parser already checks the arguments
+      return false;
+    }
+    return writeSlotMac(storage, sink, command, command.set_value, nullptr, apply, stamper);
+  }
+
+  // Console SLOT ADOPT <N>: takes the MAC of the nearest rejected sensor of the last scan (SlotAdopt::select on `log`) and
+  // writes it through the SLOT REPLACE path (writeSlotMac). Reply "OK SLOT ADOPT <N> <MAC> <RSSI>". "ERR NO_CANDIDATE" and
+  // "ERR AMBIGUOUS" come before the card mount. The SLOT REPLACE errors stay. True on success.
+  template <typename Apply>
+  static bool adoptSlot(Storage& storage, Sink& sink, const SerialCommand& command, const RejectLog& log, Apply apply,
+                        CalibrationStamper* stamper = nullptr) {
+    if (command.kind != SerialCommandKind::SLOT_ADOPT || command.reference < 1 || command.reference > DeviceConfig::SLOT_COUNT) {
+      reject(sink, SerialParseStatus::BAD_ARG);
+      return false;
+    }
+    SlotAdopt::Candidate candidate;
+    const SlotAdopt::Result found = SlotAdopt::select(log, candidate);
+    if (found != SlotAdopt::Result::OK) {
+      send(sink, found == SlotAdopt::Result::AMBIGUOUS ? "ERR AMBIGUOUS\n" : "ERR NO_CANDIDATE\n");
+      return false;
+    }
+    char mac_text[18];
+    snprintf(mac_text, sizeof(mac_text), "%02X:%02X:%02X:%02X:%02X:%02X", candidate.mac[0], candidate.mac[1], candidate.mac[2],
+             candidate.mac[3], candidate.mac[4], candidate.mac[5]);
+    char ok_line[64];
+    snprintf(ok_line, sizeof(ok_line), "OK SLOT ADOPT %u %s %d\n", static_cast<unsigned>(command.reference), mac_text,
+             static_cast<int>(candidate.rssi));
+    return writeSlotMac(storage, sink, command, mac_text, ok_line, apply, stamper);
+  }
+
+  // Shared write of SLOT REPLACE and SLOT ADOPT. `mac_text` is the new MAC; `ok_line` is the full success reply
+  // (nullptr gives "OK SLOT REPLACE <N>").
+  template <typename Apply>
+  static bool writeSlotMac(Storage& storage, Sink& sink, const SerialCommand& command, const char* mac_text, const char* ok_line,
+                           Apply apply, CalibrationStamper* stamper) {
     uint8_t mac[DeviceConfig::MAC_BYTES];
-    if (command.kind != SerialCommandKind::SLOT_REPLACE || command.reference < 1 || command.reference > DeviceConfig::SLOT_COUNT ||
-        !DeviceConfigParser::parseMac(command.set_value, strlen(command.set_value), mac) || DeviceConfig::macIsZero(mac)) {
+    if (command.reference < 1 || command.reference > DeviceConfig::SLOT_COUNT ||
+        !DeviceConfigParser::parseMac(mac_text, strlen(mac_text), mac) || DeviceConfig::macIsZero(mac)) {
       reject(sink, SerialParseStatus::BAD_ARG); // defense in depth: the parser already checks the arguments
       return false;
     }
@@ -4328,7 +4436,7 @@ public:
     snprintf(keys[1], sizeof(keys[1]), "slot%u_temp_offset_c", static_cast<unsigned>(command.reference));
     snprintf(keys[2], sizeof(keys[2]), "slot%u_rh_offset_pct", static_cast<unsigned>(command.reference));
     snprintf(keys[3], sizeof(keys[3]), "slot%u_rh_gain", static_cast<unsigned>(command.reference));
-    const char* values[4] = {command.set_value, "0.0", "0.0", "1.0"};
+    const char* values[4] = {mac_text, "0.0", "0.0", "1.0"};
     const char* from = current;
     size_t from_len = current_len;
     char* targets[2] = {buf_a, buf_b};
@@ -4351,6 +4459,10 @@ public:
       // Slot N is sensor N: its old date no longer applies. The date goes after apply(): a reset between the two steps keeps
       // the old date (a stale age, no wrong state), and a failed NVS clear has no error channel (the reply stays OK).
       stamper->forget(static_cast<uint8_t>(command.reference));
+    }
+    if (ok_line != nullptr) {
+      send(sink, ok_line);
+      return true;
     }
     char line[40];
     snprintf(line, sizeof(line), "OK SLOT REPLACE %u\n", static_cast<unsigned>(command.reference));
@@ -4577,7 +4689,7 @@ public:
         command.kind == SerialCommandKind::SCREEN || command.kind == SerialCommandKind::SET ||
         command.kind == SerialCommandKind::RTC_TRIM || command.kind == SerialCommandKind::WEEK ||
         command.kind == SerialCommandKind::SLOT_CLEAR || command.kind == SerialCommandKind::SLOT_SWAP ||
-        command.kind == SerialCommandKind::SLOT_REPLACE || command.kind == SerialCommandKind::REJECTS || command.kind == SerialCommandKind::ACK ||
+        command.kind == SerialCommandKind::SLOT_REPLACE || command.kind == SerialCommandKind::SLOT_ADOPT || command.kind == SerialCommandKind::REJECTS || command.kind == SerialCommandKind::ACK ||
         command.kind == SerialCommandKind::IDENTIFY || command.kind == SerialCommandKind::SNOOZE ||
         command.kind == SerialCommandKind::NTP_SYNC || command.kind == SerialCommandKind::FRSI ||
         command.kind == SerialCommandKind::SELFTEST || command.kind == SerialCommandKind::SPREAD ||
@@ -4615,6 +4727,7 @@ public:
       case SerialCommandKind::SLOT_CLEAR:
       case SerialCommandKind::SLOT_SWAP:
       case SerialCommandKind::SLOT_REPLACE:
+      case SerialCommandKind::SLOT_ADOPT:
       case SerialCommandKind::REJECTS:
       case SerialCommandKind::ACK:
       case SerialCommandKind::IDENTIFY:

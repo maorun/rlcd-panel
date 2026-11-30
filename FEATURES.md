@@ -1403,6 +1403,13 @@ The Wear OS app shows the radio signal of one sensor. The sensor health screen s
 - Android phone: the slot screen has the button `Sensor ersetzen` for each enabled slot (needs `ble_console` 2). The dialog asks for the MAC of the new sensor and shows `SlotConfig.replaceConfirmText` (same offsets, German text). `SlotConfig.replace` refuses a bad slot, a bad MAC, a disabled slot and a MAC that another slot holds. `MainActivity.replaceSlot` sends `SLOT REPLACE`, then `STATUS` and `CONFIG` after an `OK` reply. `SlotConfig.replaceResultText` maps each `ERR` reply to a text.
 - The apps change no RTC layout and no firmware code; `STATE_VERSION` does not change. Tests: `SlotReplaceTests` (macOS, command text, menu rules, confirmation, error texts), `ConsoleCommandTests` (sample list) and `SlotConfigTest` (Android).
 
+## Serial console command SLOT ADOPT
+
+- **Code:** `rlcd_panel/serial_console.h`, `rlcd_panel/rlcd_panel.ino`, `tests/test_firmware_logic.cpp`, `tests/fixtures/help_reply_sample.txt`, `tests/fixtures/slot_adopt_reply_sample.txt`
+- The console command `SLOT ADOPT <N>` (`SerialCommandKind::SLOT_ADOPT`, N 1 to 10 without a leading zero) puts the nearest rejected sensor into slot N without a typed MAC. `SlotAdopt::select` reads the `RejectLog` of the last scan. Only the reasons `FULL`, `UNASSIGNED` and `WEAK` count. The strongest entry needs at least -70 dBm. Each other candidate must be at least 10 dB weaker.
+- `SerialConsoleRunner::adoptSlot` writes the MAC through the `SLOT REPLACE` path (`writeSlotMac`, one `config.ini` write). Replies: `OK SLOT ADOPT <N> <MAC> <RSSI>`, `ERR NO_CANDIDATE`, `ERR AMBIGUOUS` (both before the card mount), `ERR BAD_ARG` and the `SLOT REPLACE` errors (`ERR DUPLICATE_MAC`, `ERR NO_CARD`, `ERR WRITE_FAILED`, `ERR TOO_LARGE`).
+- `SerialCommandRules` row: `ble` 2, `write` 1, `card` 1. With `ble_console` 1 the command gives `ERR READ_ONLY`. `execute()` ignores it. The RTC layout and `STATE_VERSION` do not change.
+
 ## Serial console command SLOT SWAP
 
 - **Code:** `rlcd_panel/serial_console.h`, `rlcd_panel/power_manager.h`, `rlcd_panel/switchbot_ble.h`, `rlcd_panel/sparkline.h`, `rlcd_panel/rlcd_panel.ino`, `tests/test_firmware_logic.cpp`
