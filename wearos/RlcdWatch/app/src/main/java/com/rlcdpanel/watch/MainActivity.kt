@@ -53,6 +53,7 @@ import com.rlcdpanel.watch.protocol.ConsoleReply
 import com.rlcdpanel.watch.protocol.EventsReply
 import com.rlcdpanel.watch.protocol.JumpAdvice
 import com.rlcdpanel.watch.protocol.ConfigChangedReply
+import com.rlcdpanel.watch.protocol.ConfigRestoreCommand
 import com.rlcdpanel.watch.protocol.ConfigReset
 import com.rlcdpanel.watch.protocol.ReceptionReply
 import com.rlcdpanel.watch.protocol.RejectsReply
@@ -699,7 +700,11 @@ onApply = { applySpread(it) }
                     onRead = { readConfigChanged() },
                     onAsk = { configChangedState = configChangedState.copy(confirming = it) },
                     onCancel = { configChangedState = configChangedState.copy(confirming = null) },
-                    onReset = { resetConfigKey(it) }
+                    onReset = { resetConfigKey(it) },
+                    canRestore = ConfigRestoreCommand.isAvailable(consoleClient.help),
+                    onAskRestore = { configChangedState = configChangedState.copy(confirmingRestore = true, confirming = null) },
+                    onCancelRestore = { configChangedState = configChangedState.copy(confirmingRestore = false) },
+                    onRestore = { restoreConfig() }
                 )
                 return@setContent
             }
@@ -1600,6 +1605,29 @@ onApply = { applySpread(it) }
                     readOnly = result.readOnly,
                     message = result.failure
                 )
+            }
+        }
+    }
+
+    /** Sends `CONFIG RESTORE` once, then `CONFIG CHANGED` to refresh the list. An error shows its text and keeps the list. */
+    private fun restoreConfig() {
+        if (configChangedState.isApplying || configChangedState.isReading || pendingConfigChangedRead) return
+        if (consoleClient.isRunning) {
+            configChangedState = configChangedState.copy(confirmingRestore = false, message = "Panel-Verbindung ist belegt")
+            return
+        }
+        val before = configChangedState
+        configChangedState = before.copy(confirmingRestore = false, confirming = null, isApplying = true, message = null)
+        consoleClient.send(ConfigRestoreCommand.COMMAND) { reply ->
+            val result = ConfigRestoreCommand.result(reply)
+            if (result.refresh) {
+                configChangedState = ConfigChangedState(isReading = true)
+                startConfigChangedRead()
+            } else if (reply !is ConsoleReply.Status) {
+                // The restore may have applied, so the old list is stale. Only the text stays.
+                configChangedState = ConfigChangedState(message = result.text)
+            } else {
+                configChangedState = before.copy(confirmingRestore = false, confirming = null, isApplying = false, message = result.text)
             }
         }
     }

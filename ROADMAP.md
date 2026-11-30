@@ -49,7 +49,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add parser tests against `tests/fixtures/config_backup_reply_sample.txt`, for zero rows, for a wrong column count and for `ERR NO_BACKUP` in both apps. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
   Rank: Score 30/40 (Use 4, Setup 8, Harmony 9, Safety 9, Effort M)
 
-- [ ] Undo last change on the Wear OS watch
+- [x] Undo last change on the Wear OS watch
   Area: feature, wearos, config
   Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ConfigChangedScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/
   Goal: The macOS and Android apps send `CONFIG RESTORE`, the watch does not. Add an `Undo last change` chip with a confirmation to the changed settings screen. Send `CONFIG RESTORE`, then `CONFIG CHANGED` to refresh the list. Show `No backup` for `ERR NO_BACKUP` and `Needs ble_console=2` for `ERR READ_ONLY`. Hide the chip when `HELP` gives no row for `CONFIG RESTORE`.

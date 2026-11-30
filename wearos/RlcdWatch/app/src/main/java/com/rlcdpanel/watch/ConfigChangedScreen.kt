@@ -26,6 +26,7 @@ import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import com.rlcdpanel.watch.protocol.ConfigChangedEntry
 import com.rlcdpanel.watch.protocol.ConfigReset
+import com.rlcdpanel.watch.protocol.ConfigRestoreCommand
 
 /** Result of one `CONFIG CHANGED` read: the changed keys, or a text that tells why there are none. */
 data class ConfigChangedState(
@@ -39,7 +40,9 @@ data class ConfigChangedState(
     /** True while the reset runs. */
     val isApplying: Boolean = false,
     /** True after `ERR READ_ONLY`: the reset chips stay hidden. */
-    val readOnly: Boolean = false
+    val readOnly: Boolean = false,
+    /** True while the `Undo last change` confirmation shows. */
+    val confirmingRestore: Boolean = false
 )
 
 /** Texts of the changed-settings screen. */
@@ -55,7 +58,12 @@ fun ConfigChangedScreen(
     onRead: () -> Unit,
     onAsk: (String) -> Unit = {},
     onCancel: () -> Unit = {},
-    onReset: (String) -> Unit = {}
+    onReset: (String) -> Unit = {},
+    /** False hides the undo chip (`HELP` has no `CONFIG RESTORE` row). */
+    canRestore: Boolean = false,
+    onAskRestore: () -> Unit = {},
+    onCancelRestore: () -> Unit = {},
+    onRestore: () -> Unit = {}
 ) {
     val listState = rememberScalingLazyListState()
     MaterialTheme {
@@ -77,6 +85,39 @@ fun ConfigChangedScreen(
                         colors = ChipDefaults.secondaryChipColors(),
                         label = { Text(if (state.isReading) "Lese Panel ..." else "Read settings", fontSize = 12.sp, maxLines = 1) }
                     )
+                }
+                if (canRestore) {
+                    if (state.confirmingRestore) {
+                        item { Text(ConfigRestoreCommand.CONFIRM_TEXT, fontSize = 10.sp, color = Color.White, textAlign = TextAlign.Center) }
+                        item {
+                            Chip(
+                                onClick = onRestore,
+                                enabled = !state.isApplying,
+                                modifier = Modifier.fillMaxWidth(0.85f),
+                                colors = ChipDefaults.primaryChipColors(),
+                                label = { Text("Senden", fontSize = 12.sp, maxLines = 1) }
+                            )
+                        }
+                        item {
+                            Chip(
+                                onClick = onCancelRestore,
+                                enabled = !state.isApplying,
+                                modifier = Modifier.fillMaxWidth(0.85f),
+                                colors = ChipDefaults.secondaryChipColors(),
+                                label = { Text("Abbrechen", fontSize = 12.sp, maxLines = 1) }
+                            )
+                        }
+                    } else {
+                        item {
+                            Chip(
+                                onClick = onAskRestore,
+                                enabled = !state.isReading && !state.isApplying,
+                                modifier = Modifier.fillMaxWidth(0.85f),
+                                colors = ChipDefaults.secondaryChipColors(),
+                                label = { Text(ConfigRestoreCommand.LABEL, fontSize = 12.sp, maxLines = 1) }
+                            )
+                        }
+                    }
                 }
                 state.message?.let { message ->
                     item {
