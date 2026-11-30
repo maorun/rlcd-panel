@@ -44,7 +44,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests against `tests/fixtures/spread_quick_reply_sample.txt`, for `SKIP samples=5`, for `ERR BAD_ARG` of an older firmware and for the command text. Run `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
   Rank: Score 33/40 (Use 4, Setup 10, Harmony 9, Safety 10, Effort M)
 
-- [ ] Quick co-location check in the macOS calibration view
+- [x] Quick co-location check in the macOS calibration view
   Area: feature, macos, calibration
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift (`ConsoleCommand`), macos/RlcdCompanion/Sources/RlcdProtocol/Calibration.swift, macos/RlcdCompanion/Sources/RlcdCompanion/CalibrationView.swift, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift
   Goal: Add `Quick (1 h)` to the `SPREAD` window picker of `CalibrationView`. Send `SPREAD QUICK` through a new `ConsoleCommand.spreadQuick`. Parse `SKIP samples=<n>` and show `<n> of 12 samples`. Apply the proposals through `ConfigBatch` like `SPREAD`. Show `Needs USB power` when the `STATUS` line `POWER` gives `src=BAT`.

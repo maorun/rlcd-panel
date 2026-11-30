@@ -74,6 +74,8 @@ public enum CalibrationReport {
         switch reply.outcome {
         case let .skipped(sensors):
             return out + ["Skipped: \(sensors) sensor(s) with enough samples.", ""]
+        case let .quickSkipped(samples):
+            return out + ["Skipped: \(samples) of \(ConsoleCommand.spreadQuickSamples) samples.", ""]
         case let .measured(sensors, temp, rh, rows):
             out += ["Sensors: \(sensors), median \(temp) C and \(rh) %RH", "",
                     "| Sensor | Temp dev (C) | RH dev (%RH) | Result |", "| --- | --- | --- | --- |"]

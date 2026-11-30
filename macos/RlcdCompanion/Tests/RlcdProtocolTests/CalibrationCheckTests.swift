@@ -182,6 +182,8 @@ import Testing
         let r = try #require(store.record(sensor: "slot1"))
         let skipped = try SpreadReply.parse(lines: ["SKIP sensors=2"])
         if case .unavailable = CalibrationCheck.evaluate(r, now: store.now, spread: skipped) {} else { Issue.record("spread skip") }
+        let quick = try SpreadReply.parse(lines: ["SKIP samples=11"])
+        #expect(CalibrationCheck.evaluate(r, now: store.now, spread: quick) == .unavailable("11 of 12 samples"))
         store.record(applied: [ConfigChange(key: "slot1_rh_offset_pct", old: "0.0", new: "2.0")], source: .salt, argument: 1)
         clock.date = Self.t0.addingTimeInterval(20 * Self.hour)
         let s = try #require(store.record(sensor: "slot1"))

@@ -760,3 +760,71 @@ private func loadSpreadFixture() throws -> Data {
     #expect(sent.last == .config)
     #expect(r.changes(selecting: [], current: nil).isEmpty)
 }
+
+private func loadSpreadQuickFixture() throws -> Data {
+    var url = URL(fileURLWithPath: #filePath)
+    for _ in 0..<5 { url.deleteLastPathComponent() }
+    return try Data(contentsOf: url.appendingPathComponent("tests/fixtures/spread_quick_reply_sample.txt"))
+}
+
+@Test func spreadQuickCommandLine() {
+    #expect(ConsoleCommand.spreadQuick.line == "SPREAD QUICK")
+    #expect(ConsoleCommand.spreadCommand(tag: ConsoleCommand.spreadQuickTag) == .spreadQuick)
+    #expect(ConsoleCommand.spreadCommand(tag: 6) == .spread(hours: 6))
+    #expect(ConsoleCommand.spreadCommand(tag: 12).line == "SPREAD 12")
+}
+
+@Test func spreadQuickSharedFixture() throws {
+    var assembler = ReplyAssembler()
+    guard case .frame(let lines)? = assembler.append(try loadSpreadQuickFixture()).first else {
+        Issue.record("fixture is not a valid frame"); return
+    }
+    let r = try SpreadReply.parse(lines: lines)
+    #expect(r.outcome == .measured(sensors: 3, tempMedian: 20.0, rhMedian: 50.0, rows: [
+        SensorSpread(name: "onboard", tempDev: 0.0, rhDev: 0.0, isOutlier: false),
+        SensorSpread(name: "slot1", tempDev: 0.0, rhDev: 0.0, isOutlier: false),
+        SensorSpread(name: "slot2", tempDev: 1.0, rhDev: 5.0, isOutlier: true),
+    ]))
+    #expect(r.proposals.map(\.sensor) == ["slot2"])
+    #expect(r.proposals.first?.tempKey == "slot2_temp_offset_c")
+    #expect(r.proposals.first?.rhValue == "-5.0")
+}
+
+@Test func spreadQuickSkipShowsSampleCount() throws {
+    #expect(try SpreadReply.parse(lines: ["SKIP samples=0"]).outcome == .quickSkipped(samples: 0))
+    #expect(try SpreadReply.parse(lines: ["SKIP samples=11"]).outcome == .quickSkipped(samples: 11))
+    #expect(try SpreadReply.parse(lines: ["SKIP samples=11"]).rows.isEmpty)
+    #expect(try SpreadReply.parse(lines: ["SKIP sensors=2"]).outcome == .skipped(sensors: 2))
+}
+
+@Test func spreadQuickSkipBadInputThrows() {
+    #expect(throws: ParseError.badLine("SKIP samples=12")) { try SpreadReply.parse(lines: ["SKIP samples=12"]) }
+    #expect(throws: ParseError.badLine("SKIP samples=x")) { try SpreadReply.parse(lines: ["SKIP samples=x"]) }
+    #expect(throws: ParseError.badLine("SKIP samples=3 sensors=2")) {
+        try SpreadReply.parse(lines: ["SKIP samples=3 sensors=2"])
+    }
+}
+
+@Test func spreadQuickNeedsUsbPower() {
+    #expect(ConsoleCommand.spreadQuickBlockText(powerSource: "BAT") == "Needs USB power")
+    #expect(ConsoleCommand.spreadQuickBlockText(powerSource: "USB") == nil)
+    #expect(ConsoleCommand.spreadQuickBlockText(powerSource: nil) == nil)
+}
+
+@Test func spreadQuickBadArgNeedsFirmwareUpdate() {
+    #expect(ConsoleCommand.spreadQuickErrorMessage(text: "ERR BAD_ARG") == "Firmware update needed")
+    #expect(ConsoleCommand.spreadQuickErrorMessage(text: "ERR NO_TIME") == nil)
+}
+
+@Test func spreadQuickPowerGateReadsStatusLine() throws {
+    let battery = try StatusReply.parse(lines: [
+        "SENSOR 0 Onboard temp=21.4 rh=45.0 bat=-- rssi=-- age=120 state=OK",
+        "POWER src=BAT v=3.90 pct=70 alerts=00 muted=0 acked=00",
+    ])
+    #expect(ConsoleCommand.spreadQuickBlockText(powerSource: battery.powerSource) == "Needs USB power")
+    let usb = try StatusReply.parse(lines: [
+        "SENSOR 0 Onboard temp=21.4 rh=45.0 bat=-- rssi=-- age=120 state=OK",
+        "POWER src=USB v=4.05 pct=88 alerts=00 muted=0 acked=00",
+    ])
+    #expect(ConsoleCommand.spreadQuickBlockText(powerSource: usb.powerSource) == nil)
+}

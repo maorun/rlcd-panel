@@ -473,6 +473,8 @@ public struct SpreadReply: Equatable, Sendable {
         case measured(sensors: Int, tempMedian: Double, rhMedian: Double, rows: [SensorSpread])
         /// Fewer than 3 sensors have 6 hourly samples.
         case skipped(sensors: Int)
+        /// `SPREAD QUICK` with fewer than 12 samples (`SKIP samples=<n>`, n is the largest count of any sensor).
+        case quickSkipped(samples: Int)
     }
 
     public let outcome: Outcome
@@ -509,6 +511,11 @@ public struct SpreadReply: Equatable, Sendable {
         guard let first = body.first else { throw ParseError.missingLine("SPREAD") }
         let words = first.split(separator: " ")
         let f = CalibrationReply.fields(first)
+        if first.hasPrefix("SKIP "), f["samples"] != nil {
+            guard words.count == 2, let n = CalibrationReply.hours(f["samples"]), n < ConsoleCommand.spreadQuickSamples
+            else { throw ParseError.badLine(first) }
+            return SpreadReply(outcome: .quickSkipped(samples: n))
+        }
         if first.hasPrefix("SKIP ") {
             guard words.count == 2, let n = CalibrationReply.hours(f["sensors"]) else { throw ParseError.badLine(first) }
             return SpreadReply(outcome: .skipped(sensors: n))
