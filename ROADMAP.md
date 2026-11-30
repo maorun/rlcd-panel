@@ -53,7 +53,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests for a rising bit, an equal mask and a missing field. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch` and `./scripts/check-protocol-sync.sh`.
   Rank: Score 27/40 (Use 6, Setup 3, Harmony 8, Safety 10, Effort S)
 
-- [ ] Calibration due mask in the macOS sensor health table
+- [x] Calibration due mask in the macOS sensor health table
   Area: feature, macos, calibration
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/Diagnostics.swift (`LatchMetrics`), macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/SensorHealth.swift
   Goal: Needs "Calibration due badge on the dashboard tiles". Parse ` cal=<3 hex digits>` of the `STATUS` line `LATCH` (`nil` for a missing field, `ParseError.badLine` for a bad value). Show `Calibration due` with a warning symbol in each `Sensor health` row with a set bit. The table then needs no `CALIB AGE` read.

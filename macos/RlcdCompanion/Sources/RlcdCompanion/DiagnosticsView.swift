@@ -474,6 +474,14 @@ struct DiagnosticsView: View {
                             .help("Frozen reading: the sensor sends the same values (stuck badge)")
                             .accessibilityLabel("Frozen reading")
                     }
+                    if let due = SensorHealth.calibrationDueText(latch: model.diagnostics?.latch, slot: r.slot) {
+                        HStack(spacing: 2) {
+                            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                            Text(due)
+                        }
+                        .help("Calibration is older than calib_max_age_d (cal badge)")
+                        .accessibilityLabel(due)
+                    }
                     Text(r.verdict.rawValue).font(.caption.bold())
                         .foregroundStyle(r.verdict == .good ? Color.green : r.verdict == .empty ? Color.secondary : Color.orange)
                     Text(r.advice).font(.caption).foregroundStyle(.secondary)

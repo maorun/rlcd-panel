@@ -121,6 +121,11 @@ public struct SensorHealth: Equatable {
         return .good
     }
 
+    /// The row text `Calibration due` when the `cal=` bit of the slot is set; `nil` for a clear bit or a missing field.
+    public static func calibrationDueText(latch: LatchMetrics?, slot: Int) -> String? {
+        latch?.hasCalibrationDue(sensor: slot) == true ? "Calibration due" : nil
+    }
+
     /// `--` gives `nil`; plain signed decimal text only, else `ParseError.badLine`.
     private static func value(_ f: [String: String], _ key: String, line: String) throws -> Double? {
         guard let s = f[key] else { throw ParseError.badLine(line) }
