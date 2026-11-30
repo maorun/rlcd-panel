@@ -122,6 +122,7 @@ public enum ConfigSchema {
             e("freeze_alert_delay_h", .climate, .integer(min: 1, max: 12, off: 0), "0", "h", "Raise the freezer alert only when the newest hourly temperature samples of the tile are also at or below the freezer limit. 0 is off. A short cold stream, for example an open freezer door, gives no chime."),
             e("stuck_alert_h", .climate, .integer(min: 6, max: 48, off: 0), "0", "h", "Show the F badge on a tile whose hourly samples stay unchanged for this many hours while new packets arrive. 0 is off."),
             e("boot_display_mode", .climate, .enumeration(["0", "1", "2", "4", "5"]), "0", "", "Select the first view after a power-on. 0 is dashboard, 1 stats, 2 diagnostics, 4 climate chart, 5 week chart. 3 (spectrum) is not allowed because it needs the microphone. A timer or KEY wakeup keeps the current view."),
+            e("calib_max_age_d", .climate, .integer(min: 90, max: 730, off: 0), "365", "d", "Calibration age limit. The SELFTEST row calib fails above it and the CAL line of the diagnostics view turns inverted. 0 is off."),
         e("heat_alert_limit_c", .climate, .integer(min: 27, max: 45, off: 0), "0", "°C", "Start the heat alert at this feels-like temperature. 0 is off."),
             e("dry_alert_limit_rh", .climate, .integer(min: 20, max: 45, off: 0), "0", "%RH", "Show the dry air badge at or below this humidity. 0 is off."),
             e("window_drop_c", .climate, .decimal(min: 1, max: 5, off: 0), "0", "°C", "Show the W badge on a tile that falls by this temperature within 15 minutes. 0 is off. The badge ends when the tile rises by half the limit or after 2 hours."),
@@ -208,7 +209,7 @@ public enum ConfigSchema {
         "slot6_enabled", "slot7_enabled", "slot8_enabled", "slot9_enabled", "slot10_enabled",
         "auto_assign_min_rssi", "window_drop_c", "mold_alert_delay_h",
         "reception_low_pct", "dry_alert_delay_h", "jump_limit_c", "jump_limit_rh",
-        "drift_limit_c", "drift_limit_rh", "heat_alert_delay_h", "freeze_alert_delay_h", "stuck_alert_h", "boot_display_mode",
+        "drift_limit_c", "drift_limit_rh", "heat_alert_delay_h", "freeze_alert_delay_h", "stuck_alert_h", "boot_display_mode", "calib_max_age_d",
     ]
     private static let index: [String: Int] = Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($1, $0) })
 

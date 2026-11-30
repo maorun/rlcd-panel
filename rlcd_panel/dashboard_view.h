@@ -51,6 +51,7 @@ struct SystemInfo {
   uint16_t heat_tiles = 0;      // PersistentState::heat_tiles: bit 0 onboard, bits 1 to 10 slots, shows the "H" badge
   uint16_t stuck_tiles = 0;     // PersistentState::stuck_tiles: bit 0 onboard, bits 1 to 10 slots, shows the "F" badge
   bool show_firmware = true;   // diagnostics view draws the "FW <version> <hash>" line (tests switch it off)
+  uint16_t calib_max_age_d = DeviceConfig::DEFAULT_CALIB_MAX_AGE_D; // calibration age limit in days (calib_max_age_d), 0 = off; a larger age draws the CAL line inverted
   bool show_calibration = true; // diagnostics view draws the "CAL <N>D" line (tests switch it off)
   int32_t calib_oldest_days = -1; // age in days of the oldest calibration date of a sensor with a reading; negative shows "CAL --"
   bool config_from_sd = false; // true: settings come from /sdcard/config.ini
@@ -1809,6 +1810,11 @@ public:
     return static_cast<size_t>(n) < capacity ? static_cast<size_t>(n) : capacity - 1;
   }
 
+  // True when the CAL line draws inverted: a known age above a limit that is not 0.
+  static constexpr bool calibrationOverLimit(int32_t days, uint16_t limit_days) {
+    return limit_days != 0 && days >= 0 && days > static_cast<int32_t>(limit_days);
+  }
+
   // Left edge of the firmware line of a text with `length` glyphs (6 px each).
   static uint16_t firmwareLineX(size_t length) {
     const size_t width = length * 6;
@@ -1991,7 +1997,13 @@ public:
     if (info.show_calibration) {
       char cal[CAL_LINE_CHARS + 1];
       const size_t cal_len = formatCalibrationAge(info.calib_oldest_days, cal, sizeof(cal));
-      fb.drawText(static_cast<uint16_t>(CAL_RIGHT - cal_len * 6), CAL_Y, cal, 1, true);
+      const uint16_t cal_x = static_cast<uint16_t>(CAL_RIGHT - cal_len * 6);
+      if (calibrationOverLimit(info.calib_oldest_days, info.calib_max_age_d)) {
+        fb.fillRect(cal_x, CAL_Y, static_cast<uint16_t>(cal_len * 6 - 1), 7, true); // inverted: white text on black
+        fb.drawText(cal_x, CAL_Y, cal, 1, false);
+      } else {
+        fb.drawText(cal_x, CAL_Y, cal, 1, true);
+      }
     }
 
     // Active alerts (scale 1) in the free column right of the cycle, battery and runtime lines.

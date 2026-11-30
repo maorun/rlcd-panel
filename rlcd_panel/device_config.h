@@ -135,6 +135,9 @@ struct DeviceConfig {
   static constexpr bool bootDisplayModeValid(uint8_t mode) {
     return mode <= MAX_BOOT_DISPLAY_MODE && mode != BOOT_DISPLAY_MODE_SPECTRUM;
   }
+  static constexpr uint16_t DEFAULT_CALIB_MAX_AGE_D = 365; // calibration age limit in days: SELFTEST row calib and the CAL line, 0 = off
+  static constexpr uint16_t MIN_CALIB_MAX_AGE_D = 90;
+  static constexpr uint16_t MAX_CALIB_MAX_AGE_D = 730;
   static constexpr uint8_t DEFAULT_RECEPTION_LOW_PCT = 50; // below this reception rate the R badge sets, 0 = off
   static constexpr uint8_t MIN_RECEPTION_LOW_PCT = 30;
   static constexpr uint8_t MAX_RECEPTION_LOW_PCT = 80;
@@ -219,6 +222,7 @@ struct DeviceConfig {
   float drift_limit_rh = DEFAULT_DRIFT_LIMIT_RH; // same in %RH, 2.0..10.0 in 0.5 %RH steps
   uint8_t freeze_alert_delay_h = DEFAULT_FREEZE_ALERT_DELAY_H; // ALERT_FREEZER rises only when the newest N hourly temperature samples of the tile are also at or below freeze_alert_limit_c, 0 = off, else 1..12
   uint8_t boot_display_mode = DEFAULT_BOOT_DISPLAY_MODE; // view after a power-on: 0..5 without 3 (AUDIO_SPECTRUM)
+  uint16_t calib_max_age_d = DEFAULT_CALIB_MAX_AGE_D; // calibration age limit in days, 0 = off, else 90..730
   uint8_t stuck_alert_h = DEFAULT_STUCK_ALERT_H; // F badge: the newest N hourly samples of the tile are equal, 0 = off, else 6..48
   uint8_t heat_alert_delay_h = DEFAULT_HEAT_ALERT_DELAY_H; // ALERT_HEAT rises only when the newest N hourly pairs of the tile also give a feels-like value at or above heat_alert_limit_c, 0 = off, else 1..12
   uint8_t mold_alert_delay_h = DEFAULT_MOLD_ALERT_DELAY_H; // ALERT_HUMIDITY rises only when the newest N hourly samples of the tile are also above mold_alert_limit_rh, 0 = off, else 1..12
@@ -416,6 +420,7 @@ struct DeviceConfig {
            mold_alert_delay_h <= MAX_MOLD_ALERT_DELAY_H && dry_alert_delay_h <= MAX_DRY_ALERT_DELAY_H && heat_alert_delay_h <= MAX_HEAT_ALERT_DELAY_H && freeze_alert_delay_h <= MAX_FREEZE_ALERT_DELAY_H &&
            (stuck_alert_h == 0 || (stuck_alert_h >= MIN_STUCK_ALERT_H && stuck_alert_h <= MAX_STUCK_ALERT_H)) &&
            bootDisplayModeValid(boot_display_mode) &&
+           (calib_max_age_d == 0 || (calib_max_age_d >= MIN_CALIB_MAX_AGE_D && calib_max_age_d <= MAX_CALIB_MAX_AGE_D)) &&
            (reception_low_pct == 0 || (reception_low_pct >= MIN_RECEPTION_LOW_PCT && reception_low_pct <= MAX_RECEPTION_LOW_PCT)) &&
            slot_auto_assign <= MAX_SLOT_AUTO_ASSIGN && (slot_enabled_mask & ~SLOT_ENABLED_ALL) == 0 &&
            (night_wake_interval_s == 0 ||
@@ -451,7 +456,7 @@ struct DeviceConfig {
            heat_alert_limit_c == d.heat_alert_limit_c && dry_alert_limit_rh == d.dry_alert_limit_rh && wall_frsi_pct == d.wall_frsi_pct && window_drop_c == d.window_drop_c && ble_broadcast_enabled == d.ble_broadcast_enabled &&
            ble_console == d.ble_console && slot_auto_assign == d.slot_auto_assign &&
            auto_assign_min_rssi == d.auto_assign_min_rssi && mold_alert_delay_h == d.mold_alert_delay_h && reception_low_pct == d.reception_low_pct && dry_alert_delay_h == d.dry_alert_delay_h && heat_alert_delay_h == d.heat_alert_delay_h && freeze_alert_delay_h == d.freeze_alert_delay_h && stuck_alert_h == d.stuck_alert_h &&
-           boot_display_mode == d.boot_display_mode &&
+           boot_display_mode == d.boot_display_mode && calib_max_age_d == d.calib_max_age_d &&
            jump_limit_c == d.jump_limit_c && jump_limit_rh == d.jump_limit_rh &&
            drift_limit_c == d.drift_limit_c && drift_limit_rh == d.drift_limit_rh &&
            slot_enabled_mask == d.slot_enabled_mask;
@@ -522,7 +527,7 @@ struct ConfigParseResult {
 class DeviceConfigParser {
 public:
   static constexpr size_t MAX_FILE_SIZE = 8192;
-  static constexpr size_t KEY_COUNT = 107;
+  static constexpr size_t KEY_COUNT = 108;
   // Every key that applyLine accepts. docs/config.example.ini lists each of them; a host test checks
   // that file against this table and checks that the parser knows each entry.
   static constexpr const char* KEYS[KEY_COUNT] = {
@@ -558,7 +563,7 @@ public:
       "auto_assign_min_rssi", "window_drop_c", "mold_alert_delay_h",
       "reception_low_pct", "dry_alert_delay_h", "jump_limit_c", "jump_limit_rh",
       "drift_limit_c", "drift_limit_rh", "heat_alert_delay_h", "freeze_alert_delay_h",
-      "stuck_alert_h", "boot_display_mode",
+      "stuck_alert_h", "boot_display_mode", "calib_max_age_d",
   };
   static constexpr size_t MAX_NUMBER_CHARS = 15;
 
@@ -873,6 +878,17 @@ private:
     uint8_t v = 0;
     if (!parseIntIn(s, n, 0, DeviceConfig::MAX_STUCK_ALERT_H, v) ||
         (v != 0 && v < DeviceConfig::MIN_STUCK_ALERT_H)) {
+      return false;
+    }
+    out = v;
+    return true;
+  }
+
+  // calib_max_age_d: 0 (off) or 90 to 730 days.
+  static bool parseCalibMaxAge(const char* s, size_t n, uint16_t& out) {
+    uint16_t v = 0;
+    if (!parseIntIn(s, n, 0, DeviceConfig::MAX_CALIB_MAX_AGE_D, v) ||
+        (v != 0 && v < DeviceConfig::MIN_CALIB_MAX_AGE_D)) {
       return false;
     }
     out = v;
@@ -1264,6 +1280,9 @@ private:
     } else if (keyIs(key, key_len, "boot_display_mode")) {
       index = 106;
       ok = parseBootDisplayMode(val, val_len, cfg.boot_display_mode);
+    } else if (keyIs(key, key_len, "calib_max_age_d")) {
+      index = 107;
+      ok = parseCalibMaxAge(val, val_len, cfg.calib_max_age_d);
     } else if (keyIs(key, key_len, "ble_console")) {
       index = 39;
       ok = parseIntIn(val, val_len, 0, DeviceConfig::MAX_BLE_CONSOLE, cfg.ble_console);
@@ -1359,6 +1378,7 @@ public:
     ok = ok && putInt(out, cap, pos, "freeze_alert_delay_h", cfg.freeze_alert_delay_h);
     ok = ok && putInt(out, cap, pos, "stuck_alert_h", cfg.stuck_alert_h);
     ok = ok && putInt(out, cap, pos, "boot_display_mode", cfg.boot_display_mode);
+    ok = ok && putInt(out, cap, pos, "calib_max_age_d", cfg.calib_max_age_d);
     ok = ok && putInt(out, cap, pos, "ble_broadcast_enabled", cfg.ble_broadcast_enabled);
     ok = ok && putInt(out, cap, pos, "ble_console", cfg.ble_console);
     ok = ok && putInt(out, cap, pos, "slot_auto_assign", cfg.slot_auto_assign);

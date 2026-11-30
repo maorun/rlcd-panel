@@ -1241,10 +1241,12 @@ struct SelfTestChecks {
   // Calibration age of the sensors 0 to 10 (CalibrationAge dates as YYYYMMDD, 0 is unknown). `reading_mask` has bit s set for the
   // sensors with a reading (onboard and each occupied slot); an empty slot is ignored, also with an old date. SKIP NO_TIME for an
   // untrusted RTC time, SKIP NO_DATE without a date of a sensor with a reading, FAIL OLD=<sensor 0..10> for the first sensor
-  // whose date is more than MAX_CALIB_AGE_DAYS (365) days old, else OK oldest=<N>d. NVS values only, no card access.
+  // whose date is more than `max_age_d` days old (default MAX_CALIB_AGE_DAYS 365; config key calib_max_age_d, 0 is off and
+  // never fails), else OK oldest=<N>d. NVS values only, no card access.
   // Defined after CalibrationAge.
   static constexpr int64_t MAX_CALIB_AGE_DAYS = 365;
-  static SelfTestOutcome calibration(const uint32_t* dates, size_t count, const RtcTime& today, uint16_t reading_mask);
+  static SelfTestOutcome calibration(const uint32_t* dates, size_t count, const RtcTime& today, uint16_t reading_mask,
+                                     uint16_t max_age_d = static_cast<uint16_t>(MAX_CALIB_AGE_DAYS));
 
   // One window of the StereoAnalyzer: both channels must be OK and within the imbalance limit.
   static SelfTestOutcome microphone(const NoiseReading& reading) {
@@ -1804,7 +1806,8 @@ struct CalibrationAge {
   }
 };
 
-inline SelfTestOutcome SelfTestChecks::calibration(const uint32_t* dates, size_t count, const RtcTime& today, uint16_t reading_mask) {
+inline SelfTestOutcome SelfTestChecks::calibration(const uint32_t* dates, size_t count, const RtcTime& today, uint16_t reading_mask,
+                                                   uint16_t max_age_d) {
   using Status = SelfTestOutcome::Status;
   if (!CalibrationAge::trusted(today)) {
     return SelfTestOutcome::of(Status::SKIP, "NO_TIME");
@@ -1820,7 +1823,7 @@ inline SelfTestOutcome SelfTestChecks::calibration(const uint32_t* dates, size_t
     if (age < 0) {
       continue;
     }
-    if (age > MAX_CALIB_AGE_DAYS && first_old < 0) {
+    if (max_age_d != 0 && age > static_cast<int64_t>(max_age_d) && first_old < 0) {
       first_old = static_cast<int>(s);
     }
     if (age > oldest) {

@@ -58,7 +58,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests for -91, -90 and a row without RSSI values, and for the advice text. Run `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
   Rank: Score 32/40 (Use 6, Setup 8, Harmony 8, Safety 10, Effort S)
 
-- [ ] Config key calib_max_age_d for the calibration age limit
+- [x] Config key calib_max_age_d for the calibration age limit
   Area: feature, firmware, config, calibration
   Location: rlcd_panel/device_config.h (`DeviceConfigParser::KEYS`, `KEY_COUNT`), rlcd_panel/serial_console.h (`SelfTestChecks`, `MAX_CALIB_AGE_DAYS`), rlcd_panel/dashboard_view.h (`formatCalibrationAge`), rlcd_panel/power_manager.h (`STATE_VERSION`), docs/config.example.ini, macos/RlcdCompanion/Sources/RlcdProtocol/ConfigSchema.swift, tests/test_firmware_logic.cpp
   Goal: The calibration age limit is fixed at 365 days. Add the key `calib_max_age_d` (0 is off, else 90 to 730 days, default 365; 2 bytes at the end of the config trailer). Use it in the `SELFTEST` row `calib`. Draw the `CAL <N>D` line of the diagnostics view inverted when the age is above the limit. Increase `KEY_COUNT` and `STATE_VERSION` by one. Add the key to the template and to `ConfigSchema.entries`.
