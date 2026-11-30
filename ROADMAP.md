@@ -28,13 +28,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests for the selection, -71 dBm, a gap of 9 dB, a `JUMP` or `DISABLED` entry, an empty log, a duplicate MAC, a bad argument and the `HELP` row. Run the host unit tests and `arduino-cli compile rlcd_panel`.
   Rank: Score 35/40 (Use 5, Setup 10, Harmony 10, Safety 10, Effort M)
 
-- [ ] Adopt the nearest sensor in the three apps
-  Area: feature, macos, android, wearos
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift (`ConsoleCommand`), macos/RlcdCompanion/Sources/RlcdCompanion/ScannerView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/SlotAdoptCommand.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/RejectsScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/SlotAdoptCommand.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/RejectsScreen.kt, scripts/check-protocol-sync.sh
-  Goal: Needs "Console command SLOT ADOPT for the nearest rejected sensor". Add the button `Adopt nearest sensor` with a slot picker and a confirmation. Send `SLOT ADOPT <N>`, then `STATUS`. Show the MAC and the RSSI of the reply. Show `No sensor near the panel` for `ERR NO_CANDIDATE` and `Move the other sensors away` for `ERR AMBIGUOUS`. Hide the button when `HELP` gives no `SLOT ADOPT` row. Keep the Kotlin copies equal except the `package` line.
-  Test: Add parser and command tests against `tests/fixtures/slot_adopt_reply_sample.txt`, for each error reply and for a `HELP` reply without the row in the three apps. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 34/40 (Use 5, Setup 10, Harmony 10, Safety 9, Effort M)
-
 ## Priority 2: Configuration and Control (Score 28–33)
 
 - [ ] Config key rssi_low_dbm for the weak signal badge

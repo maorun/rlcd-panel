@@ -63,6 +63,7 @@ import com.rlcdpanel.watch.protocol.RejectsReply
 import com.rlcdpanel.watch.protocol.AlertsReply
 import com.rlcdpanel.watch.protocol.AlertCauseRows
 import com.rlcdpanel.watch.protocol.SelfTestReply
+import com.rlcdpanel.watch.protocol.SlotAdoptCommand
 import com.rlcdpanel.watch.protocol.SlotClearCommand
 import com.rlcdpanel.watch.protocol.SlotReplaceCommand
 import com.rlcdpanel.watch.protocol.SlotSwapCommand
@@ -230,6 +231,7 @@ class MainActivity : ComponentActivity() {
     private var slotClearState by mutableStateOf(SlotClearState())
     private var slotSwapState by mutableStateOf(SlotSwapState())
     private var slotReplaceState by mutableStateOf(SlotReplaceState())
+    private var slotAdoptState by mutableStateOf(SlotAdoptState())
     private var pendingSpreadRead = false
     private var showCalib by mutableStateOf(false)
     private var calibState by mutableStateOf(CalibrationState())
@@ -745,7 +747,16 @@ onApply = { applySpread(it) }
 
             if (showSensorHealth && showRejects) {
                 BackHandler { closeRejects() }
-                RejectsScreen(state = rejectsState, onRead = { readRejects() })
+                RejectsScreen(
+                    state = rejectsState,
+                    onRead = { readRejects() },
+                    canAdopt = SlotAdoptCommand.isListed(consoleClient.help) && writeAllowed("SLOT ADOPT 1"),
+                    adopt = slotAdoptState,
+                    onAskAdopt = { if (!slotAdoptState.isSending) slotAdoptState = SlotAdoptState(picking = true) },
+                    onPickAdoptSlot = { slot -> if (!slotAdoptState.isSending) slotAdoptState = SlotAdoptState(slot = slot) },
+                    onSendAdopt = { adoptNearest() },
+                    onCancelAdopt = { if (!slotAdoptState.isSending) slotAdoptState = SlotAdoptState() }
+                )
                 return@setContent
             }
 
@@ -1478,6 +1489,7 @@ onApply = { applySpread(it) }
         consoleClient.cancel()
         pendingRejectsRead = false
         rejectsState = RejectsState()
+        slotAdoptState = SlotAdoptState()
         showRejects = false
     }
 
@@ -2754,6 +2766,52 @@ onApply = { applySpread(it) }
                 } catch (e: Exception) {
                     val reason = if (status is ConsoleReply.Frame) "Antwort nicht lesbar" else SensorHealthText.muteFallback(status)
                     slotReplaceState = SlotReplaceState(message = "$message, Stand unbestätigt. $reason", isError = true)
+                    return@send
+                }
+                consoleClient.send("CONFIG") { cfg -> handleConfigReply(cfg) }
+            }
+        }
+    }
+
+    /**
+     * Sends `SLOT ADOPT <N>`, then `STATUS` and `CONFIG`. Only the `Senden` chip after the confirmation calls it.
+     * An `ERR` reply sends no follow-up; a timeout or a corrupt reply still sends them, because the command can have run. No command is retried.
+     */
+    private fun adoptNearest() {
+        val slot = slotAdoptState.slot ?: return
+        val line = SlotAdoptCommand.line(slot) ?: return
+        if (!SlotAdoptCommand.isListed(consoleClient.help) || !writeAllowed(line)) return
+        if (slotAdoptState.isSending || slotReplaceState.isSending || slotSwapState.isSending || slotClearState.isSending || healthState.isReading || healthState.isMuting || chimeState.isTesting || pendingHealthRead ||
+            pendingClockRead || pendingVersionRead || versionState.isReading || pendingEventsRead || pendingWeekRead || pendingHistoryRead || pendingAlertCausesRead || alertCausesState.isReading || pendingRejectsRead || pendingReceptionRead || receptionState.isReading ||
+            pendingConfigChangedRead || configChangedState.isReading || pendingSelfTestRead || clockState.isReadingClock || pendingMoldRead || pendingTailRead || tailState.isReading || moldState.isReading ||
+            isReadingConfig || pendingSaltRead || saltState.isReading || pendingSpreadRead || spreadState.isReading || spreadState.isApplying ||
+            pendingTodayRead || todayState.isReading || selfTestState.isRunning || rejectsState.isReading || pendingFrsiRead || frsiState.isReading || frsiState.isApplying || setupState.isReading || setupState.isApplying || pendingSetupRead || consoleClient.isRunning
+        ) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED)
+        ) {
+            slotAdoptState = SlotAdoptState(message = "Bluetooth-Berechtigung fehlt", isError = true)
+            return
+        }
+        slotAdoptState = SlotAdoptState(slot = slot, isSending = true)
+        consoleClient.send(line) { reply ->
+            val (text, isError) = SlotAdoptCommand.result(slot, reply)
+            val failure = if (reply is ConsoleReply.Corrupt) SensorHealthText.muteFallback(reply) else text
+            val message = if (isError) failure else text
+            if (isError && reply is ConsoleReply.Status) {
+                slotAdoptState = SlotAdoptState(message = message, isError = true)
+                return@send
+            }
+            slotAdoptState = SlotAdoptState(message = message, isError = isError)
+            // The adopted sensor changes the config and the rejects, so the cached copies are stale.
+            rejectsState = RejectsState()
+            consoleClient.send(ChimeCommand.STATUS) { status ->
+                try {
+                    healthState = SensorHealthState(status = parseStatusReply(status))
+                } catch (e: Exception) {
+                    val reason = if (status is ConsoleReply.Frame) "Antwort nicht lesbar" else SensorHealthText.muteFallback(status)
+                    slotAdoptState = SlotAdoptState(message = "$message, Stand unbestätigt. $reason", isError = true)
                     return@send
                 }
                 consoleClient.send("CONFIG") { cfg -> handleConfigReply(cfg) }

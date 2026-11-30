@@ -4921,3 +4921,13 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - Both apps read the field `heat=` of the `STATUS` line `LATCH` and post one `Heat: <name>` notification for each rising tile. The name comes from the config of the panel.
 - The Android `HeatWatch.notificationId(tile)` is 2700 plus the tile.
 - Tests: `HeatWatchTests` (macOS) and `HeatWatchTest` (Android).
+
+## Adopt the nearest sensor in the three apps
+
+- **Code:** `macos/RlcdCompanion/Sources/RlcdProtocol/SlotAdopt.swift`, `Replies.swift` (`ConsoleCommand.slotAdopt`), `AppModel.swift`, `ScannerView.swift`, `android/RlcdPhone/.../protocol/SlotAdoptCommand.kt`, `RejectsScreen.kt`, `MainActivity.kt`, `wearos/RlcdWatch/.../protocol/SlotAdoptCommand.kt`, `RejectsScreen.kt`, `MainActivity.kt`, `scripts/check-protocol-sync.sh`
+- All three apps send `SLOT ADOPT <N>` (N 1 to 10) from the button `Adopt nearest sensor`. The button opens a slot picker. A confirmation names `slotN_temp_offset_c`, `slotN_rh_offset_pct` and `slotN_rh_gain`, which go back to the default. Nothing is sent before the user confirms.
+- The apps show the button only when the `HELP` reply holds a `SLOT ADOPT` row. Without a `HELP` reply (not read, or an old firmware) the button stays hidden. The write rules (`ble_console` 2) still apply.
+- After the command the apps send `STATUS` and `CONFIG` (macOS: `STATUS`, then `CONFIG`), because the fixed MAC and the offsets changed. An `ERR` reply sends no follow-up on Android and Wear OS. A timeout or a corrupt reply still sends them, because the command can have run.
+- `OK SLOT ADOPT <N> <MAC> <RSSI>` shows as `Slot <N>: adopted <MAC> (<RSSI> dBm)`. `ERR NO_CANDIDATE` shows `No sensor near the panel`. `ERR AMBIGUOUS` shows `Move the other sensors away`. The apps also map `ERR DUPLICATE_MAC`, `ERR READ_ONLY`, `ERR NO_CARD`, `ERR WRITE_FAILED`, `ERR TOO_LARGE` and `ERR BAD_ARG`.
+- `SlotAdoptCommand.kt` is equal in the phone and the watch except the `package` line. `scripts/check-protocol-sync.sh` lists it.
+- Tests: `SlotAdoptTests` (macOS), `SlotAdoptCommandTest` (phone and watch). They read `tests/fixtures/slot_adopt_reply_sample.txt` and `tests/fixtures/help_reply_sample.txt` (also without the `SLOT ADOPT` row), and cover each error reply.

@@ -69,6 +69,7 @@ import com.rlcdpanel.phone.protocol.SaltReply
 import com.rlcdpanel.phone.protocol.SaltText
 import com.rlcdpanel.phone.protocol.TwoPointCalibration
 import com.rlcdpanel.phone.protocol.ConsoleReply
+import com.rlcdpanel.phone.protocol.SlotAdoptCommand
 import com.rlcdpanel.phone.protocol.SlotConfig
 import com.rlcdpanel.phone.protocol.PanelClock
 import com.rlcdpanel.phone.protocol.ParseException
@@ -502,7 +503,9 @@ class MainActivity : ComponentActivity() {
                     panelConfig = panelConfig,
                     onRead = { withConsolePermission { readRejects() } },
                     onFix = { commands -> withConsolePermission { fixReject(commands) } },
-                    onBack = { closeRejects() }
+                    onBack = { closeRejects() },
+                    help = consoleClient.help,
+                    onAdopt = { slot -> withConsolePermission { adoptNearest(slot) } }
                 )
                 BackHandler { closeRejects() }
                 return@setContent
@@ -1433,6 +1436,45 @@ class MainActivity : ComponentActivity() {
                         configState = ConfigReadState(info = info)
                     }
                     reread()
+                }
+            }
+        }
+    }
+
+    /**
+     * Sends `SLOT ADOPT <N>`, then `STATUS` and `CONFIG` (the fixed MAC and the offsets changed), then `REJECTS` again.
+     * Only the confirmation dialog of the rejects screen calls it, and only when `HELP` lists the command.
+     * An `ERR` reply sends no follow-up; a timeout or a corrupt reply still sends them, because the command can have run. No command is retried.
+     */
+    private fun adoptNearest(slot: Int) {
+        val line = SlotAdoptCommand.line(slot) ?: return
+        if (!writeAllowed(line) || !SlotAdoptCommand.isListed(consoleClient.help)) return
+        stopBleScan()
+        rejectsState = rejectsState.copy(isFixing = true, message = null, info = null)
+        consoleClient.send(line) { reply ->
+            val (text, isError) = SlotAdoptCommand.result(slot, reply)
+            val failure = if (reply is ConsoleReply.Corrupt) BleConsoleClient.errorText(reply) else text
+            // A reply that arrives after closeRejects must not open the list again.
+            if (!showRejects) return@send
+            if (isError && reply is ConsoleReply.Status) {
+                readRejects(error = text)
+                return@send
+            }
+            consoleClient.send(CONSOLE_STATUS) { status ->
+                consoleClient.send(CONSOLE_CONFIG) { config ->
+                    if (!showRejects) return@send
+                    if (!isError) applyStatusReply(status)
+                    lifecycleScope.launch {
+                        if (config is ConsoleReply.Frame) {
+                            val info = withContext(Dispatchers.IO) { ConfigCache.store(filesDir, config, System.currentTimeMillis()) }
+                            if (info != null) {
+                                panelConfig = withContext(Dispatchers.IO) { PanelConfig.load(this@MainActivity) }
+                                configState = ConfigReadState(info = info)
+                            }
+                        }
+                        if (!showRejects) return@launch
+                        if (isError) readRejects(error = "$failure, Stand unbestätigt") else readRejects(info = text)
+                    }
                 }
             }
         }

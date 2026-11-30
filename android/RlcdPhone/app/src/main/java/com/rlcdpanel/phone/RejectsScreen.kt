@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,6 +34,7 @@ import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.RejectAction
 import com.rlcdpanel.phone.protocol.RejectRow
 import com.rlcdpanel.phone.protocol.RejectsReply
+import com.rlcdpanel.phone.protocol.SlotAdoptCommand
 import com.rlcdpanel.phone.protocol.SlotConfig
 
 /** Result of one `REJECTS` read: the rows, the count of lost MACs, or a text that tells why there are none. */
@@ -57,7 +60,10 @@ fun RejectsScreen(
     panelConfig: PanelConfig,
     onRead: () -> Unit,
     onFix: (List<String>) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** `HELP` reply of the console session; the adopt button shows only when it holds a `SLOT ADOPT` row. */
+    help: HelpReply? = null,
+    onAdopt: (Int) -> Unit = {}
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
@@ -79,6 +85,9 @@ fun RejectsScreen(
                         "Die Liste zeigt den letzten BLE-Scan.",
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+            if (SlotAdoptCommand.isListed(help)) {
+                item { AdoptNearest(panelConfig, enabled = !state.isBusy && panelConfig.canWrite, onAdopt = onAdopt) }
             }
             state.message?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
             state.info?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium) } }
@@ -154,5 +163,42 @@ private fun AssignMenu(row: RejectRow, panelConfig: PanelConfig, enabled: Boolea
                 )
             }
         }
+    }
+}
+
+/** Button `Adopt nearest sensor` with a slot picker and a confirmation. Sends nothing before the user confirms. */
+@Composable
+private fun AdoptNearest(panelConfig: PanelConfig, enabled: Boolean, onAdopt: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<Int?>(null) }
+    Box {
+        OutlinedButton(onClick = { open = true }, enabled = enabled) { Text(SlotAdoptCommand.BUTTON_TEXT) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (slot in SlotAssignment.SLOTS) {
+                val slotOn = panelConfig.slotEnabled(slot)
+                DropdownMenuItem(
+                    text = { Text(if (slotOn) "Slot $slot" else "Slot $slot (deaktiviert)") },
+                    enabled = slotOn,
+                    onClick = {
+                        open = false
+                        pending = slot
+                    }
+                )
+            }
+        }
+    }
+    pending?.let { slot ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(SlotAdoptCommand.BUTTON_TEXT) },
+            text = { Text(SlotAdoptCommand.confirmText(slot)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pending = null
+                    onAdopt(slot)
+                }) { Text("Slot $slot übernehmen") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Abbrechen") } }
+        )
     }
 }
