@@ -4865,3 +4865,44 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - The key is the last field of the config trailer (2 bytes little-endian). `DeviceConfigParser::KEY_COUNT` is 108 (index 107) and `PowerManager::STATE_VERSION` is 93. The template, `ConfigSchema` (macOS, Android, Wear OS), `ConfigBackup` and `tests/fixtures/config_backup_sample.ini` list the key.
 - The apps still use 365 days; the roadmap item "Calibration age limit from the config in the three apps" reads the key.
 - Validation: host unit tests (246 suites), `check-protocol-sync.sh` and the macOS `swift test` passed locally. The Kotlin tests ran only in CI (no local Android SDK).
+
+## Rejected sensors sorted by signal strength in the three apps
+
+- `RejectsReply` (macOS `RejectsReply.swift`, Kotlin `RejectsReply.kt` of the phone and the watch) accepts the old header `mac,format,reason,count` and the header with `rssi`. The RSSI is `nil` or `null` for the old header.
+- Each rejects row shows `<N> dBm`. `ScannerView` (macOS), `RejectsScreen` (phone and watch) list the strongest sensor first.
+- `SlotReplaceCommand` of the watch sorts the slot replace candidates strongest first. A candidate without an RSSI comes last.
+- Tests: `RejectsReplyTests` (macOS), `RejectsReplyTest` (phone and watch, both fixtures, positive RSSI, bad number, wrong column count), `SlotReplaceCommandTest` (candidate order).
+
+## Quick co-location check in the macOS calibration view
+
+- The `SPREAD` window picker of `CalibrationView` has the choice `Quick (1 h)`. `ConsoleCommand.spreadQuick` sends `SPREAD QUICK`.
+- `SKIP samples=<n>` shows `<n> of 12 samples`. `ERR BAD_ARG` of an older firmware shows `Firmware update needed`.
+- The app reads `STATUS` when the user selects Quick. For `src=BAT` it disables the read button and shows `Needs USB power`.
+- `ConfigBatch` applies the proposals like `SPREAD`. A quick apply writes no check record.
+- Tests: `CalibrationTests` (fixture `spread_quick_reply_sample.txt`, `SKIP`, battery power), `CalibrationCheckTests`, `CalibrationReportTests`. Validation: the protocol logic ran in a local probe program. `swift test` and the GUI build ran only in CI.
+
+## Quick co-location check in the Android and Wear OS apps
+
+- The co-location screens of the phone (`CalibrationScreen`) and the watch (`SpreadScreen`) have a `Quick (1 h)` chip. `SpreadCommand` sends `SPREAD QUICK`.
+- `SpreadReply` parses `SKIP samples=<n>` and shows the largest sample count. The chip is off on battery power and shows `Needs USB power`.
+- The proposals use the same apply path as `SPREAD`. The Kotlin copies are equal except the `package` line.
+- Tests: `SpreadCommandTest`, `SpreadReplyTest` (phone and watch), `CalibrationCheckTest` (phone). CI runs the Gradle tests.
+
+## Weak mean signal advice in the Android and Wear OS reception screens
+
+- The shared `ReceptionWatch.kt` has `WEAK_MEAN_BELOW_DBM` (-90), `hasWeakMean(row)` and `weakMeanAdvice(row)`.
+- `ReceptionStrip` of `SensorHealthScreen` (phone) and `ReceptionScreen` (watch) show the warning symbol and the text `Move the sensor nearer` for a mean RSSI below -90 dBm, also at a good rate. A row without RSSI values gives no warning.
+- Tests: `ReceptionWatchTest` (phone and watch: -91, -90, a row without RSSI, the advice text). Validation: `./scripts/check-protocol-sync.sh` passed locally. CI runs the Gradle tests (no local Android SDK).
+
+## Calibration age vibration on the Wear OS watch
+
+- The shared protocol file `CalibrationAgeDue.kt` (phone and watch, in the list of `scripts/check-protocol-sync.sh`) holds the due rule of `CalibrationAgeNotice`.
+- After each `CALIB AGE` read, the watch reads `STATUS`. It posts `Calibrate <room>` and vibrates once for each sensor above the limit with the state `OK`, `STALE` or `BATLOW`.
+- A 30-day quiet time for each sensor stays in `SharedPreferences`. The quiet time starts only after a successful post.
+- Tests: `CalibrationAgeDueTest` with an injected clock (first notice, quiet time, 365 and 366 days, empty slot, row without days, state filter). Validation: `./scripts/check-protocol-sync.sh` and `--self-test` passed locally. CI runs the Gradle tests.
+
+## Calibration age limit from the config in the three apps
+
+- The macOS app (`CalibrationAgeRow`, `CalibrationView`, `DiagnosticsView`), the phone (`CalibrationReply.kt`, `CalibrationAgeDue.kt`, `CalibrationAgeNotice`) and the watch (`CalibrationReply.kt`, `CalibrationAgeDue.kt`, `CalibrationAgeSummary.kt`, `CalibrationText.kt`) read `calib_max_age_d` from the cached `CONFIG` reply (`PanelConfig.kt`, `Replies.swift`).
+- The warning symbol and the notices use this limit. Limit 0 gives no warning. A missing key (older firmware) keeps 365 days.
+- Tests: `CalibrationAgeLimitTests` (macOS), `CalibrationAgeDueLimitTest` and `CalibrationAgeLimitTest` (phone), `CalibrationAgeLimitTest` (watch): limit 90, limit 0, a missing key and the limit plus one day.

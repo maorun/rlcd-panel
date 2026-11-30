@@ -21,65 +21,65 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [x] Signal strength column in the console command REJECTS
+- [ ] Console command SLOT ADOPT for the nearest rejected sensor
   Area: feature, firmware, console
-  Location: rlcd_panel/switchbot_ble.h (`RejectLog`, `SwitchBotRegistry::upsert`), rlcd_panel/power_manager.h (`PersistentState::reject_log`, `STATE_VERSION`), rlcd_panel/serial_console.h (`SerialConsoleRunner::showRejects`), tests/test_firmware_logic.cpp, tests/fixtures/rejects_reply_sample.txt
-  Goal: The Wear OS slot replace and the macOS rejects box take a new MAC from `REJECTS`, but the user cannot see which rejected sensor is near. Store the strongest RSSI of each MAC in `RejectLog::Entry` (`int8`, a later packet with a stronger RSSI replaces it). Add the column `rssi` after `count` to the header and to each row. Make the RTC block 81 bytes and increase `STATE_VERSION` by one. Reject an RSSI above 0 dBm and a stray RSSI byte in an unused entry in the restore. Keep the old fixture as a sample for the app parsers and add `tests/fixtures/rejects_rssi_reply_sample.txt`.
-  Test: Add host tests for the strongest RSSI of a MAC, the RTC round trip, each rejected byte, a `STATE_VERSION` of the old layout and the new fixture. Run the host unit tests, `./scripts/generate-display-preview.sh` and `arduino-cli compile rlcd_panel`.
-  Rank: Score 34/40 (Use 5, Setup 10, Harmony 9, Safety 10, Effort M)
+  Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialConsoleRunner::replaceSlot`, `SerialCommandRules`), rlcd_panel/switchbot_ble.h (`RejectLog`), tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/slot_adopt_reply_sample.txt
+  Goal: A new sensor must go into a slot without a typed MAC. Add `SLOT ADOPT <N>` (N 1 to 10, no leading zero). Select the `RejectLog` entry with the strongest RSSI and the reason `UNASSIGNED`, `FULL` or `WEAK`. Require at least -70 dBm and a gap of 10 dB or more to the second entry. Write the MAC through the `SLOT REPLACE` path and reply `OK SLOT ADOPT <N> <MAC> <RSSI>`. Reply `ERR NO_CANDIDATE` without a valid entry and `ERR AMBIGUOUS` for a gap below 10 dB. Keep the `SLOT REPLACE` errors. Add a `SerialCommandRules` row with `ble` 2, `write` 1 and `card` 1.
+  Test: Add host tests for the selection, -71 dBm, a gap of 9 dB, a `JUMP` or `DISABLED` entry, an empty log, a duplicate MAC, a bad argument and the `HELP` row. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 35/40 (Use 5, Setup 10, Harmony 10, Safety 10, Effort M)
 
-- [x] Sort rejected sensors by signal strength in the three apps
+- [ ] Adopt the nearest sensor in the three apps
   Area: feature, macos, android, wearos
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/RejectsReply.swift, macos/RlcdCompanion/Sources/RlcdCompanion/ScannerView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/RejectsReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/RejectsScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/RejectsReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/SlotReplaceCommand.kt
-  Goal: Needs "Signal strength column in the console command REJECTS". Accept the old header and the header with `rssi` in each `RejectsReply` parser (`nil` or `null` for the old header). Show `<N> dBm` in each rejects row. Sort the slot replace candidates of the watch strongest first, and put a candidate without an RSSI last. Keep the Kotlin copies equal except the `package` line.
-  Test: Add parser tests against both fixtures, for a positive RSSI, a bad number and a wrong column count in the three apps. Add a test for the candidate order on the watch. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
+  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift (`ConsoleCommand`), macos/RlcdCompanion/Sources/RlcdCompanion/ScannerView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/SlotAdoptCommand.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/RejectsScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/SlotAdoptCommand.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/RejectsScreen.kt, scripts/check-protocol-sync.sh
+  Goal: Needs "Console command SLOT ADOPT for the nearest rejected sensor". Add the button `Adopt nearest sensor` with a slot picker and a confirmation. Send `SLOT ADOPT <N>`, then `STATUS`. Show the MAC and the RSSI of the reply. Show `No sensor near the panel` for `ERR NO_CANDIDATE` and `Move the other sensors away` for `ERR AMBIGUOUS`. Hide the button when `HELP` gives no `SLOT ADOPT` row. Keep the Kotlin copies equal except the `package` line.
+  Test: Add parser and command tests against `tests/fixtures/slot_adopt_reply_sample.txt`, for each error reply and for a `HELP` reply without the row in the three apps. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
   Rank: Score 34/40 (Use 5, Setup 10, Harmony 10, Safety 9, Effort M)
 
 ## Priority 2: Configuration and Control (Score 28–33)
 
-- [x] Quick co-location check in the Android and Wear OS apps
-  Area: feature, android, wearos, calibration
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/SpreadCommand.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/SpreadReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/SpreadCommand.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/SpreadReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SpreadScreen.kt
-  Goal: The firmware has `SPREAD QUICK` (one hour of five-minute means on USB power), but no app sends it. Add a `Quick (1 h)` choice to the co-location screens of the phone and the watch. Send `SPREAD QUICK`. Parse `SKIP samples=<n>` as a skip with the sample count, and show `Needs USB power` when the count stays 0. Use the same proposal and apply path as `SPREAD`. Keep the Kotlin copies equal except the `package` line.
-  Test: Add unit tests against `tests/fixtures/spread_quick_reply_sample.txt`, for `SKIP samples=5`, for `ERR BAD_ARG` of an older firmware and for the command text. Run `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 33/40 (Use 4, Setup 10, Harmony 9, Safety 10, Effort M)
+- [ ] Config key rssi_low_dbm for the weak signal badge
+  Area: feature, firmware, config
+  Location: rlcd_panel/device_config.h (`DeviceConfigParser::KEYS`, `KEY_COUNT`), rlcd_panel/power_manager.h (`PersistentState::recordReceptionChanges`, `STATE_VERSION`), docs/config.example.ini, macos/RlcdCompanion/Sources/RlcdProtocol/ConfigSchema.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigSchema.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ConfigSchema.kt, tests/test_firmware_logic.cpp
+  Goal: The `R` badge uses only the reception rate. A sensor with a good rate and a weak mean RSSI gives no badge. Add the key `rssi_low_dbm` (0 is off, else -100 to -70 dBm, default 0; 1 byte `int8` at the end of the config trailer). Set the `reception_low` bit also when the mean RSSI of 12 or more received scans is below the limit. Release the RSSI part 5 dB above the limit. Keep the `RECEPTION_LOW` event rules. Increase `KEY_COUNT` and `STATE_VERSION` by one. Add the key to the template and to the three `ConfigSchema` files.
+  Test: Add host tests for the range, the default, the RTC round trip, the limit, one dBm below, the release margin, limit 0 and fewer than 12 received scans. Run the host unit tests, `./scripts/generate-display-preview.sh`, `arduino-cli compile rlcd_panel`, `swift test` in `macos/RlcdCompanion` and `./scripts/check-protocol-sync.sh`.
+  Rank: Score 31/40 (Use 5, Setup 8, Harmony 9, Safety 9, Effort M)
 
-- [x] Quick co-location check in the macOS calibration view
-  Area: feature, macos, calibration
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Replies.swift (`ConsoleCommand`), macos/RlcdCompanion/Sources/RlcdProtocol/Calibration.swift, macos/RlcdCompanion/Sources/RlcdCompanion/CalibrationView.swift, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift
-  Goal: Add `Quick (1 h)` to the `SPREAD` window picker of `CalibrationView`. Send `SPREAD QUICK` through a new `ConsoleCommand.spreadQuick`. Parse `SKIP samples=<n>` and show `<n> of 12 samples`. Apply the proposals through `ConfigBatch` like `SPREAD`. Show `Needs USB power` when the `STATUS` line `POWER` gives `src=BAT`.
-  Test: Add tests against `tests/fixtures/spread_quick_reply_sample.txt`, for `SKIP samples=0` and `SKIP samples=11`, and for the command text. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
-  Rank: Score 32/40 (Use 4, Setup 10, Harmony 8, Safety 10, Effort S)
+- [ ] Heat tile notification in the macOS and Android apps
+  Area: feature, macos, android
+  Location: macos/RlcdCompanion/Sources/RlcdProtocol/HeatWatch.swift, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/HeatWatch.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt
+  Goal: The apps parse the `LATCH` field `heat=`, but no app sends a notice. Add `HeatWatch` with the edge rules of `DryWatch`. Post one notification `Heat: <name>` for each rising bit after a `STATUS` read. Post nothing for the first read after the app start and for a missing field. Use the sensor names of `DeviceConfig::nameForMac` from the `STATUS` reply.
+  Test: Add unit tests for a rising bit, a falling bit, an equal mask, the first read and a missing field in both apps. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
+  Rank: Score 30/40 (Use 7, Setup 4, Harmony 9, Safety 10, Effort S)
 
-- [x] Weak mean signal advice in the Android and Wear OS reception screens
-  Area: feature, android, wearos
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ReceptionWatch.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ReceptionWatch.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ReceptionScreen.kt
-  Goal: The macOS reception strip warns when the mean RSSI is below -90 dBm, also at a good rate. The phone and the watch show only the mean. Add `ReceptionWatch.WEAK_MEAN_BELOW_DBM` (-90) and `hasWeakMean(row)` to the shared Kotlin file. Show the warning symbol and the text `Move the sensor nearer` for a weak mean. A row without RSSI values gives no warning.
-  Test: Add unit tests for -91, -90 and a row without RSSI values, and for the advice text. Run `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 32/40 (Use 6, Setup 8, Harmony 8, Safety 10, Effort S)
-
-- [x] Config key calib_max_age_d for the calibration age limit
-  Area: feature, firmware, config, calibration
-  Location: rlcd_panel/device_config.h (`DeviceConfigParser::KEYS`, `KEY_COUNT`), rlcd_panel/serial_console.h (`SelfTestChecks`, `MAX_CALIB_AGE_DAYS`), rlcd_panel/dashboard_view.h (`formatCalibrationAge`), rlcd_panel/power_manager.h (`STATE_VERSION`), docs/config.example.ini, macos/RlcdCompanion/Sources/RlcdProtocol/ConfigSchema.swift, tests/test_firmware_logic.cpp
-  Goal: The calibration age limit is fixed at 365 days. Add the key `calib_max_age_d` (0 is off, else 90 to 730 days, default 365; 2 bytes at the end of the config trailer). Use it in the `SELFTEST` row `calib`. Draw the `CAL <N>D` line of the diagnostics view inverted when the age is above the limit. Increase `KEY_COUNT` and `STATE_VERSION` by one. Add the key to the template and to `ConfigSchema.entries`.
-  Test: Add host tests for the range, the default, the RTC round trip, the `SELFTEST` row at the limit and one day above, and limit 0. Run the host unit tests, `./scripts/generate-display-preview.sh`, `arduino-cli compile rlcd_panel` and `swift test` in `macos/RlcdCompanion`.
-  Rank: Score 30/40 (Use 4, Setup 9, Harmony 8, Safety 9, Effort M)
-
-- [x] Calibration age vibration on the Wear OS watch
-  Area: feature, wearos, calibration
-  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/service/CalibrationAgeNotice.kt
-  Goal: The macOS and Android apps send a notice for a calibration age above 365 days. The watch shows the age only on the calibration screen. Port the due rule of `CalibrationAgeNotice` to a shared protocol file. After each `CALIB AGE` read, vibrate once and show `Calibrate <room>` for each sensor above the limit with the `STATUS` state `OK`, `STALE` or `BATLOW`. Keep a 30-day quiet time for each sensor in `SharedPreferences`.
-  Test: Add unit tests with an injected clock for the first notice, the quiet time, 365 and 366 days, an empty slot and a row without days. Run `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 29/40 (Use 4, Setup 8, Harmony 7, Safety 10, Effort S)
+- [ ] Calibration due badge on the dashboard tiles
+  Area: feature, firmware, calibration, display
+  Location: rlcd_panel/serial_console.h (`CalibrationAge`, `SerialStatusSnapshot`), rlcd_panel/power_manager.h (`PersistentState`, `STATE_VERSION`), rlcd_panel/dashboard_view.h (`SystemInfo`, `DashboardView::render`), rlcd_panel/rlcd_panel.ino, tools/preview_scenes.h, tests/test_firmware_logic.cpp
+  Goal: The panel shows the calibration age only in the diagnostics view. Add `PersistentState::calib_due` (2 bytes just before the checksum, bit 0 onboard, bits 1 to 10 slots). Set a bit when the NVS date of a sensor with a reading is older than `calib_max_age_d`. Calculate the mask at each hourly write and after each calibration stamp, not on each render. Clear it for limit 0, an untrusted RTC time and an unknown date. Draw the inverted `A` badge after the `F` badge. Append ` cal=<3 hex digits>` to the `STATUS` line `LATCH`. Increase `STATE_VERSION` by one. Add `docs/display_preview_calib_due.png`.
+  Test: Add host tests for the mask at the limit and one day above, limit 0, an empty slot, an unknown date, the RTC round trip, a bit of an empty slot in the restore, the badge and the `LATCH` field. Run the host unit tests, `./scripts/generate-display-preview.sh` and `arduino-cli compile rlcd_panel`.
+  Rank: Score 29/40 (Use 5, Setup 8, Harmony 8, Safety 8, Effort M)
 
 ## Priority 3: Display and Logging (Score 22–27)
 
-- [x] Calibration age limit from the config in the three apps
-  Area: feature, macos, android, wearos
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Calibration.swift (`CalibrationAgeRow`, `CalibrationAgeWatch`), android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/CalibrationReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigSchema.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/CalibrationReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ConfigSchema.kt
-  Goal: Needs "Config key calib_max_age_d for the calibration age limit". The apps use a fixed limit of 365 days. Read `calib_max_age_d` from the cached `CONFIG` reply and use it for the warning symbol and the notices. Limit 0 gives no warning. A missing key (older firmware) keeps 365 days. Add the key to the Kotlin `ConfigSchema`.
-  Test: Add unit tests for limit 90, limit 0, a missing key and the limit plus one day in the three apps. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 27/40 (Use 3, Setup 7, Harmony 8, Safety 9, Effort M)
+- [ ] Heat tile vibration on the Wear OS watch
+  Area: feature, wearos
+  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/HeatWatch.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, scripts/check-protocol-sync.sh
+  Goal: Needs "Heat tile notification in the macOS and Android apps". Copy `HeatWatch.kt` of the phone to the watch and add it to the protocol sync list. After each `STATUS` read, post `Heat: <name>` and vibrate once for each rising bit of `heat=`. Use the heat pattern of `AlertVibration`.
+  Test: Add unit tests for a rising bit, an equal mask and a missing field. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch` and `./scripts/check-protocol-sync.sh`.
+  Rank: Score 27/40 (Use 6, Setup 3, Harmony 8, Safety 10, Effort S)
+
+- [ ] Calibration due mask in the macOS sensor health table
+  Area: feature, macos, calibration
+  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Diagnostics.swift (`LatchMetrics`), macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/SensorHealth.swift
+  Goal: Needs "Calibration due badge on the dashboard tiles". Parse ` cal=<3 hex digits>` of the `STATUS` line `LATCH` (`nil` for a missing field, `ParseError.badLine` for a bad value). Show `Calibration due` with a warning symbol in each `Sensor health` row with a set bit. The table then needs no `CALIB AGE` read.
+  Test: Add parser tests for a set bit, `000`, a missing field and a bad value, and a row test for the text. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
+  Rank: Score 26/40 (Use 4, Setup 7, Harmony 6, Safety 9, Effort S)
+
+- [ ] Calibration due mask in the Android and Wear OS sensor health screens
+  Area: feature, android, wearos, calibration
+  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/StatusReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/StatusReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt
+  Goal: Needs "Calibration due badge on the dashboard tiles". Parse ` cal=<3 hex digits>` of the `STATUS` line `LATCH` in both `StatusReply` parsers (`null` for a missing field, `ParseException` for a bad value). Show `Calibration due` with a warning symbol in each sensor row with a set bit. Keep the shared Kotlin code equal except the `package` line.
+  Test: Add parser tests for a set bit, `000`, a missing field and a bad value in both apps. Run `gradle testDebugUnitTest assembleDebug` in both Android projects and `./scripts/check-protocol-sync.sh`.
+  Rank: Score 25/40 (Use 4, Setup 6, Harmony 6, Safety 9, Effort S)
 
 ## Rules for ranking
 
