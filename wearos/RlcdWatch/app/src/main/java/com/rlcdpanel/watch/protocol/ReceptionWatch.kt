@@ -33,7 +33,10 @@ class ReceptionWatch {
         const val WEAK_MEAN_ADVICE = "Move the sensor nearer"
 
         /** True when the mean RSSI of the row is below [WEAK_MEAN_BELOW_DBM]; a row without RSSI values gives false. */
-        fun hasWeakMean(row: ReceptionRow): Boolean = (row.rssiMean ?: return false) < WEAK_MEAN_BELOW_DBM
+        fun hasWeakMean(row: ReceptionRow): Boolean {
+            val mean = row.rssiMean ?: return false
+            return mean < WEAK_MEAN_BELOW_DBM
+        }
 
         /** `⚠ Move the sensor nearer` for a weak mean, else null. */
         fun weakMeanAdvice(row: ReceptionRow): String? = if (hasWeakMean(row)) "⚠ $WEAK_MEAN_ADVICE" else null
