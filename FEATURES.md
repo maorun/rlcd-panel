@@ -4799,3 +4799,54 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `AppModel` sends `HELP` and `CONFIG` once after each new link (`helpLoaded`) and clears both on a link change, a lost link and a pin change. An `ERR` or an unreadable `HELP` reply leaves `help` empty and all buttons active. `AppModel.availability(of:)` and `unavailableReason(of:)` feed `canSet`, `canTimeSet`, `canBeep` and `canPattern` and disable the buttons `Scan`, `Refresh` (panel image), `Identify panel`, `Restart panel` and `Sync clock` with the reason text beside them.
 - Tests: `HelpReplyTests` against `tests/fixtures/help_reply_sample.txt` (fixture rows, bad input, `ble` 0 at each level, `ble` 1 at each level, `ble` 2 at each level, USB link, unknown word, missing reply).
 - Validation: `swift test` ran in a temporary copy of the `RlcdProtocol` target and its tests; `HelpReplyTests` pass (8 tests). The app target does not compile on this machine (`SwiftUIMacros` plugin missing); the changed app files pass `swiftc -parse`. CI runs `swift test` and `swift build -c release`.
+
+## Calibration date reset in SLOT REPLACE
+
+- **Code:** `rlcd_panel/serial_console.h` (`SerialConsoleRunner::replaceSlot`, `CalibrationStamper::forget`), `rlcd_panel/power_manager.h` (`CalibDateStore::clear`), `rlcd_panel/rlcd_panel.ino`, `tests/test_firmware_logic.cpp`
+- After a successful `config.ini` write, `SLOT REPLACE <N> <MAC>` removes the NVS key `cal_d<N>`. `CALIB AGE`, `SELFTEST` and the `CAL <N>D` line then show an unknown date for the new sensor.
+- A failed replace (`ERR DUPLICATE_MAC`, `ERR NO_CARD`, `ERR WRITE_FAILED`, `ERR TOO_LARGE`) keeps the date.
+- Validation: host unit tests (246 suites) and `arduino-cli compile rlcd_panel` passed locally.
+
+## Event text for CONFIG_RESTORE in the three apps
+
+- The macOS, Android phone and Wear OS event logs show `Config restored (<USB|BLE>)` for `EventCode::CONFIG_RESTORE` 29. The high byte of the detail selects the transport. An unknown transport byte shows the raw text.
+- The code is in the `config` filter category with `CONFIG_SET`. `tests/fixtures/events_reply_sample.txt` holds one `CONFIG_RESTORE` row.
+- Validation: `swift build --target RlcdProtocol` and `./scripts/check-protocol-sync.sh` passed locally. `swift test` and `gradle testDebugUnitTest` run in CI.
+
+## Console command CONFIG BACKUP
+
+- The console command `CONFIG BACKUP` lists the keys that `CONFIG RESTORE` changes: `BEGIN CONFIG BACKUP`, the header `key,current,backup`, one row for each different key in `KEYS` order, `END CONFIG BACKUP <N>` and the `CRC32` line. See `AGENTS.md` for the error replies.
+- The command only reads. It mounts and unmounts the card itself. The `SerialCommandRules` row has `ble` 1, `write` 0, `card` 1.
+- `tests/fixtures/config_backup_reply_sample.txt` holds a sample. The `HELP` fixture and the `HelpReply` tests of the three apps list the row.
+
+## Undo preview from CONFIG BACKUP in the macOS and Android apps
+
+- The macOS config editor and the Android `ConfigBackupScreen` send `CONFIG BACKUP` before the `Undo last change` confirmation and list each key as `current -> backup`.
+- `END CONFIG BACKUP 0` and `ERR NO_BACKUP` disable the button. `ERR BAD_ARG`, an unknown command and a frame that does not parse keep the old confirmation text.
+- `ConfigBackupReply` parsers and tests exist for macOS, the phone and the watch.
+- Validation: CI runs `swift test`, `swift build -c release` and `gradle testDebugUnitTest assembleDebug`.
+
+## Undo last change on the Wear OS watch
+
+- `ConfigChangedScreen` has an `Undo last change` chip with a confirmation. The chip sends `CONFIG RESTORE`, then `CONFIG CHANGED` to refresh the list (`ConfigRestoreCommand.kt`).
+- `ERR NO_BACKUP` shows `No backup`. `ERR READ_ONLY` shows `Needs ble_console=2`. The chip is hidden when `HELP` gives no row for `CONFIG RESTORE`.
+- Tests: `ConfigRestoreCommandTest`. Validation: CI runs `gradle testDebugUnitTest assembleDebug`.
+
+## Calibration date after CONFIG RESTORE
+
+- `CONFIG RESTORE` compares the offset and gain keys of the replaced and the restored text with `CalibrationAge::sensorOfKey`. It stamps the RTC date of each sensor with a changed key through the same `CalibrationStamper` as `SET`.
+- An untrusted RTC time and a failed restore write nothing.
+- Tests: `testConfigRestoreCalibrationDate`. Validation: host unit tests (246 suites) and `arduino-cli compile rlcd_panel` passed locally.
+
+## Seven-day telemetry history in the macOS app
+
+- `TelemetryHistory` and `TelemetryHistoryStore` (`RlcdProtocol`) keep one sample each 15 minutes for each of the 11 tiles of both frame pages in a file in the application support folder.
+- Each write drops samples older than seven days and samples from the future after a clock that ran back. The load limits the file to `maxSamples`. A corrupt file starts an empty history.
+- `SevenDayChartView` shows the `7 days` chart with the temperature and the humidity of one tile.
+- Validation: `swift test --skip-build` ran 1076 tests locally. CI builds the app target.
+
+## Year overview on the Wear OS watch
+
+- `MoldSummaryScreen` has a `Year` page with the monthly minimum and maximum temperature, mold hours and heat hours of the focused room. A month without rows shows `--`.
+- `DaysStore` keeps each received `DAYS` row by date. The newer row of a date wins. `YearOverview.kt` is a copy of the phone file and is in the protocol sync list.
+- Tests: `DaysStoreTest` and the `YearOverview` tests (month grouping, gap month, repeated date, `daily_v5` rows with empty heat fields). Validation: `./scripts/check-protocol-sync.sh` passed locally. CI runs the Gradle tests.
