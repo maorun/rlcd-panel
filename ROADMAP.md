@@ -37,7 +37,7 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests for a rising bit, a falling bit, an equal mask, the first read and a missing field in both apps. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
   Rank: Score 30/40 (Use 7, Setup 4, Harmony 9, Safety 10, Effort S)
 
-- [ ] Calibration due badge on the dashboard tiles
+- [x] Calibration due badge on the dashboard tiles
   Area: feature, firmware, calibration, display
   Location: rlcd_panel/serial_console.h (`CalibrationAge`, `SerialStatusSnapshot`), rlcd_panel/power_manager.h (`PersistentState`, `STATE_VERSION`), rlcd_panel/dashboard_view.h (`SystemInfo`, `DashboardView::render`), rlcd_panel/rlcd_panel.ino, tools/preview_scenes.h, tests/test_firmware_logic.cpp
   Goal: The panel shows the calibration age only in the diagnostics view. Add `PersistentState::calib_due` (2 bytes just before the checksum, bit 0 onboard, bits 1 to 10 slots). Set a bit when the NVS date of a sensor with a reading is older than `calib_max_age_d`. Calculate the mask at each hourly write and after each calibration stamp, not on each render. Clear it for limit 0, an untrusted RTC time and an unknown date. Draw the inverted `A` badge after the `F` badge. Append ` cal=<3 hex digits>` to the `STATUS` line `LATCH`. Increase `STATE_VERSION` by one. Add `docs/display_preview_calib_due.png`.
@@ -46,7 +46,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 3: Display and Logging (Score 22–27)
 
-- [ ] Heat tile vibration on the Wear OS watch
+- [x] Heat tile vibration on the Wear OS watch
   Area: feature, wearos
   Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/HeatWatch.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, scripts/check-protocol-sync.sh
   Goal: Needs "Heat tile notification in the macOS and Android apps". Copy `HeatWatch.kt` of the phone to the watch and add it to the protocol sync list. After each `STATUS` read, post `Heat: <name>` and vibrate once for each rising bit of `heat=`. Use the heat pattern of `AlertVibration`.
