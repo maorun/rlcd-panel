@@ -1973,7 +1973,7 @@ void setup() {
           static_cast<size_t>(command.reference) - 1, static_cast<size_t>(command.reference_b) - 1, swap_now);
       portEXIT_CRITICAL(&g_registry_mux);
       Runner::slotSwapReply(sink, swapped, command.reference, command.reference_b);
-    } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SLOT_REPLACE) {
+    } else if (status == SerialParseStatus::OK && (command.kind == SerialCommandKind::SLOT_REPLACE || command.kind == SerialCommandKind::SLOT_ADOPT)) {
       // New config.ini first (one file write); the RTC state changes only after a successful write.
       RtcTime replace_now = g_rtc_time; // read the clock again (I2C, outside the lock), like SET
       if (!g_rtc.readTime(replace_now)) {
@@ -1981,7 +1981,7 @@ void setup() {
       }
       CalibDateStore replace_dates; // NVS: the date of the old sensor goes after the file write
       CalibrationAgeRecorder<CalibDateStore> replace_stamper(replace_dates, replace_now);
-      Runner::replaceSlot(console_storage, sink, command, [&replace_now, &command](const char* text, size_t len) {
+      auto replace_apply = [&replace_now, &command](const char* text, size_t len) {
         DeviceConfig loaded;
         const ConfigParseResult parsed = DeviceConfigParser::parse(text, len, loaded);
         portENTER_CRITICAL(&g_registry_mux); // the BLE callback writes the registry
@@ -1990,7 +1990,12 @@ void setup() {
         portEXIT_CRITICAL(&g_registry_mux);
         setSdStatusLogged(SdStatus::OK, replace_now);
         g_power_config = PowerManager::powerConfig(config(), g_state.battery, quietHours(), g_rtc_time);
-      }, &replace_stamper);
+      };
+      if (command.kind == SerialCommandKind::SLOT_ADOPT) {
+        Runner::adoptSlot(console_storage, sink, command, g_state.reject_log, replace_apply, &replace_stamper);
+      } else {
+        Runner::replaceSlot(console_storage, sink, command, replace_apply, &replace_stamper);
+      }
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::BEEP) {
       Es8311Hal beep_hal;
       Runner::beep(sink, beep_hal, command.reference,

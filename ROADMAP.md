@@ -21,7 +21,7 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: Sensor Setup and Calibration (Score 34–40)
 
-- [ ] Console command SLOT ADOPT for the nearest rejected sensor
+- [x] Console command SLOT ADOPT for the nearest rejected sensor
   Area: feature, firmware, console
   Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialConsoleRunner::replaceSlot`, `SerialCommandRules`), rlcd_panel/switchbot_ble.h (`RejectLog`), tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/slot_adopt_reply_sample.txt
   Goal: A new sensor must go into a slot without a typed MAC. Add `SLOT ADOPT <N>` (N 1 to 10, no leading zero). Select the `RejectLog` entry with the strongest RSSI and the reason `UNASSIGNED`, `FULL` or `WEAK`. Require at least -70 dBm and a gap of 10 dB or more to the second entry. Write the MAC through the `SLOT REPLACE` path and reply `OK SLOT ADOPT <N> <MAC> <RSSI>`. Reply `ERR NO_CANDIDATE` without a valid entry and `ERR AMBIGUOUS` for a gap below 10 dB. Keep the `SLOT REPLACE` errors. Add a `SerialCommandRules` row with `ble` 2, `write` 1 and `card` 1.
