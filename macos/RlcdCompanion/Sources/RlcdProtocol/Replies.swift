@@ -767,6 +767,8 @@ public enum ConsoleCommand: Equatable {
     /// `SET ABORT`: drops the queue. The firmware answers `OK SET ABORT`.
     case setAbort
     case calib(Int)
+    /// `BATTERY CAL <mV>` (mV 2500 to 4400): the panel value, the measured value and the proposed `battery_offset_mv`. The firmware answers `ERR NO_BATTERY` without a cell and `ERR BAD_ARG` outside the range.
+    case batteryCal(Int)
     case salt(Int)
     /// `SALT N MGCL2`: the same check against saturated magnesium chloride.
     case saltMagnesium(Int)
@@ -1053,6 +1055,9 @@ public enum ConsoleCommand: Equatable {
         case let .calib(reference):
             guard (0...10).contains(reference) else { return nil }
             return "CALIB \(reference)"
+        case let .batteryCal(millivolts):
+            guard BatteryCalReply.millivoltRange.contains(millivolts) else { return nil }
+            return "BATTERY CAL \(millivolts)"
         case let .salt(reference):
             guard (0...10).contains(reference) else { return nil }
             return "SALT \(reference)"

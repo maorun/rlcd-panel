@@ -23,13 +23,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: (Score 28–33)
 
-- [ ] Battery voltage calibration in the macOS and Android apps
-  Area: feature, macos, android, calibration
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Calibration.swift, macos/RlcdCompanion/Sources/RlcdCompanion/CalibrationView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/BatteryCalReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/CalibrationScreen.kt, tests/fixtures/battery_cal_reply_sample.txt
-  Goal: This entry needs the console command `BATTERY CAL`. Add a field for the voltage that the user measures with a multimeter. Send `BATTERY CAL <mV>` and parse the reply with `BatteryCalReply`. Show the panel value, the measured value and the proposal. Apply the proposal through `ConfigBatch` only after a user action. Throw `ParseError.badLine` or `ParseException` for a bad number, a missing proposal line and a wrong `CRC32` line.
-  Test: Add unit tests in both apps that read `tests/fixtures/battery_cal_reply_sample.txt` and test a bad number, a missing line and an `ERR BAD_ARG` reply. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
-  Rank: Score 30/40 (Use 4, Setup 9, Harmony 8, Safety 9, Effort M)
-
 ## Priority 3: (Score 22–27)
 
 ## Rules for ranking

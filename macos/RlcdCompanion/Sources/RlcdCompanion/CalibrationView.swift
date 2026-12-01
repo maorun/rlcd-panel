@@ -244,6 +244,30 @@ struct CalibrationView: View {
                 }
             }
             twoPointSection
+            Divider()
+            batterySection
+        }
+    }
+
+    /// Battery voltage: the user measures the cell with a multimeter; the panel proposes `battery_offset_mv`.
+    private var batterySection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Battery voltage").font(.headline)
+            Text("Measure the cell with a multimeter on battery power (not on USB power) and enter the value in mV.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                TextField("Measured (mV)", text: $model.batteryMeasuredText).frame(maxWidth: 140)
+                    .disabled(!model.isIdle) // a late reply must match the typed value
+                Button("Read panel value") { model.batteryCalibrate() }
+                    .disabled(!model.isIdle || model.batteryMeasuredMillivolts == nil)
+            }
+            if let r = model.batteryCal {
+                Text("Panel \(r.panel) mV, measured \(r.measured) mV, active offset \(r.offset) mV")
+                    .font(.callout)
+                Text("\(r.proposal.key) = \(r.proposal.value)").font(.system(.caption, design: .monospaced))
+                Button("Apply battery offset") { model.applyBatteryCal() }
+                    .disabled(model.batteryCalChanges.isEmpty || !model.isIdle)
+            }
         }
     }
 
