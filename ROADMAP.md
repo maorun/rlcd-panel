@@ -53,13 +53,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 3: (Score 22–27)
 
-- [ ] Unit tests for shared protocol files without tests
-  Area: tests, android, wearos
-  Location: wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/protocol/, android/RlcdPhone/app/src/test/java/com/rlcdpanel/phone/protocol/
-  Goal: `scripts/check-protocol-sync.sh` keeps the shared protocol files equal, but some files have tests in one app only. Copy `ConfigBackupTest.kt` and `ConfigBackupReplyTest.kt` to the watch. Add `SensorHealthTest.kt` and `EventCsvTest.kt` to the watch. Add `RtcTrimReplyTest.kt` and `SignalMeterTest.kt` to the phone. Do not change production code.
-  Test: Each new test fails when the tested rule changes. Run `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch` and `scripts/check-protocol-sync.sh`.
-  Rank: Score 25/40 (Use 2, Setup 5, Harmony 8, Safety 10, Effort M)
-
 ## Rules for ranking
 
 Rate each entry with the feature model. The model has four criteria. Each criterion has a value from 0 to 10. The total score is the sum, with a maximum of 40.
