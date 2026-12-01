@@ -37,13 +37,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests in both apps that read `tests/fixtures/battery_cal_reply_sample.txt` and test a bad number, a missing line and an `ERR BAD_ARG` reply. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
   Rank: Score 30/40 (Use 4, Setup 9, Harmony 8, Safety 9, Effort M)
 
-- [ ] Config warnings on the Wear OS watch
-  Area: feature, wearos, config
-  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/ConfigChangedScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/PanelConfig.kt, wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/ConfigChangedScreenTest.kt
-  Goal: The watch parses the `WARN` lines of `CONFIG` into `ConfigReply.warnings`, but no screen shows them. Show one card for each warning above the changed keys in `ConfigChangedScreen`. Use the texts of the macOS and Android config editors for `DOOR_IS_OUTDOOR`, `WALL_WITHOUT_OUTDOOR`, `NIGHT_SHORTER` and `OUTDOOR_ALERTS`. Show the raw reason for an unknown reason. Show no card without a warning.
-  Test: Add unit tests for each known reason, an unknown reason and an empty list. Use `tests/fixtures/config_reply_warn_sample.txt`. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch`.
-  Rank: Score 28/40 (Use 3, Setup 8, Harmony 7, Safety 10, Effort S)
-
 ## Priority 3: (Score 22–27)
 
 ## Rules for ranking

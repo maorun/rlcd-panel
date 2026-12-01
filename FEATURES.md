@@ -4941,6 +4941,7 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `StatusReply.kt` is equal in the phone and the watch except the `package` line.
 - Tests: `StatusReplyTest.parsesCalibrationDueMask` and `SensorHealthTextTest.calibrationDueMark` (phone and watch).
 
+<<<<<<< HEAD
 ## Unit tests for shared protocol files without tests
 
 - **Code:** `wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/protocol/`, `android/RlcdPhone/app/src/test/java/com/rlcdpanel/phone/protocol/`
@@ -4961,3 +4962,12 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - `ResetWatch.kt` is equal in the phone and the watch except the `package` line. `scripts/check-protocol-sync.sh` checks it.
 - The text names the reason of the newest read. After an abnormal reset and a normal reset between two reads, the reason can be `SW`.
 - Tests: `ResetWatchTests` (macOS), `ResetWatchTest` (phone and watch).
+=======
+## Config warnings on the Wear OS watch
+
+Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../MainActivity.kt`, `wearos/RlcdWatch/app/src/test/.../ConfigChangedScreenTest.kt`
+- After a successful `CONFIG CHANGED` read, `MainActivity` sends `CONFIG` once and keeps the `WARN` lines in `ConfigChangedState.warnings`. A failed read shows no card and the text `Warnungen nicht lesbar`; the changed keys stay usable. No `SET` is sent.
+- `ConfigChangedScreen` shows one card for each warning above the changed keys, in reply order. A card has the key and the text of the config editor for `DOOR_IS_OUTDOOR`, `WALL_WITHOUT_OUTDOOR`, `NIGHT_SHORTER` and `OUTDOOR_ALERTS`.
+- An unknown reason shows the raw reason. An empty list shows no card. The screen shows at most 8 cards and drops equal warnings.
+- Tests: `ConfigChangedScreenTest` (each known reason, an unknown reason, an empty list, the card limit, `tests/fixtures/config_reply_warn_sample.txt`).
+>>>>>>> 81c0201b (Show config warnings on the Wear OS watch)
