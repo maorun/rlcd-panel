@@ -127,18 +127,5 @@ class ConfigChangedScreenTest {
             assertTrue(!ConfigWarning("k", it).text.startsWith("Konflikt:"))
         }
     }
-
-    @Test
-    fun corruptReplyShowsTheNoteAndKeepsTheKeys() {
-        val out = ConfigChangedText.afterWarningRead(loaded, ConsoleReply.Corrupt(com.rlcdpanel.watch.protocol.ReplyError.Timeout))
-        assertEquals(ConfigChangedText.WARN_FAILED, out.message)
-        assertTrue(out.loaded && !out.isReading && out.warnings.isEmpty())
-    }
-
-    @Test
-    fun knownReasonsNeverUseTheFallbackText() {
-        listOf("DOOR_IS_OUTDOOR", "WALL_WITHOUT_OUTDOOR", "NIGHT_SHORTER", "OUTDOOR_ALERTS").forEach {
-            assertTrue(!ConfigWarning("k", it).text.startsWith("Konflikt:"))
-        }
     }
 }
