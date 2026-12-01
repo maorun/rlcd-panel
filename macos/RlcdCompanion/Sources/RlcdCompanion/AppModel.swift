@@ -163,6 +163,7 @@ final class AppModel: ConsoleLinkDelegate {
     private var driftWatch = DriftWatch()
     private var stuckWatch = StuckWatch()
     private var heatWatch = HeatWatch()
+    private var resetWatch = ResetWatch()
     private var receptionWatch = ReceptionWatch()
     /// Posts one calibration age notice for each sensor above `calib_max_age_d` days (default 365, 0 is off), at most once in 30 days (`UserDefaults`).
     private let calibrationAgeWatch = CalibrationAgeWatch(store: UserDefaults.standard)
@@ -516,6 +517,18 @@ final class AppModel: ConsoleLinkDelegate {
         }
     }
 
+    /// Feeds `ResetWatch` with the `RESET` line of each `STATUS` reply and posts one notification when the abnormal count rose.
+    /// `ResetWatch` runs on each reply, so a rise read while notifications are off does not repeat later.
+    private func checkResetNotification(_ reset: ResetMetrics?) {
+        let body = resetWatch.update(reset: reset)
+        guard let body, notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "RLCD Panel Alert"
+        content.body = body
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "rlcd_panel_reset", content: content, trigger: nil))
+    }
+
     /// Feeds `StuckWatch` with the `stuck=` mask of each `STATUS` reply and posts one notification for each rising bit.
     private func checkStuckNotifications(_ latch: LatchMetrics?) {
         let tiles = stuckWatch.update(mask: latch?.stuck)
@@ -658,6 +671,7 @@ final class AppModel: ConsoleLinkDelegate {
         driftWatch = DriftWatch()
         stuckWatch = StuckWatch()
         heatWatch = HeatWatch()
+        resetWatch = ResetWatch()
         receptionWatch = ReceptionWatch()
         config = nil
         help = nil; helpLoaded = false
@@ -2305,6 +2319,7 @@ final class AppModel: ConsoleLinkDelegate {
                 checkStuckNotifications(diagnostics?.latch)
                 checkHeatNotifications(diagnostics?.latch)
                 checkReceptionNotifications(diagnostics?.latch)
+                checkResetNotification(diagnostics?.reset)
             case let (.version, .frame(lines)):
                 version = nil
                 version = try VersionReply.parse(lines: lines)

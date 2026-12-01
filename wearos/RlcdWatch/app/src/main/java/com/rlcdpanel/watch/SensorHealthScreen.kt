@@ -307,6 +307,7 @@ object SensorHealthText {
 fun SensorHealthScreen(
     state: SensorHealthState,
     onRead: () -> Unit,
+    resetNotice: String? = null,
     onSetMute: (Boolean) -> Unit = {},
     onOpenEvents: () -> Unit = {},
     onOpenWeek: () -> Unit = {},
@@ -815,6 +816,17 @@ fun SensorHealthScreen(
                                 fontSize = 10.sp,
                                 color = Color(0xFFB0BEC5),
                                 textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    resetNotice?.let { notice ->
+                        item {
+                            Text(
+                                text = "${SensorHealthText.WARNING} $notice",
+                                fontSize = 10.sp,
+                                color = Color(0xFFFFB74D),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
                             )
                         }
                     }
