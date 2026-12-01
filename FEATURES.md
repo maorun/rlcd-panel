@@ -4940,3 +4940,13 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - The firmware does not send the field yet. The apps show nothing until it does.
 - `StatusReply.kt` is equal in the phone and the watch except the `package` line.
 - Tests: `StatusReplyTest.parsesCalibrationDueMask` and `SensorHealthTextTest.calibrationDueMark` (phone and watch).
+
+## Unit tests for shared protocol files without tests
+
+- **Code:** `wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/protocol/`, `android/RlcdPhone/app/src/test/java/com/rlcdpanel/phone/protocol/`
+- `scripts/check-protocol-sync.sh` keeps the shared protocol files equal. Some of these files had tests in one app only. Both apps now test each shared file.
+- The watch gets `ConfigBackupTest.kt`, `ConfigBackupReplyTest.kt`, `SensorHealthTest.kt` and `EventCsvTest.kt`. They are copies of the phone tests. Only the package name differs. `ConfigBackupReplyTest.kt` has no `dialogTextKeepsTheOldTextWithoutRows`, because only the phone has `undoDialogText`.
+- The phone gets `RtcTrimReplyTest.kt` and `SignalMeterTest.kt`. They are copies of the watch tests, except for the removal stated below.
+- The phone `RtcTrimReplyTest.kt` has no test of `SensorHealthText.trimResult` and `SensorHealthText.canTrim`. The phone `SensorHealthText` has a different signature, and `SensorHealthTextTest` covers it.
+- No production code changes.
+- Tests: the six new test classes. `gradle testDebugUnitTest` runs them in CI. This host has no Android SDK.
