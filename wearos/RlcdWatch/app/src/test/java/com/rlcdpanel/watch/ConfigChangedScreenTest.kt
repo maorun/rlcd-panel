@@ -127,5 +127,4 @@ class ConfigChangedScreenTest {
             assertTrue(!ConfigWarning("k", it).text.startsWith("Konflikt:"))
         }
     }
-    }
 }
