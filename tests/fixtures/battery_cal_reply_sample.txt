@@ -1,0 +1,3 @@
+BATTERY CAL measured=3700 panel=3650 offset=10
+battery_offset_mv=60
+CRC32 6d7c0853

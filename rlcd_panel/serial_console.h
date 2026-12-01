@@ -41,14 +41,14 @@ private:
   uint32_t crc_ = 0xFFFFFFFFU;
 };
 
-enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE, CONFIG_RESTORE, CONFIG_BACKUP, SLOT_ADOPT };
+enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE, CONFIG_RESTORE, CONFIG_BACKUP, SLOT_ADOPT, BATTERY_CAL };
 
 enum class SerialParseStatus : uint8_t {
   OK = 0,
   EMPTY,    // blank line: ignored without a reply
   UNKNOWN,  // unknown command, extra argument or non-printable byte
   TOO_LONG, // line above MAX_LINE_SIZE
-  BAD_ARG,  // CONFIG CHANGED with extra text (CHANGEDX, CHANGED 1); DAYS with 0, above 31, a leading zero, a non-digit, no number or extra text; CONFIG <key> with extra text; CALIB without a reference, with a reference above 10 or with extra text; BEEP and ACK without a bit, above 7 or with extra text; TIME with an argument other than SET, TIME SET with a bad format or date or a year outside 2025 to 2099; EVENTS with a number outside 1 to 32, a leading zero, a non-digit or extra text; PATTERN without a digit, above 2, negative or with extra text; SCAN with extra text; MUTE without a digit, above 1 or with extra text; SNOOZE without a number, above 720, with a non-digit, a sign or extra text; SLOT CLEAR without a slot number, with a number outside 1 to 10 or with extra text; SLOT SWAP without two different slot numbers 1 to 10 or with extra text; SLOT REPLACE without a slot number 1 to 10 and one MAC of the form AA:BB:CC:DD:EE:FF (not all zero), with a leading zero, a second space or extra text; SCREEN, HELP and IDENTIFY with extra text; VERIFY without a name or with a name that DUMP rejects (a path, a wrong pattern, a second word); NTP SYNC with extra text; FRSI without a room number 0 to 10 and a different wall slot 1 to 10, with a window outside 3 to 24, a leading zero, a non-digit or extra text; SELFTEST with extra text; RECEPTION and ALERTS with extra text; TODAY with a sensor above 10, a leading zero, a non-digit or extra text; SPREAD with a number outside 6 to 24, a leading zero, a non-digit or extra text; TAIL without a number, with a number outside 1 to 72, with a leading zero, a non-digit or extra text; HISTORY with a sensor above 10, a non-digit or extra text; SALT without a reference, with a reference above 10, with a salt other than MGCL2 or with extra text
+  BAD_ARG,  // CONFIG CHANGED with extra text (CHANGEDX, CHANGED 1); DAYS with 0, above 31, a leading zero, a non-digit, no number or extra text; CONFIG <key> with extra text; CALIB without a reference, with a reference above 10 or with extra text; BEEP and ACK without a bit, above 7 or with extra text; TIME with an argument other than SET, TIME SET with a bad format or date or a year outside 2025 to 2099; EVENTS with a number outside 1 to 32, a leading zero, a non-digit or extra text; PATTERN without a digit, above 2, negative or with extra text; SCAN with extra text; MUTE without a digit, above 1 or with extra text; SNOOZE without a number, above 720, with a non-digit, a sign or extra text; SLOT CLEAR without a slot number, with a number outside 1 to 10 or with extra text; SLOT SWAP without two different slot numbers 1 to 10 or with extra text; SLOT REPLACE without a slot number 1 to 10 and one MAC of the form AA:BB:CC:DD:EE:FF (not all zero), with a leading zero, a second space or extra text; SCREEN, HELP and IDENTIFY with extra text; VERIFY without a name or with a name that DUMP rejects (a path, a wrong pattern, a second word); NTP SYNC with extra text; FRSI without a room number 0 to 10 and a different wall slot 1 to 10, with a window outside 3 to 24, a leading zero, a non-digit or extra text; SELFTEST with extra text; RECEPTION and ALERTS with extra text; TODAY with a sensor above 10, a leading zero, a non-digit or extra text; SPREAD with a number outside 6 to 24, a leading zero, a non-digit or extra text; TAIL without a number, with a number outside 1 to 72, with a leading zero, a non-digit or extra text; HISTORY with a sensor above 10, a non-digit or extra text; SALT without a reference, with a reference above 10, with a salt other than MGCL2 or with extra text; BATTERY without CAL <mV>, with a value outside 2500 to 4400, a leading zero, a non-digit or extra text
   BAD_KEY,   // SET without a key of DeviceConfigParser::KEYS (also a missing '='); CONFIG <key> with an unknown key
   BAD_VALUE, // SET with a value that the DeviceConfigParser rules reject
   BAD_NAME, // DUMP without a name, or a name that is not climate_v5_YYYYMM.csv, climate_v4_YYYYMM.csv, climate_v3_YYYYMM.csv, climate_v2_YYYYMM.csv, daily_v1_YYYY.csv to daily_v7_YYYY.csv or events_v1_YYYY.csv
@@ -62,6 +62,7 @@ struct SerialCommand {
   char file[SdLogCodec::LOG_NAME_SIZE] = {0};
   uint8_t reference = 0; // CALIB and SALT: 0 onboard, 1 to 10 a slot; BEEP and ACK: alert bit number 0 to 7; PATTERN: pattern number 0 to 2; MUTE: 0 or 1; SNOOZE: minutes 0 to 720 (uint16 in `minutes`); SLOT CLEAR: slot number 1 to 10
   uint16_t minutes = 0; // SNOOZE: length in minutes 0 to 720
+  uint16_t millivolts = 0; // BATTERY CAL: measured cell voltage 2500 to 4400 mV
   uint8_t frsi_hours = 0; // FRSI: sample window H 3 to 24 (6 without the argument)
   uint8_t reference_b = 0; // SLOT SWAP: second slot number 1 to 10; FRSI: wall slot 1 to 10 (`reference` holds the first, the room sensor 0 to 10)
   bool week_one = false; // WEEK: true for "WEEK <N>"; `reference` then holds the sensor 0 to 10
@@ -142,6 +143,7 @@ struct SerialCommandRules {
       {"CALIB AGE", "CALIB AGE", SerialCommandKind::CALIB_AGE, false, 1, false, false},
       {"CONFIG RESTORE", "CONFIG RESTORE", SerialCommandKind::CONFIG_RESTORE, false, 2, true, true},
       {"CONFIG BACKUP", "CONFIG BACKUP", SerialCommandKind::CONFIG_BACKUP, false, 1, false, true},
+      {"BATTERY CAL", "BATTERY CAL 3700", SerialCommandKind::BATTERY_CAL, false, 1, false, false},
   };
   static constexpr size_t COUNT = sizeof(ROWS) / sizeof(ROWS[0]);
 
@@ -859,6 +861,32 @@ public:
       }
       out.kind = SerialCommandKind::CALIB;
       out.reference = static_cast<uint8_t>(ref);
+      return SerialParseStatus::OK;
+    }
+    if (matches(line, cmd_len, "BATTERY")) {
+      // exactly "BATTERY CAL <mV>", mV 2500 to 4400 without a leading zero
+      static const char prefix[] = "BATTERY CAL ";
+      const size_t prefix_len = sizeof(prefix) - 1;
+      if (len <= prefix_len || memcmp(line, prefix, prefix_len) != 0) {
+        return SerialParseStatus::BAD_ARG;
+      }
+      const size_t digits = len - prefix_len;
+      if (digits != 4 || line[prefix_len] == '0') {
+        return SerialParseStatus::BAD_ARG;
+      }
+      uint16_t value = 0;
+      for (size_t i = 0; i < digits; ++i) {
+        const char d = line[prefix_len + i];
+        if (d < '0' || d > '9') {
+          return SerialParseStatus::BAD_ARG;
+        }
+        value = static_cast<uint16_t>(value * 10 + static_cast<uint16_t>(d - '0'));
+      }
+      if (value < 2500 || value > 4400) {
+        return SerialParseStatus::BAD_ARG;
+      }
+      out.kind = SerialCommandKind::BATTERY_CAL;
+      out.millivolts = value;
       return SerialParseStatus::OK;
     }
     if (matches(line, cmd_len, "SALT")) {
@@ -3086,6 +3114,37 @@ public:
     send(sink, line);
   }
 
+  // BATTERY CAL <mV>: compares the cell voltage that the user measured (`measured_mv`, 2500 to 4400) with the panel value
+  // `panel_mv` (BatteryMonitor::readAveraged with the active `offset_mv`). Reply: BATTERY CAL measured=<mV> panel=<mV>
+  // offset=<N>, the proposal line battery_offset_mv=<N> (the active offset plus measured minus panel, clamped to
+  // -300 to 300) and the CRC32 line. `panel_valid` false (no cell, reading at or below 0.5 V) gives `ERR NO_BATTERY`
+  // and no proposal. No config change, no card access, no state change. A short write ends the reply without a CRC32 line.
+  static void showBatteryCal(Sink& sink, uint16_t measured_mv, int32_t panel_mv, int16_t offset_mv, bool panel_valid = true) {
+    if (!panel_valid) {
+      send(sink, "ERR NO_BATTERY\n");
+      return;
+    }
+    int32_t proposal = static_cast<int32_t>(offset_mv) + static_cast<int32_t>(measured_mv) - panel_mv;
+    if (proposal < DeviceConfig::MIN_BATTERY_OFFSET_MV) {
+      proposal = DeviceConfig::MIN_BATTERY_OFFSET_MV;
+    } else if (proposal > DeviceConfig::MAX_BATTERY_OFFSET_MV) {
+      proposal = DeviceConfig::MAX_BATTERY_OFFSET_MV;
+    }
+    char text[128];
+    snprintf(text, sizeof(text), "BATTERY CAL measured=%u panel=%ld offset=%d\nbattery_offset_mv=%ld\n",
+             static_cast<unsigned>(measured_mv), static_cast<long>(panel_mv), static_cast<int>(offset_mv),
+             static_cast<long>(proposal));
+    const size_t len = strlen(text);
+    if (!put(sink, reinterpret_cast<const uint8_t*>(text), len)) {
+      return;
+    }
+    SerialCrc32 crc;
+    crc.update(reinterpret_cast<const uint8_t*>(text), len);
+    char line[24];
+    snprintf(line, sizeof(line), "CRC32 %08lx\n", static_cast<unsigned long>(crc.value()));
+    send(sink, line);
+  }
+
   // CALIB AGE: BEGIN CALIB AGE, the header sensor,name,date,days, one row for each sensor 0 to 10 (0 onboard, 1 to 10 a slot),
   // the CRC32 line. name is the configured sensor name (empty for none), date is YYYY-MM-DD of the last successful SET of an
   // offset or gain key of the sensor (CalibrationAge), days the whole days from that date to `now`. An unknown date (no stamp,
@@ -4721,7 +4780,8 @@ public:
         command.kind == SerialCommandKind::DAYS || command.kind == SerialCommandKind::RECEPTION ||
         command.kind == SerialCommandKind::ALERTS || command.kind == SerialCommandKind::HELP ||
         command.kind == SerialCommandKind::REBOOT || command.kind == SerialCommandKind::CALIB_AGE ||
-        command.kind == SerialCommandKind::CONFIG_RESTORE || command.kind == SerialCommandKind::CONFIG_BACKUP) {
+        command.kind == SerialCommandKind::CONFIG_RESTORE || command.kind == SerialCommandKind::CONFIG_BACKUP ||
+        command.kind == SerialCommandKind::BATTERY_CAL) {
       return;
     }
     if (!storage.mount()) {
@@ -4770,6 +4830,7 @@ public:
       case SerialCommandKind::CALIB_AGE:
       case SerialCommandKind::CONFIG_RESTORE:
       case SerialCommandKind::CONFIG_BACKUP:
+      case SerialCommandKind::BATTERY_CAL:
       case SerialCommandKind::VERSION:
       case SerialCommandKind::SET:
       case SerialCommandKind::SET_BEGIN:

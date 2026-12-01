@@ -4969,3 +4969,12 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - `ConfigChangedScreen` shows one card for each warning above the changed keys, in reply order. A card has the key and the text of the config editor for `DOOR_IS_OUTDOOR`, `WALL_WITHOUT_OUTDOOR`, `NIGHT_SHORTER` and `OUTDOOR_ALERTS`.
 - An unknown reason shows the raw reason. An empty list shows no card. The screen shows at most 8 cards and drops equal warnings.
 - Tests: `ConfigChangedScreenTest` (each known reason, an unknown reason, an empty list, the card limit, `tests/fixtures/config_reply_warn_sample.txt`).
+
+## Console command BATTERY CAL
+
+- `BATTERY CAL <mV>` helps the user to set `battery_offset_mv`. The user measures the cell voltage with a multimeter (2500 to 4400 mV, no leading zero) and sends the value.
+- The firmware reads the cell with `BatteryMonitor::readAveraged` and the active `battery_offset_mv`. The reply is `BATTERY CAL measured=<mV> panel=<mV> offset=<N>`, the proposal line `battery_offset_mv=<N>` and the `CRC32` line.
+- The proposal is the active offset plus the measured value minus the panel value. The firmware clamps it to -300 to 300.
+- `ERR BAD_ARG` answers a value outside the range, a leading zero, a non-digit and extra text. `ERR NO_BATTERY` answers an invalid reading (no cell).
+- The command changes no config and uses no card. It runs on USB and on BLE at each `ble_console` level. `SerialCommandRules` row: `ble` 1, `write` 0, `card` 0.
+- Tests: `testSerialBatteryCal` (parser, proposal, both clamps, active offset, `HELP` row, BLE gate) and the fixture `tests/fixtures/battery_cal_reply_sample.txt`.

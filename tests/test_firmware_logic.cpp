@@ -17716,7 +17716,7 @@ void testSerialHelpGateClosedWithoutRow() {
   assert(none.kind == SerialCommandKind::NONE);
   assert(std::string(BleConsoleBridge::gate(none, 1)).empty());
   SerialCommand unknown;
-  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::SLOT_ADOPT) + 1); // a kind without a row
+  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::BATTERY_CAL) + 1); // a kind without a row
   assert(SerialCommandRules::find(unknown) == nullptr);
   for (uint8_t level = 0; level < 3; ++level) {
     assert(std::string(BleConsoleBridge::gate(unknown, level)) == "ERR NOT_OVER_BLE\n");
@@ -17782,6 +17782,82 @@ void testSerialHelpReply() {
     }
     assert(action == BleConsoleBridge::Action::RUN && command.kind == SerialCommandKind::HELP);
   }
+}
+
+// ---- Console command BATTERY CAL ----
+void testSerialBatteryCal() {
+  SerialCommand cmd;
+  assert(parseText("BATTERY CAL 3700", cmd) == SerialParseStatus::OK);
+  assert(cmd.kind == SerialCommandKind::BATTERY_CAL && cmd.millivolts == 3700);
+  assert(parseText("BATTERY CAL 2500", cmd) == SerialParseStatus::OK && cmd.millivolts == 2500);
+  assert(parseText("BATTERY CAL 4400", cmd) == SerialParseStatus::OK && cmd.millivolts == 4400);
+  for (const char* bad : {"BATTERY CAL 2499", "BATTERY CAL 4401", "BATTERY CAL 03700", "BATTERY CAL 0999", "BATTERY CAL 37a0",
+                          "BATTERY CAL 370", "BATTERY CAL 37000", "BATTERY CAL 3700 1", "BATTERY CAL 3700 ", "BATTERY CAL",
+                          "BATTERY CAL ", "BATTERY", "BATTERY 3700", "BATTERY CALX 3700", "BATTERY CAL -370", "BATTERY CAL +370"}) {
+    assert(parseText(bad, cmd) == SerialParseStatus::BAD_ARG);
+  }
+  // proposal: active offset plus measured minus panel
+  FakeSink sink;
+  TestRunner::showBatteryCal(sink, 3700, 3650, 10);
+  const size_t crc_at = sink.out.rfind("CRC32 ");
+  assert(crc_at != std::string::npos);
+  const std::string body = sink.out.substr(0, crc_at);
+  assert(body == "BATTERY CAL measured=3700 panel=3650 offset=10\nbattery_offset_mv=60\n");
+  assert(sink.out == body + historyCrcLine(body) + "\n");
+  std::string here = __FILE__;
+  const size_t cut = here.rfind("tests/");
+  const std::string root = cut == std::string::npos ? std::string() : here.substr(0, cut);
+  std::ifstream in(root + "tests/fixtures/battery_cal_reply_sample.txt");
+  assert(in.good());
+  const std::string fixture((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  assert(sink.out == fixture);
+  // exact reply bytes: a negative proposal, both clamps, the exact limit
+  const auto exact = [](uint16_t measured, int32_t panel, int16_t offset, const char* expected_body) {
+    FakeSink s;
+    TestRunner::showBatteryCal(s, measured, panel, offset);
+    const std::string expected(expected_body);
+    assert(s.out == expected + historyCrcLine(expected) + "\n");
+  };
+  exact(3600, 3650, 0, "BATTERY CAL measured=3600 panel=3650 offset=0\nbattery_offset_mv=-50\n");
+  exact(2500, 4400, -100, "BATTERY CAL measured=2500 panel=4400 offset=-100\nbattery_offset_mv=-300\n");
+  exact(4400, 2500, 100, "BATTERY CAL measured=4400 panel=2500 offset=100\nbattery_offset_mv=300\n");
+  exact(3700, 3500, 100, "BATTERY CAL measured=3700 panel=3500 offset=100\nbattery_offset_mv=300\n");
+  // no cell: an error reply and no proposal line
+  FakeSink nocell;
+  TestRunner::showBatteryCal(nocell, 3700, 0, 0, false);
+  assert(nocell.out == "ERR NO_BATTERY\n");
+  // a short write ends the reply without a CRC32 line
+  for (size_t limit = 0; limit < crc_at; ++limit) {
+    FakeSink cut_sink;
+    cut_sink.limit = limit;
+    TestRunner::showBatteryCal(cut_sink, 3700, 3650, 10);
+    assert(cut_sink.out.find("CRC32") == std::string::npos);
+  }
+  // HELP row and BLE gate: each ble_console level, no write, no card
+  const SerialCommandRule* rule = SerialCommandRules::find(cmd = [] { SerialCommand c; c.kind = SerialCommandKind::BATTERY_CAL; return c; }());
+  assert(rule != nullptr && rule->ble == 1 && !rule->write && !rule->card);
+  FakeSink help;
+  TestRunner::showHelp(help);
+  assert(help.out.find("\nBATTERY CAL,1,1,0,0\n") != std::string::npos);
+  for (uint8_t level = 1; level < 3; ++level) {
+    BleConsoleBridge bridge;
+    bridge.setLevel(level);
+    assert(bridge.onConnect());
+    SerialCommand command;
+    const char* reply = "";
+    BleConsoleBridge::Action action = BleConsoleBridge::Action::NONE;
+    for (const char c : std::string("BATTERY CAL 3700\n")) {
+      action = bridge.feed(static_cast<uint8_t>(c), command, reply);
+    }
+    assert(action == BleConsoleBridge::Action::RUN && command.kind == SerialCommandKind::BATTERY_CAL);
+  }
+  // execute() ignores it: no card access
+  FakeConsoleStorage storage;
+  FakeSink ignored;
+  SerialCommand run;
+  assert(parseText("BATTERY CAL 3700", run) == SerialParseStatus::OK);
+  TestRunner::execute(storage, ignored, run);
+  assert(ignored.out.empty() && storage.mounts == 0);
 }
 
 // ---- Console command VERIFY ----
@@ -33835,6 +33911,7 @@ int main() {
   testSerialHelpTableMatchesParser();
   testSerialHelpGateClosedWithoutRow();
   testSerialHelpReply();
+  testSerialBatteryCal();
   testSerialVerifyParser();
   testSerialVerifyGoodFile();
   testSerialVerifyBadRows();
