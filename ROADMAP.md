@@ -19,46 +19,11 @@ Do the work in priority order, unless the maintainer gives a different order.
 - Priority 1 holds the most critical user-facing enhancements and core hardware integrations.
 - Do not record review findings in this file. Name them in the review report and in the pull request description.
 
-## Priority 1: Sensor Setup and Calibration (Score 34–40)
+## Priority 1: (Score 34–40)
 
-- [x] Console command SLOT ADOPT for the nearest rejected sensor
-  Area: feature, firmware, console
-  Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialConsoleRunner::replaceSlot`, `SerialCommandRules`), rlcd_panel/switchbot_ble.h (`RejectLog`), tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/slot_adopt_reply_sample.txt
-  Goal: A new sensor must go into a slot without a typed MAC. Add `SLOT ADOPT <N>` (N 1 to 10, no leading zero). Select the `RejectLog` entry with the strongest RSSI and the reason `UNASSIGNED`, `FULL` or `WEAK`. Require at least -70 dBm and a gap of 10 dB or more to the second entry. Write the MAC through the `SLOT REPLACE` path and reply `OK SLOT ADOPT <N> <MAC> <RSSI>`. Reply `ERR NO_CANDIDATE` without a valid entry and `ERR AMBIGUOUS` for a gap below 10 dB. Keep the `SLOT REPLACE` errors. Add a `SerialCommandRules` row with `ble` 2, `write` 1 and `card` 1.
-  Test: Add host tests for the selection, -71 dBm, a gap of 9 dB, a `JUMP` or `DISABLED` entry, an empty log, a duplicate MAC, a bad argument and the `HELP` row. Run the host unit tests and `arduino-cli compile rlcd_panel`.
-  Rank: Score 35/40 (Use 5, Setup 10, Harmony 10, Safety 10, Effort M)
+## Priority 2: (Score 28–33)
 
-## Priority 2: Configuration and Control (Score 28–33)
-
-- [x] Heat tile notification in the macOS and Android apps
-  Area: feature, macos, android
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/HeatWatch.swift, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/HeatWatch.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt
-  Goal: The apps parse the `LATCH` field `heat=`, but no app sends a notice. Add `HeatWatch` with the edge rules of `DryWatch`. Post one notification `Heat: <name>` for each rising bit after a `STATUS` read. Post nothing for the first read after the app start and for a missing field. Use the sensor names of `DeviceConfig::nameForMac` from the `STATUS` reply.
-  Test: Add unit tests for a rising bit, a falling bit, an equal mask, the first read and a missing field in both apps. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
-  Rank: Score 30/40 (Use 7, Setup 4, Harmony 9, Safety 10, Effort S)
-
-- [x] Calibration due badge on the dashboard tiles
-  Area: feature, firmware, calibration, display
-  Location: rlcd_panel/serial_console.h (`CalibrationAge`, `SerialStatusSnapshot`), rlcd_panel/power_manager.h (`PersistentState`, `STATE_VERSION`), rlcd_panel/dashboard_view.h (`SystemInfo`, `DashboardView::render`), rlcd_panel/rlcd_panel.ino, tools/preview_scenes.h, tests/test_firmware_logic.cpp
-  Goal: The panel shows the calibration age only in the diagnostics view. Add `PersistentState::calib_due` (2 bytes just before the checksum, bit 0 onboard, bits 1 to 10 slots). Set a bit when the NVS date of a sensor with a reading is older than `calib_max_age_d`. Calculate the mask at each hourly write and after each calibration stamp, not on each render. Clear it for limit 0, an untrusted RTC time and an unknown date. Draw the inverted `A` badge after the `F` badge. Append ` cal=<3 hex digits>` to the `STATUS` line `LATCH`. Increase `STATE_VERSION` by one. Add `docs/display_preview_calib_due.png`.
-  Test: Add host tests for the mask at the limit and one day above, limit 0, an empty slot, an unknown date, the RTC round trip, a bit of an empty slot in the restore, the badge and the `LATCH` field. Run the host unit tests, `./scripts/generate-display-preview.sh` and `arduino-cli compile rlcd_panel`.
-  Rank: Score 29/40 (Use 5, Setup 8, Harmony 8, Safety 8, Effort M)
-
-## Priority 3: Display and Logging (Score 22–27)
-
-- [x] Heat tile vibration on the Wear OS watch
-  Area: feature, wearos
-  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/HeatWatch.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, scripts/check-protocol-sync.sh
-  Goal: Needs "Heat tile notification in the macOS and Android apps". Copy `HeatWatch.kt` of the phone to the watch and add it to the protocol sync list. After each `STATUS` read, post `Heat: <name>` and vibrate once for each rising bit of `heat=`. Use the heat pattern of `AlertVibration`.
-  Test: Add unit tests for a rising bit, an equal mask and a missing field. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch` and `./scripts/check-protocol-sync.sh`.
-  Rank: Score 27/40 (Use 6, Setup 3, Harmony 8, Safety 10, Effort S)
-
-- [x] Calibration due mask in the macOS sensor health table
-  Area: feature, macos, calibration
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Diagnostics.swift (`LatchMetrics`), macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/SensorHealth.swift
-  Goal: Needs "Calibration due badge on the dashboard tiles". Parse ` cal=<3 hex digits>` of the `STATUS` line `LATCH` (`nil` for a missing field, `ParseError.badLine` for a bad value). Show `Calibration due` with a warning symbol in each `Sensor health` row with a set bit. The table then needs no `CALIB AGE` read.
-  Test: Add parser tests for a set bit, `000`, a missing field and a bad value, and a row test for the text. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
-  Rank: Score 26/40 (Use 4, Setup 7, Harmony 6, Safety 9, Effort S)
+## Priority 3: (Score 22–27)
 
 ## Rules for ranking
 
