@@ -102,6 +102,7 @@ import com.rlcdpanel.watch.protocol.WallText
 import com.rlcdpanel.watch.protocol.WallWatch
 import com.rlcdpanel.watch.protocol.DriftWatch
 import com.rlcdpanel.watch.protocol.HeatWatch
+import com.rlcdpanel.watch.protocol.ResetWatch
 import com.rlcdpanel.watch.protocol.StuckWatch
 import com.rlcdpanel.watch.protocol.DryWatch
 import com.rlcdpanel.watch.protocol.ReceptionWatch
@@ -152,6 +153,8 @@ class MainActivity : ComponentActivity() {
     private val driftWatch = DriftWatch()
     private val stuckWatch = StuckWatch()
     private val heatWatch = HeatWatch()
+    private val resetWatch = ResetWatch()
+    private var resetNotice by mutableStateOf<String?>(null)
     private val dryWatch = DryWatch()
     private val calibAgeDue: CalibrationAgeDue by lazy {
         val store = getSharedPreferences(CalibrationAgeDue.PREFS_NAME, Context.MODE_PRIVATE)
@@ -775,6 +778,7 @@ onApply = { applySpread(it) }
                 }
                 SensorHealthScreen(
                     state = healthState,
+                    resetNotice = resetNotice,
                     onRead = { readSensorHealth() },
                     onSetMute = { setMute(it) },
                     onOpenEvents = { showEvents = true },
@@ -2959,6 +2963,7 @@ onApply = { applySpread(it) }
         runCatching { checkStuckNotifications(status) }
         runCatching { checkHeatNotifications(status) }
         runCatching { checkDryNotifications(status) }
+        runCatching { checkResetNotice(status) }
         return status
     }
 
@@ -3055,6 +3060,16 @@ onApply = { applySpread(it) }
             )
         }
         vibrateAlert(AlertMask.HEAT)
+    }
+
+    /**
+     * Shows the notice text in the sensor health screen and vibrates once when the abnormal reset count rose.
+     * The next `STATUS` read without a rise clears the text.
+     */
+    private fun checkResetNotice(status: StatusReply) {
+        val message = resetWatch.update(status.reset)
+        resetNotice = message
+        if (message != null) vibrateNotice()
     }
 
     /** Posts one notification with a short vibration for each `dry` bit of `LATCH` that rose since the previous read. */

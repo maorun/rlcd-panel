@@ -86,6 +86,7 @@ import com.rlcdpanel.phone.protocol.TelemetryHistory
 import com.rlcdpanel.phone.protocol.DriftWatch
 import com.rlcdpanel.phone.protocol.StuckWatch
 import com.rlcdpanel.phone.protocol.HeatWatch
+import com.rlcdpanel.phone.protocol.ResetWatch
 import com.rlcdpanel.phone.protocol.DryWatch
 import com.rlcdpanel.phone.protocol.WallText
 import com.rlcdpanel.phone.protocol.DiagnosticsReport
@@ -157,6 +158,7 @@ class MainActivity : ComponentActivity() {
     private val driftWatch = DriftWatch()
     private val stuckWatch = StuckWatch()
     private val heatWatch = HeatWatch()
+    private val resetWatch = ResetWatch()
     private val dryWatch = DryWatch()
     private val receptionNotice = ReceptionNotice()
     private var panelConfigBase by mutableStateOf(PanelConfig())
@@ -1703,6 +1705,7 @@ class MainActivity : ComponentActivity() {
             checkDriftNotifications(status)
             checkStuckNotifications(status)
             checkHeatNotifications(status)
+            checkResetNotification(status)
             checkDryNotifications(status)
             checkReceptionNotifications(status)
             chimeState.copy(
@@ -2592,6 +2595,7 @@ class MainActivity : ComponentActivity() {
                 checkDriftNotifications(status)
                 checkStuckNotifications(status)
                 checkHeatNotifications(status)
+                checkResetNotification(status)
                 checkDryNotifications(status)
                 checkReceptionNotifications(status)
                 val limit = panelConfig.values["sensor_battery_limit_pct"]?.toDoubleOrNull()
@@ -2851,6 +2855,16 @@ class MainActivity : ComponentActivity() {
                 notificationId = HeatWatch.notificationId(tileIndex)
             )
         }
+    }
+
+    /** Posts one notification when the abnormal reset count of the `RESET` line rose since the previous `STATUS` read. */
+    private fun checkResetNotification(status: StatusReply) {
+        val message = resetWatch.update(status.reset) ?: return
+        postVentilationNotification(
+            title = "RLCD Alarm",
+            message = message,
+            notificationId = ResetWatch.NOTIFICATION_ID
+        )
     }
 
     /** Posts one notification for each frozen reading bit of `LATCH` that rose since the previous `STATUS` read. */

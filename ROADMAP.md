@@ -30,13 +30,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: (Score 28–33)
 
-- [ ] Abnormal reset notice in the three apps
-  Area: feature, macos, android, wearos
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/ResetWatch.swift, macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ResetWatch.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/MainActivity.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ResetWatch.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt, scripts/check-protocol-sync.sh
-  Goal: The apps show the `RESET` line, but a crash of the panel stays hidden. Add `ResetWatch` with the edge rules of `HeatWatch`. Report one notice when the `abnormal=` count of a `STATUS` read is higher than the count of the read before. Use the text `Panel restarted after <reason>`. Report nothing for the first read after the app start, for `abnormal=--`, for an equal count and for a missing line. Post a notification on macOS and Android. Vibrate once and show the text in the Wear OS sensor health screen. Add `ResetWatch.kt` to the shared files of `scripts/check-protocol-sync.sh`.
-  Test: Add unit tests for a higher count, an equal count, a lower count, the first read, `--` and a missing line in the three apps. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
-  Rank: Score 33/40 (Use 6, Setup 8, Harmony 9, Safety 10, Effort M)
-
 - [ ] Battery voltage calibration in the macOS and Android apps
   Area: feature, macos, android, calibration
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/Calibration.swift, macos/RlcdCompanion/Sources/RlcdCompanion/CalibrationView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/BatteryCalReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/CalibrationScreen.kt, tests/fixtures/battery_cal_reply_sample.txt

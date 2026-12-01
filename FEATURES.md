@@ -4950,3 +4950,14 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - The phone `RtcTrimReplyTest.kt` has no test of `SensorHealthText.trimResult` and `SensorHealthText.canTrim`. The phone `SensorHealthText` has a different signature, and `SensorHealthTextTest` covers it.
 - No production code changes.
 - Tests: the six new test classes. `gradle testDebugUnitTest` runs them in CI. This host has no Android SDK.
+
+## Abnormal reset notice in the three apps
+
+- **Code:** `macos/RlcdCompanion/Sources/RlcdProtocol/ResetWatch.swift`, `AppModel.swift`, `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ResetWatch.kt`, `MainActivity.kt`, `wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ResetWatch.kt`, `MainActivity.kt`, `SensorHealthScreen.kt`
+- `ResetWatch.update` reads the `RESET` line of each `STATUS` reply. It gives the text `Panel restarted after <reason>` when the `abnormal=` count is higher than the count of the read before.
+- It gives no text for the first read after the app start, for an equal count, for a lower count, for `abnormal=--` and for a missing line. A lower count becomes the new stored count. `abnormal=--` and a missing line keep the stored count.
+- macOS and Android post one notification for each rise. The Android notification ID is `ResetWatch.NOTIFICATION_ID` (2800).
+- The Wear OS app vibrates once and shows the text with a warning mark in the sensor health screen. The next `STATUS` read without a rise clears the text.
+- `ResetWatch.kt` is equal in the phone and the watch except the `package` line. `scripts/check-protocol-sync.sh` checks it.
+- The text names the reason of the newest read. After an abnormal reset and a normal reset between two reads, the reason can be `SW`.
+- Tests: `ResetWatchTests` (macOS), `ResetWatchTest` (phone and watch).
