@@ -1648,6 +1648,11 @@ void setup() {
       }
       CalibDateStore age_dates;
       Runner::showCalibAge(sink, g_state.config, age_dates, age_now);
+    } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::BATTERY_CAL) {
+      // One averaged ADC read answers: no card access, no config change, so the console keeps running.
+      const BatteryReading cal_reading = BatteryMonitor::readAveraged(config().battery_offset_mv);
+      const int32_t panel_mv = static_cast<int32_t>(lroundf(cal_reading.voltage_v * 1000.0f));
+      Runner::showBatteryCal(sink, command.millivolts, panel_mv, config().battery_offset_mv, cal_reading.valid);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SALT) {
       // The RTC histories answer: no card access, so the console keeps running.
       Runner::showSalt(sink, command.reference, g_state.history, g_state.config, command.salt_mgcl2);

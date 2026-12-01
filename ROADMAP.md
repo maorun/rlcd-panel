@@ -21,13 +21,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: (Score 34–40)
 
-- [ ] Console command BATTERY CAL for the battery voltage offset
-  Area: feature, firmware, console, calibration
-  Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialConsoleRunner`, `SerialCommandRules`), rlcd_panel/battery_monitor.h (`BatteryMonitor::readAveraged`), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/battery_cal_reply_sample.txt
-  Goal: The user sets `battery_offset_mv` only by a guess. Add `BATTERY CAL <mV>` (mV 2500 to 4400, no leading zero). Read the cell with `readAveraged` and the active `battery_offset_mv`. Reply `BATTERY CAL measured=<mV> panel=<mV> offset=<N>`, the proposal line `battery_offset_mv=<N>` (the active offset plus the measured value minus the panel value, clamped to -300 to 300) and the `CRC32` line. Reply `ERR BAD_ARG` for a value outside the range, a leading zero, a non-digit and extra text. Do not change the config. Add a `SerialCommandRules` row with `ble` 1, `write` 0 and `card` 0.
-  Test: Add host tests for the proposal, the clamp at -300 and 300, the active offset, 2499, 4401, a leading zero, extra text and the `HELP` row. Run the host unit tests and `arduino-cli compile rlcd_panel`.
-  Rank: Score 34/40 (Use 5, Setup 10, Harmony 9, Safety 10, Effort S)
-
 ## Priority 2: (Score 28–33)
 
 - [ ] Battery voltage calibration in the macOS and Android apps
