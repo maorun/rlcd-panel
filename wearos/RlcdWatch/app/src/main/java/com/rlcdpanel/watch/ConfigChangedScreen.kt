@@ -25,6 +25,9 @@ import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import com.rlcdpanel.watch.protocol.ConfigChangedEntry
+import com.rlcdpanel.watch.protocol.ConfigWarning
+import com.rlcdpanel.watch.protocol.ConsoleReply
+import com.rlcdpanel.watch.protocol.PanelConfig
 import com.rlcdpanel.watch.protocol.ConfigReset
 import com.rlcdpanel.watch.protocol.ConfigRestoreCommand
 
@@ -42,13 +45,44 @@ data class ConfigChangedState(
     /** True after `ERR READ_ONLY`: the reset chips stay hidden. */
     val readOnly: Boolean = false,
     /** True while the `Undo last change` confirmation shows. */
-    val confirmingRestore: Boolean = false
+    val confirmingRestore: Boolean = false,
+    /** `WARN` lines of the `CONFIG` reply; empty for an old firmware or a failed read. */
+    val warnings: List<ConfigWarning> = emptyList()
 )
 
 /** Texts of the changed-settings screen. */
 object ConfigChangedText {
     const val EMPTY = "Alle Werte Standard"
     const val COMMAND = "CONFIG CHANGED"
+    /** Command that carries the `WARN` lines. Read only, no `SET`. */
+    const val WARN_COMMAND = "CONFIG"
+
+    /** Warnings of a `CONFIG` reply; empty for an error reply or an unreadable frame. */
+    fun warningsOf(reply: ConsoleReply): List<ConfigWarning> =
+        if (reply is ConsoleReply.Frame) PanelConfig.parseConfigReply(reply.lines).warnings else emptyList()
+
+    /** Text of one warning card: the shared text of a known reason, the raw reason of an unknown one. */
+    fun warningText(warning: ConfigWarning): String =
+        if (warning.reason in KNOWN) warning.text else warning.reason.take(MAX_RAW)
+
+    /** State after the `CONFIG` read: a frame sets the warnings, any other reply keeps the keys and shows [WARN_FAILED]. */
+    fun afterWarningRead(state: ConfigChangedState, reply: ConsoleReply): ConfigChangedState =
+        if (!state.loaded) state else state.copy(
+            isReading = false,
+            warnings = warningsOf(reply),
+            message = if (reply is ConsoleReply.Frame) state.message else WARN_FAILED
+        )
+
+    /** One card text for each warning, in reply order; empty without a warning. */
+    fun warningCards(warnings: List<ConfigWarning>): List<String> =
+        warnings.distinct().take(MAX_CARDS).map { "${it.key.take(MAX_RAW)}: ${warningText(it)}" }
+
+    /** Text when the `CONFIG` read for the warnings fails. The changed keys stay usable. */
+    const val WARN_FAILED = "Warnungen nicht lesbar"
+
+    private val KNOWN = setOf("DOOR_IS_OUTDOOR", "WALL_WITHOUT_OUTDOOR", "NIGHT_SHORTER", "OUTDOOR_ALERTS")
+    private const val MAX_RAW = 80
+    private const val MAX_CARDS = 8
 }
 
 /** List of the settings that differ from the default. A reset sends one `SET` only after a confirmation. */
@@ -143,6 +177,11 @@ fun ConfigChangedScreen(
                 }
                 if (state.loaded && state.entries.isEmpty()) {
                     item { Text(ConfigChangedText.EMPTY, fontSize = 10.sp, color = Color(0xFFB0BEC5)) }
+                }
+                items(ConfigChangedText.warningCards(state.warnings)) { card ->
+                    Card(onClick = {}, modifier = Modifier.fillMaxWidth(0.95f)) {
+                        Text(card, fontSize = 10.sp, color = Color(0xFFFFB74D))
+                    }
                 }
                 items(state.entries) { entry ->
                     val plan = ConfigReset.planFor(entry)

@@ -1713,6 +1713,22 @@ onApply = { applySpread(it) }
                 }
                 else -> ConfigChangedState(message = BleConsoleClient.errorText(reply))
             }
+            if (configChangedState.loaded) startConfigWarningRead()
+        }
+    }
+
+    /**
+     * Reads `CONFIG` once for its `WARN` lines. The state keeps `isReading` until the reply ends,
+     * so no chip sends a second command. A failed read keeps the list without cards. No `SET` is sent.
+     */
+    private fun startConfigWarningRead() {
+        if (consoleClient.isRunning) {
+            configChangedState = configChangedState.copy(message = ConfigChangedText.WARN_FAILED)
+            return
+        }
+        configChangedState = configChangedState.copy(isReading = true)
+        consoleClient.send(ConfigChangedText.WARN_COMMAND) { reply ->
+            configChangedState = ConfigChangedText.afterWarningRead(configChangedState, reply)
         }
     }
 
