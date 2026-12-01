@@ -9,7 +9,7 @@ import org.junit.Test
 /** Reads `tests/fixtures/battery_cal_reply_sample.txt`, the file of the macOS tests. */
 class BatteryCalReplyTest {
 
-    private fun fixtureReply(): ConsoleReply =
+    private fun fixtureReply(): ConsoleReply? =
         ReplyAssembler().append(Fixtures.file("battery_cal_reply_sample.txt").readBytes())
 
     private fun assertBad(line: String, lines: List<String>) {
