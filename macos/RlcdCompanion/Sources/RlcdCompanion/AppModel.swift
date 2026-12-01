@@ -90,6 +90,10 @@ final class AppModel: ConsoleLinkDelegate {
     var saltSelected = true
     /// Result of `SALT N MGCL2`: the second point of the two-point calibration.
     var saltMagnesium: SaltReply?
+    /// Text of the field for the voltage that the user measured with a multimeter (mV).
+    var batteryMeasuredText = ""
+    /// Last `BATTERY CAL <mV>` reply: the panel value, the measured value and the proposal.
+    var batteryCal: BatteryCalReply?
     /// Sensors of the wall factor check and its last reply (`FRSI R W`).
     var frsiRoom = 0
     var frsiWall = 1
@@ -679,7 +683,7 @@ final class AppModel: ConsoleLinkDelegate {
         diagnostics = nil
         diagnosticsConfig = nil
         version = nil
-        spread = nil; salt = nil; saltMagnesium = nil // the results belong to the old panel; the report must not mix them
+        spread = nil; salt = nil; saltMagnesium = nil; batteryCal = nil // the results belong to the old panel; the report must not mix them
         scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
@@ -1602,6 +1606,37 @@ final class AppModel: ConsoleLinkDelegate {
         }
     }
 
+    /// The voltage field as mV, or `nil` for text that is not a whole number in the firmware range.
+    var batteryMeasuredMillivolts: Int? { BatteryCalReply.parseMillivolts(batteryMeasuredText) }
+
+    /// Config changes of the last `BATTERY CAL` proposal against the last `CONFIG` reply.
+    var batteryCalChanges: [ConfigChange] {
+        batteryCal?.changes(current: config?.values) ?? []
+    }
+
+    /// Sends `BATTERY CAL <mV>` with the voltage of the multimeter. Runs only on the user's button press; no config change.
+    func batteryCalibrate() {
+        guard consoleConnected, pendingCommand == nil, queue.isEmpty, batch == nil else { message = "Wait for the running command"; return }
+        guard let mv = batteryMeasuredMillivolts else { message = "Enter the measured voltage in mV (2500 to 4400)"; return }
+        message = nil
+        batchSummary = nil
+        batteryCal = nil
+        queue = [.batteryCal(mv)]
+        sendNext()
+    }
+
+    /// Sends `SET battery_offset_mv=<N>` through `ConfigBatch` (then `CONFIG`). Runs only on the user's button press.
+    func applyBatteryCal() {
+        let changes = batteryCalChanges
+        guard !changes.isEmpty else { message = "No change to apply"; return }
+        guard consoleConnected, pendingCommand == nil, queue.isEmpty, batch == nil else { message = "Wait for the running command"; return }
+        message = nil
+        batchSummary = nil
+        pendingCheckApply = nil
+        batch = ConfigBatch(changes: changes)
+        sendNextBatchCommand()
+    }
+
     /// Reads `SALT N MGCL2`. Runs only on the user's button press; the firmware reads the RTC copy.
     func saltMagnesiumCheck(sensor: Int) {
         guard consoleConnected, pendingCommand == nil, queue.isEmpty, batch == nil else { message = "Wait for the running command"; return }
@@ -2033,6 +2068,7 @@ final class AppModel: ConsoleLinkDelegate {
             batchSummary = b.summary
             batch = nil
             storeCalibrationCheck(applied: b)
+            if b.applied.contains(BatteryCalReply.key) { batteryCal = nil } // the proposal is applied, so the card is old
             if b.applied.contains(JumpAdvice.key) { jumpAdviceApplied = true } // any batch that changed the limit
             if rereadChangedAfterBatch, !b.configFailed {
                 rereadChangedAfterBatch = false
@@ -2249,6 +2285,10 @@ final class AppModel: ConsoleLinkDelegate {
                 if case .calib = cmd, !wasCheck { calibration = nil }
                 if case .salt = cmd, !wasCheck { salt = nil }
                 if case .saltMagnesium = cmd { saltMagnesium = nil }
+                if case .batteryCal = cmd {
+                    batteryCal = nil
+                    message = BatteryCalReply.errorMessage(text)
+                }
                 if cmd == .spreadQuick, !wasCheck {
                     spread = nil
                     if let text = ConsoleCommand.spreadQuickErrorMessage(text: text) { message = text }
@@ -2419,6 +2459,9 @@ final class AppModel: ConsoleLinkDelegate {
                 salt = nil
                 salt = parsed
                 calibrationReadLog.record(.salt, at: Date())
+            case let (.batteryCal, .frame(lines)):
+                batteryCal = nil // a reply that fails to parse must not leave the old proposal
+                batteryCal = try BatteryCalReply.parse(lines: lines)
             case let (.saltMagnesium, .frame(lines)):
                 saltMagnesium = nil
                 saltMagnesium = try SaltReply.parse(lines: lines)

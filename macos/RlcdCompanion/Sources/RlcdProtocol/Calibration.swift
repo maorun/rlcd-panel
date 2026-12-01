@@ -234,6 +234,80 @@ public struct SaltReply: Equatable, Sendable {
     private static func decimal(_ s: String?) -> Double? { CalibrationReply.decimal(s) }
 }
 
+/// Reply of `BATTERY CAL <mV>`: the cell voltage that the panel measured, the value that the user measured and the
+/// proposed `battery_offset_mv`.
+public struct BatteryCalReply: Equatable, Sendable {
+    /// The config key of the proposal.
+    public static let key = "battery_offset_mv"
+    /// Range of the argument of `BATTERY CAL` in mV (the firmware answers `ERR BAD_ARG` outside it).
+    public static let millivoltRange = 2500...4400
+
+    /// The voltage that the user measured with a multimeter.
+    public let measured: Int
+    /// The voltage that the panel reads with its active offset.
+    public let panel: Int
+    /// The active `battery_offset_mv`.
+    public let offset: Int
+    /// The `battery_offset_mv=<N>` line; only a value that `ConfigSchema.validate` accepts.
+    public let proposal: CalibrationReply.Proposal
+
+    /// Parses the lines of a `BATTERY CAL` frame (a `BEGIN` line is allowed, the `CRC32` line is checked by
+    /// `ReplyAssembler`). A bad number gives `ParseError.badLine`, a missing or invalid proposal line `ParseError.missingLine`.
+    public static func parse(lines: [String]) throws -> BatteryCalReply {
+        let body = lines.filter { !$0.hasPrefix("BEGIN ") }
+        guard let first = body.first, first.hasPrefix("BATTERY CAL ") else { throw ParseError.missingLine("BATTERY CAL") }
+        let words = first.split(separator: " ")
+        let f = CalibrationReply.fields(first)
+        guard words.count == 5, Set(f.keys) == ["measured", "panel", "offset"],
+              let measured = CalibrationReply.hours(f["measured"]), let panel = CalibrationReply.hours(f["panel"]),
+              let offset = signed(f["offset"]), Self.millivoltRange.contains(measured)
+        else { throw ParseError.badLine(first) }
+        var proposal: CalibrationReply.Proposal?
+        for line in body.dropFirst() {
+            guard let eq = line.firstIndex(of: "="), !line.contains(" ") else { continue }
+            let key = String(line[..<eq]), value = String(line[line.index(after: eq)...])
+            if key == Self.key {
+                // A leading zero, a plus sign or a repeated line is no proposal that the firmware wrote.
+                guard proposal == nil, signed(value).map({ String($0) }) == value,
+                      ConfigSchema.validate(key: key, value: value) == nil else { throw ParseError.badLine(line) }
+                proposal = CalibrationReply.Proposal(key: key, value: value)
+            }
+        }
+        guard let proposal else { throw ParseError.missingLine("battery_offset_mv") }
+        return BatteryCalReply(measured: measured, panel: panel, offset: offset, proposal: proposal)
+    }
+
+    /// The mV of a typed text, or `nil` for text that is no whole number in `millivoltRange`.
+    public static func parseMillivolts(_ text: String) -> Int? {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard t.count <= 4, let mv = CalibrationReply.hours(t), millivoltRange.contains(mv) else { return nil }
+        return mv
+    }
+
+    /// Message of an error status line of `BATTERY CAL`.
+    public static func errorMessage(_ text: String) -> String {
+        if text.hasPrefix("ERR NO_BATTERY") { return "No battery cell found" }
+        if text.hasPrefix("ERR BAD_ARG") { return "Voltage outside 2500 to 4400 mV" }
+        return "Battery calibration failed: \(text)"
+    }
+
+    /// Whole number with an optional minus sign.
+    private static func signed(_ s: String?) -> Int? {
+        guard let s, !s.isEmpty else { return nil }
+        if s.hasPrefix("-") { return CalibrationReply.hours(String(s.dropFirst())).map { -$0 } }
+        return CalibrationReply.hours(s)
+    }
+
+    /// Config change of the proposal against the active values (`current`); `nil` without a `CONFIG` reply makes the
+    /// proposal a change. A proposal that equals the active value gives no change.
+    public func changes(current: [String: String]?) -> [ConfigChange] {
+        guard let current else { return [ConfigChange(key: proposal.key, old: "", new: proposal.value)] }
+        var merged = current
+        merged[proposal.key] = proposal.value
+        return ConfigSchema.diff(old: current, new: merged)
+    }
+}
+
 /// Reply of `FRSI R W`: the temperature factor of a wall from the last 6 hourly samples of a room sensor,
 /// a wall slot and the outdoor slot.
 public struct FrsiReply: Equatable, Sendable {

@@ -47,6 +47,9 @@ import com.rlcdpanel.phone.protocol.ConfigSchema
 import com.rlcdpanel.phone.protocol.CalibrationAgeReply
 import com.rlcdpanel.phone.service.AgeNoticePrefs
 import com.rlcdpanel.phone.service.CalibrationAgeNotice
+import com.rlcdpanel.phone.protocol.BatteryCalCommand
+import com.rlcdpanel.phone.protocol.BatteryCalReply
+import com.rlcdpanel.phone.protocol.BatteryCalText
 import com.rlcdpanel.phone.protocol.CalibrationBatch
 import com.rlcdpanel.phone.protocol.CalibrationCheck
 import com.rlcdpanel.phone.protocol.CalibrationCheckRecord
@@ -451,6 +454,9 @@ class MainActivity : ComponentActivity() {
                     onWatchSalt = { magnesium -> withConsolePermission { startSaltWatch(magnesium) } },
                     onStopWatch = { stopSaltWatch(SaltProgress.StopReason.USER) },
                     onApplyTwoPoint = { withConsolePermission { applyTwoPoint() } },
+                    onBatteryMeasured = { calibState = calibState.copy(batteryMeasuredText = it.filter { c -> c.isDigit() }.take(4), batteryCal = null, message = null, isError = false) },
+                    onBatteryRead = { withConsolePermission { readBatteryCal() } },
+                    onApplyBattery = { withConsolePermission { applyBatteryCal() } },
                     onPickFrsiRoom = { calibState = calibState.copy(frsiRoom = it, frsi = null, message = null, isError = false) },
                     onPickFrsiWall = { calibState = calibState.copy(frsiWall = it, frsi = null, message = null, isError = false) },
                     onPickFrsiHours = { calibState = calibState.copy(frsiHours = it, frsi = null, message = null, isError = false) },
@@ -2121,6 +2127,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Sends `BATTERY CAL <mV>` with the typed voltage after a tap. No config change. */
+    private fun readBatteryCal() {
+        val mv = BatteryCalCommand.parseMillivolts(calibState.batteryMeasuredText) ?: return
+        stopBleScan()
+        calibState = calibState.copy(isBusy = true, isError = false, message = null, batteryCal = null)
+        consoleClient.send(BatteryCalCommand.line(mv)) { reply ->
+            calibState = when (reply) {
+                is ConsoleReply.Frame -> try {
+                    val parsed = BatteryCalReply.parse(reply.lines)
+                    // The user typed another value meanwhile: the reply belongs to the old input.
+                    if (parsed.measured != BatteryCalCommand.parseMillivolts(calibState.batteryMeasuredText)) calibState.copy(isBusy = false)
+                    else calibState.copy(isBusy = false, batteryCal = parsed)
+                } catch (e: ParseException) {
+                    calibState.copy(isBusy = false, isError = true, message = "Antwort nicht lesbar: ${e.line.take(80)}")
+                }
+                is ConsoleReply.Status -> calibState.copy(isBusy = false, isError = true, message = BatteryCalText.status(reply.line))
+                else -> calibState.copy(isBusy = false, isError = true, message = BleConsoleClient.errorText(reply))
+            }
+        }
+    }
+
+    /** Sends `SET battery_offset_mv=<N>`, then `CONFIG`, after a tap on `Apply battery offset`. */
+    private fun applyBatteryCal() {
+        val reply = calibState.batteryCal ?: return
+        val changes = reply.changes(panelConfig.values)
+        if (changes.isEmpty()) return
+        runBatch(changes, clearReply = false)
+    }
+
     /** Sends `FRSI R W` (with the window `H` unless it is 6) after a tap. */
     private fun readFrsi() {
         val room = calibState.frsiRoom
@@ -2314,7 +2349,8 @@ class MainActivity : ComponentActivity() {
                 selected = if (changed || (clearReply && result.failure == null)) emptySet() else calibState.selected,
                 naCl = if (changed) null else calibState.naCl,
                 mgCl2 = if (changed) null else calibState.mgCl2,
-                frsi = if (changed) null else calibState.frsi
+                frsi = if (changed) null else calibState.frsi,
+                batteryCal = if (changed) null else calibState.batteryCal
             )
             if (changed) readCalibAge()
         }

@@ -39,6 +39,9 @@ import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.FrsiCommand
 import com.rlcdpanel.phone.protocol.FrsiReply
 import com.rlcdpanel.phone.protocol.FrsiText
+import com.rlcdpanel.phone.protocol.BatteryCalCommand
+import com.rlcdpanel.phone.protocol.BatteryCalReply
+import com.rlcdpanel.phone.protocol.BatteryCalText
 import com.rlcdpanel.phone.protocol.SaltReply
 import com.rlcdpanel.phone.protocol.CalibrationCheck
 import com.rlcdpanel.phone.protocol.CalibrationCheckRecord
@@ -88,12 +91,16 @@ data class CalibrationState(
     /** Last `CALIB AGE` reply, one row for each sensor 0 to 10; null before the first read. */
     val age: List<CalibrationAgeRow>? = null,
     /** Reason of a failed `CALIB AGE` read; null without a failure. */
-    val ageError: String? = null
+    val ageError: String? = null,
+    /** Typed voltage of the multimeter in mV (battery calibration). */
+    val batteryMeasuredText: String = "",
+    /** Last `BATTERY CAL` reply; null before the first read. */
+    val batteryCal: BatteryCalReply? = null
 ) {
     /** Picks another reference sensor. A change drops the reply, the selection and both salt checks. */
     fun selectReference(sensor: Int): CalibrationState =
         if (sensor == reference) this
-        else copy(reference = sensor, reply = null, selected = emptySet(), message = null, isError = false, naCl = null, mgCl2 = null)
+        else copy(reference = sensor, reply = null, selected = emptySet(), message = null, isError = false, naCl = null, mgCl2 = null, batteryCal = null)
 
     /** The proposals that a tap on `Apply` sends, in reply order. */
     val chosen: List<CalibrationProposal>
@@ -157,6 +164,9 @@ fun CalibrationScreen(
     onWatchSalt: (Boolean) -> Unit,
     onStopWatch: () -> Unit,
     onApplyTwoPoint: () -> Unit,
+    onBatteryMeasured: (String) -> Unit = {},
+    onBatteryRead: () -> Unit = {},
+    onApplyBattery: () -> Unit = {},
     onPickFrsiRoom: (Int) -> Unit,
     onPickFrsiWall: (Int) -> Unit,
     onPickFrsiHours: (Int) -> Unit,
@@ -308,6 +318,43 @@ fun CalibrationScreen(
                             Text("${r.gainKey}=${r.gain}")
                             Text("${r.offsetKey}=${r.offset}")
                             Button(onClick = onApplyTwoPoint, enabled = !state.isBusy) { Text("Apply gain and offset") }
+                        }
+                    }
+                }
+            }
+            item { Text("Batteriespannung", style = MaterialTheme.typography.titleMedium) }
+            item {
+                Text(
+                    "Miss die Zelle mit einem Multimeter im Batteriebetrieb (nicht am USB) und gib den Wert in mV ein.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = state.batteryMeasuredText,
+                        onValueChange = onBatteryMeasured,
+                        label = { Text("Gemessen (mV)") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = onBatteryRead,
+                        enabled = !state.isBusy && BatteryCalCommand.parseMillivolts(state.batteryMeasuredText) != null
+                    ) { Text("Panelwert lesen") }
+                }
+            }
+            state.batteryCal?.let { r ->
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(BatteryCalText.values(r))
+                            Text(BatteryCalText.proposal(r))
+                            Button(
+                                onClick = onApplyBattery,
+                                enabled = !state.isBusy && r.changes(currentConfig).isNotEmpty()
+                            ) { Text("Apply battery offset") }
                         }
                     }
                 }

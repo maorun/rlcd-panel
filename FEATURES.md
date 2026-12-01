@@ -4978,3 +4978,11 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - `ERR BAD_ARG` answers a value outside the range, a leading zero, a non-digit and extra text. `ERR NO_BATTERY` answers an invalid reading (no cell).
 - The command changes no config and uses no card. It runs on USB and on BLE at each `ble_console` level. `SerialCommandRules` row: `ble` 1, `write` 0, `card` 0.
 - Tests: `testSerialBatteryCal` (parser, proposal, both clamps, active offset, `HELP` row, BLE gate) and the fixture `tests/fixtures/battery_cal_reply_sample.txt`.
+
+## Battery voltage calibration in the macOS and Android apps
+
+- The calibration view of the macOS app and the calibration screen of the Android app have a section `Battery voltage`. The user types the cell voltage from a multimeter (2500 to 4400 mV) and taps `Read panel value`. Each app then sends `BATTERY CAL <mV>` on that user action only.
+- `BatteryCalReply.parse` (Swift `Calibration.swift`, Kotlin `protocol/BatteryCalReply.kt`) reads the reply: measured value, panel value, active offset and the proposal `battery_offset_mv=<N>`. A bad number or a proposal outside -300 to 300 gives `ParseError.badLine` or `ParseException`. A missing reply line or a missing proposal line gives `ParseError.missingLine` or `ParseException`. `ReplyAssembler` rejects a wrong `CRC32` line as `corrupt`. `ERR BAD_ARG` and `ERR NO_BATTERY` show a message. A repeated or unknown key in the reply line is a bad line.
+- Both apps show the panel value, the measured value and the proposal. The button `Apply battery offset` sends the proposal through `ConfigBatch` (macOS) or `CalibrationBatch` (Android), then `CONFIG`. The button stays off when the active value already equals the proposal.
+- `ConsoleCommand.batteryCal(_:)` (macOS) and `BatteryCalCommand.line` (Android) accept only 2500 to 4400 mV.
+- Tests: `BatteryCalTests.swift` and `BatteryCalReplyTest.kt` read `tests/fixtures/battery_cal_reply_sample.txt` and cover a bad number, a missing proposal line, a wrong `CRC32` line and an `ERR BAD_ARG` reply. `ConsoleCommandTests` lists the new command.
