@@ -44,13 +44,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests in the three apps that read `tests/fixtures/crash_reply_sample.txt` and test `CRASH NONE`, a bad hex value, a missing `CRC32` line and an `ERR` reply. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
   Rank: Score 32/40 (Use 4, Setup 9, Harmony 9, Safety 10, Effort M)
 
-- [ ] Battery voltage calibration on the Wear OS watch
-  Area: feature, wearos, calibration
-  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/BatteryCalReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/CalibrationScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/MainActivity.kt, scripts/check-protocol-sync.sh, tests/fixtures/battery_cal_reply_sample.txt
-  Goal: The macOS and Android apps send `BATTERY CAL <mV>`, but the watch cannot. Copy `BatteryCalReply.kt` from the phone and add it to the shared files of `scripts/check-protocol-sync.sh`. Add a voltage picker (2500 to 4400 mV in 10 mV steps) to the calibration screen. Send `BATTERY CAL <mV>` and show the panel value, the measured value and the proposal. Send `SET battery_offset_mv=<N>` only after a user action. Show the hint to calibrate on battery power.
-  Test: Add `BatteryCalReplyTest.kt` to the watch with the fixture, a bad number, a missing proposal line and `ERR NO_BATTERY`. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch` and `scripts/check-protocol-sync.sh`.
-  Rank: Score 30/40 (Use 4, Setup 9, Harmony 7, Safety 10, Effort S)
-
 - [ ] Calibration report export in the Android app
   Area: feature, android, calibration
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/CalibrationReport.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/CalibrationScreen.kt, macos/RlcdCompanion/Sources/RlcdProtocol/CalibrationReport.swift

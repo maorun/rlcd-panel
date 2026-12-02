@@ -4986,3 +4986,11 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - Both apps show the panel value, the measured value and the proposal. The button `Apply battery offset` sends the proposal through `ConfigBatch` (macOS) or `CalibrationBatch` (Android), then `CONFIG`. The button stays off when the active value already equals the proposal.
 - `ConsoleCommand.batteryCal(_:)` (macOS) and `BatteryCalCommand.line` (Android) accept only 2500 to 4400 mV.
 - Tests: `BatteryCalTests.swift` and `BatteryCalReplyTest.kt` read `tests/fixtures/battery_cal_reply_sample.txt` and cover a bad number, a missing proposal line, a wrong `CRC32` line and an `ERR BAD_ARG` reply. `ConsoleCommandTests` lists the new command.
+
+## Battery voltage calibration on the Wear OS watch
+
+- The calibration screen of the watch has a section `Akkuspannung (Multimeter)`. A picker shows the voltage in mV (2500 to 4400, 10 mV steps, default 3700) with chips for `+10`, `-10`, `+100` and `-100` mV (`BatteryVoltagePicker`). The value stays inside the firmware range.
+- The chip `Akku vergleichen` sends `BATTERY CAL <mV>` on that user action only. The screen shows the hint to calibrate on battery power, not on USB power.
+- `protocol/BatteryCalReply.kt` is a copy of the phone file and is in `FILES` of `scripts/check-protocol-sync.sh`. The screen shows the panel value, the measured value, the active offset and the proposal `battery_offset_mv=<N>`. `ERR BAD_ARG` and `ERR NO_BATTERY` show a message. A reply for an old picker value is dropped.
+- The chip `Offset übernehmen` sends `SET battery_offset_mv=<N>` and `CONFIG` through `CalibrationBatch`, only after a tap and only when the active value differs from the proposal. `ERR READ_ONLY` shows `Set ble_console=2 to apply`.
+- Tests: `BatteryCalReplyTest.kt` reads `tests/fixtures/battery_cal_reply_sample.txt` and covers a bad number, a missing proposal line, a wrong `CRC32` line and `ERR BAD_ARG` and `ERR NO_BATTERY`. `BatteryVoltagePickerTest.kt` covers the steps and the range.

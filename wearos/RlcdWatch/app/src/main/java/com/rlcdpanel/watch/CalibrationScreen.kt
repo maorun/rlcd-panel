@@ -21,6 +21,9 @@ import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
+import com.rlcdpanel.watch.protocol.BatteryCalCommand
+import com.rlcdpanel.watch.protocol.BatteryCalReply
+import com.rlcdpanel.watch.protocol.BatteryCalText
 import com.rlcdpanel.watch.protocol.CalibrationAgeRow
 import com.rlcdpanel.watch.protocol.CalibrationReply
 import com.rlcdpanel.watch.protocol.CalibrationText
@@ -36,8 +39,20 @@ data class CalibrationState(
     val isReadingAge: Boolean = false,
     /** Rows of the last `CALIB AGE` reply, null before the first read. */
     val age: List<CalibrationAgeRow>? = null,
-    val ageError: String? = null
+    val ageError: String? = null,
+    val isReadingBattery: Boolean = false,
+    /** Reply of the last `BATTERY CAL <mV>`, null before the first read. */
+    val batteryCal: BatteryCalReply? = null
 )
+
+/** Picker of the multimeter voltage: 10 mV steps inside the firmware range. */
+object BatteryVoltagePicker {
+    const val STEP = 10
+    const val DEFAULT = 3700
+    const val HINT = "Auf Akku kalibrieren, nicht am USB-Netzteil."
+
+    fun step(current: Int, delta: Int): Int = (current + delta).coerceIn(BatteryCalCommand.RANGE.first, BatteryCalCommand.RANGE.last)
+}
 
 @Composable
 fun CalibrationScreen(
@@ -48,12 +63,18 @@ fun CalibrationScreen(
     onRead: () -> Unit,
     onApply: () -> Unit,
     onReadAge: () -> Unit,
+    batteryMv: Int = BatteryVoltagePicker.DEFAULT,
+    onBatteryMv: (Int) -> Unit = {},
+    onReadBattery: () -> Unit = {},
+    onApplyBattery: () -> Unit = {},
+    /** Config values of the panel: the apply chip shows only for a proposal that differs from the active value. */
+    batteryChanged: (BatteryCalReply) -> Boolean = { true },
     /** Name of sensor 0 to 10 for a row without a configured name. */
     ageName: (Int) -> String,
     /** `calib_max_age_d`: rows above it get the warning; 0 is off. */
     ageLimitDays: Int = CalibrationAgeRow.WARN_ABOVE_DAYS
 ) {
-    val busy = state.isReading || state.isApplying || state.isReadingAge
+    val busy = state.isReading || state.isApplying || state.isReadingAge || state.isReadingBattery
     val listState = rememberScalingLazyListState()
     MaterialTheme {
         Scaffold(
@@ -95,6 +116,56 @@ fun CalibrationScreen(
                         colors = ChipDefaults.secondaryChipColors(),
                         label = { Text(if (state.isReadingAge) "Lese Alter ..." else "Calibration age", fontSize = 12.sp, maxLines = 1) }
                     )
+                }
+                item { Text("Akkuspannung (Multimeter)", fontSize = 12.sp, maxLines = 1, textAlign = TextAlign.Center) }
+                item { Text("$batteryMv mV", fontSize = 12.sp, maxLines = 1, textAlign = TextAlign.Center) }
+                for ((label, delta) in listOf("+10 mV" to BatteryVoltagePicker.STEP, "-10 mV" to -BatteryVoltagePicker.STEP, "+100 mV" to 10 * BatteryVoltagePicker.STEP, "-100 mV" to -10 * BatteryVoltagePicker.STEP)) {
+                    item {
+                        Chip(
+                            onClick = { onBatteryMv(BatteryVoltagePicker.step(batteryMv, delta)) },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(0.85f),
+                            colors = ChipDefaults.secondaryChipColors(),
+                            label = { Text(label, fontSize = 12.sp, maxLines = 1) }
+                        )
+                    }
+                }
+                item {
+                    Chip(
+                        onClick = onReadBattery,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(0.85f),
+                        colors = ChipDefaults.secondaryChipColors(),
+                        label = { Text(if (state.isReadingBattery) "Lese Akku ..." else "Akku vergleichen", fontSize = 12.sp, maxLines = 1) }
+                    )
+                }
+                item {
+                    Text(BatteryVoltagePicker.HINT, fontSize = 10.sp, color = Color(0xFFB0BEC5), textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp))
+                }
+                state.batteryCal?.let { r ->
+                    item {
+                        Text(BatteryCalText.values(r), fontSize = 10.sp, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp))
+                    }
+                    item {
+                        Text(BatteryCalText.proposal(r), fontSize = 10.sp, color = Color(0xFF80CBC4), textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp))
+                    }
+                    if (!batteryChanged(r)) {
+                        item {
+                            Text("Offset bereits aktiv", fontSize = 10.sp, color = Color(0xFFB0BEC5), textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp))
+                        }
+                    } else item {
+                        Chip(
+                            onClick = onApplyBattery,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(0.85f),
+                            colors = ChipDefaults.primaryChipColors(),
+                            label = { Text(if (state.isApplying) "Sende ..." else "Offset übernehmen", fontSize = 12.sp, maxLines = 1) }
+                        )
+                    }
                 }
                 state.ageError?.let { error ->
                     item {
