@@ -3071,6 +3071,10 @@ onApply = { applySpread(it) }
         runCatching { checkHeatNotifications(status) }
         runCatching { checkDryNotifications(status) }
         runCatching { checkResetNotice(status) }
+        runCatching {
+            telemetryCache.saveCalibrationDue(status.latch?.calibrationDue, System.currentTimeMillis())
+            ClimateTileService.requestUpdate(this)
+        }
         return status
     }
 

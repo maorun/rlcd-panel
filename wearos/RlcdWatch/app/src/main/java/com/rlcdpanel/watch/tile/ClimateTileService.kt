@@ -16,6 +16,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.rlcdpanel.watch.MainActivity
 import com.rlcdpanel.watch.protocol.CachedBatteryForecast
+import com.rlcdpanel.watch.protocol.CachedCalibrationDue
 import com.rlcdpanel.watch.protocol.CachedOutdoor
 import com.rlcdpanel.watch.protocol.CachedTelemetry
 import com.rlcdpanel.watch.protocol.PanelClock
@@ -42,9 +43,15 @@ data class ClimateTileModel(
     val advice: String? = null,
     /** `Battery: <name> <date>` or null when the tile shows no battery forecast. */
     val batteryLine: String? = null,
+    /** `Calibrate: <name>` with `+N` for more sensors, or null when the tile shows no calibration line. */
+    val calibrationLine: String? = null,
     /** Mute and snooze actions; empty unless the cache holds a frame younger than 35 minutes. */
     val actions: List<TileAction> = emptyList()
 ) {
+    /** Information lines below the alert names, in display order: battery forecast first, then calibration. */
+    val infoLines: List<String>
+        get() = listOfNotNull(batteryLine, calibrationLine)
+
     companion object {
         const val OPEN_HINT = "Open the app"
         const val PLACEHOLDER = "--"
@@ -67,7 +74,8 @@ data class ClimateTileModel(
             nowMillis: Long,
             outdoor: CachedOutdoor? = null,
             outdoorCached: CachedTelemetry? = cached,
-            forecast: CachedBatteryForecast? = null
+            forecast: CachedBatteryForecast? = null,
+            calibrationDue: CachedCalibrationDue? = null
         ): ClimateTileModel {
             val name = config.tileName(focusedRoom)
             if (cached == null || cached.isStale(nowMillis)) {
@@ -91,6 +99,7 @@ data class ClimateTileModel(
                 isEmpty = false,
                 advice = adviceTitle(tile.temperatureC, tile.humidityPct, focusedRoom, outdoor, outdoorCached, nowMillis),
                 batteryLine = batteryLine(forecast, config, nowMillis),
+                calibrationLine = calibrationLine(calibrationDue, config, nowMillis),
                 actions = TileAction.values().toList()
             )
         }
@@ -127,6 +136,20 @@ data class ClimateTileModel(
             return "Battery: ${config.tileName(forecast.slotIndex)} $date"
         }
 
+        /**
+         * `Calibrate: <name>` for the first sensor with a set bit (tile 0 onboard, 1 to 10 slots), plus
+         * ` +N` for each further bit. No line for an empty cache, mask 0 or a mask older than 7 days.
+         */
+        fun calibrationLine(due: CachedCalibrationDue?, config: PanelConfig, nowMillis: Long): String? {
+            if (due == null || due.isStale(nowMillis)) {
+                return null
+            }
+            val sensors = (0..10).filter { due.mask shr it and 1 == 1 }
+            val first = sensors.firstOrNull() ?: return null
+            val more = sensors.size - 1
+            return "Calibrate: ${config.tileName(first)}" + if (more > 0) " +$more" else ""
+        }
+
         const val FORECAST_WINDOW_DAYS = 30L
         private const val DAY_MILLIS = 86_400_000L
 
@@ -157,7 +180,8 @@ class ClimateTileService : TileService() {
             nowMillis = System.currentTimeMillis(),
             outdoor = outdoor,
             outdoorCached = if (outdoorPage == focusedPage) cached else cache.read(page = outdoorPage),
-            forecast = cache.readBatteryForecast()
+            forecast = cache.readBatteryForecast(),
+            calibrationDue = cache.readCalibrationDue()
         )
         val tile = TileBuilders.Tile.Builder()
             .setResourcesVersion(RESOURCES_VERSION)
@@ -201,9 +225,7 @@ class ClimateTileService : TileService() {
             column.addContent(text(model.hint, 14f, WHITE))
         } else {
             column.addContent(text(model.alerts, 12f, ALERT))
-            if (model.batteryLine != null) {
-                column.addContent(text(model.batteryLine, 11f, GREY, maxLines = 1))
-            }
+            model.infoLines.forEach { column.addContent(text(it, 11f, GREY, maxLines = 1)) }
             column.addContent(text(model.age, 11f, GREY))
         }
 

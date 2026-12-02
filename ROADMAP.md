@@ -51,13 +51,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add `CalibrationReportTest.kt` with the fixtures `config_changed_reply_sample.txt`, `spread_reply_sample.txt` and `calib_age_reply_sample.txt`, with a missing part and with a key that is not a calibration key. Compare the Markdown text with the macOS test output for the same input. Run `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
   Rank: Score 29/40 (Use 3, Setup 8, Harmony 8, Safety 10, Effort M)
 
-- [ ] Calibration due line in the Wear OS tile
-  Area: feature, wearos, calibration
-  Location: wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/tile/ClimateTileService.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/CalibrationAgeDue.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/TelemetryCache.kt, wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/ClimateTileModelTest.kt
-  Goal: The tile shows a battery forecast line, but no calibration state. Store the `cal=` mask of the newest `STATUS` read with its receive time in `TelemetryCache`. Show `Calibrate: <name>` in the tile for the first sensor with a set bit, and `+<N>` for more sensors. Show no line without a bit, for a mask older than 7 days and for an empty cache. Put the battery line first when both lines exist.
-  Test: Add tests to `ClimateTileModelTest.kt` for one bit, three bits, mask 0, an old mask, an empty cache and both lines. Run `gradle testDebugUnitTest assembleDebug` in `wearos/RlcdWatch`.
-  Rank: Score 28/40 (Use 4, Setup 7, Harmony 7, Safety 10, Effort S)
-
 - [ ] Battery change forecast in the macOS and Android widgets
   Area: feature, macos, android
   Location: macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, macos/RlcdCompanion/Sources/RlcdProtocol/WidgetSnapshot.swift, macos/RlcdCompanion/Sources/RlcdProtocol/BatteryForecast.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/WidgetSnapshotStore.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/BatteryForecast.kt

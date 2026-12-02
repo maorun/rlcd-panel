@@ -1,6 +1,7 @@
 package com.rlcdpanel.watch.tile
 
 import com.rlcdpanel.watch.protocol.CachedBatteryForecast
+import com.rlcdpanel.watch.protocol.CachedCalibrationDue
 import com.rlcdpanel.watch.protocol.CachedMeteo
 import com.rlcdpanel.watch.protocol.CachedOutdoor
 import com.rlcdpanel.watch.protocol.CachedTelemetry
@@ -217,6 +218,85 @@ class ClimateTileModelTest {
         val empty = com.rlcdpanel.watch.protocol.TelemetryCache(EmptyStore()).readBatteryForecast()
         assertNull(empty)
         assertNull(withForecast(empty).batteryLine)
+    }
+
+    private fun withCal(due: CachedCalibrationDue?, forecast: CachedBatteryForecast? = null) =
+        ClimateTileModel.build(CachedTelemetry(twoTiles, now), 0, config, now + 1_000L, forecast = forecast, calibrationDue = due)
+
+    @Test
+    fun calibrationLineShowsNameForOneBit() {
+        assertEquals("Calibrate: Slot 1", withCal(CachedCalibrationDue(0x002, now)).calibrationLine)
+    }
+
+    @Test
+    fun calibrationLineCountsFurtherSensors() {
+        assertEquals("Calibrate: Slot 1 +2", withCal(CachedCalibrationDue(0x00A + 0x400, now)).calibrationLine)
+    }
+
+    @Test
+    fun noCalibrationLineForMaskZero() {
+        assertNull(withCal(CachedCalibrationDue(0, now)).calibrationLine)
+    }
+
+    @Test
+    fun noCalibrationLineForMaskOlderThanSevenDays() {
+        assertNull(withCal(CachedCalibrationDue(0x002, now - 8 * day)).calibrationLine)
+        assertEquals("Calibrate: Slot 1", withCal(CachedCalibrationDue(0x002, now - 6 * day)).calibrationLine)
+    }
+
+    @Test
+    fun noCalibrationLineForEmptyCache() {
+        val empty = com.rlcdpanel.watch.protocol.TelemetryCache(EmptyStore()).readCalibrationDue()
+        assertNull(empty)
+        assertNull(withCal(empty).calibrationLine)
+    }
+
+    @Test
+    fun bothLinesCanExist() {
+        val model = withCal(CachedCalibrationDue(0x002, now), CachedBatteryForecast(1, now + 10 * day))
+        assertEquals("Calibrate: Slot 1", model.calibrationLine)
+        assertEquals(2, model.infoLines.size)
+        assertTrue(model.infoLines[0].startsWith("Battery: "))
+        assertEquals("Calibrate: Slot 1", model.infoLines[1])
+    }
+
+    @Test
+    fun noCalibrationLineForFutureDatedMask() {
+        assertNull(withCal(CachedCalibrationDue(0x002, now + 10 * day)).calibrationLine)
+    }
+
+    private class MapStore : com.rlcdpanel.watch.protocol.TelemetryCacheStore {
+        val strings = HashMap<String, String>()
+        val longs = HashMap<String, Long>()
+        val ints = HashMap<String, Int>()
+        override fun getString(key: String): String? = strings[key]
+        override fun getLong(key: String, default: Long): Long = longs[key] ?: default
+        override fun getInt(key: String, default: Int): Int = ints[key] ?: default
+        override fun put(strings: Map<String, String>, longs: Map<String, Long>, ints: Map<String, Int>) {
+            this.strings.putAll(strings)
+            this.longs.putAll(longs)
+            this.ints.putAll(ints)
+        }
+    }
+
+    @Test
+    fun calibrationMaskRoundTripsAndClearsOnNull() {
+        val cache = com.rlcdpanel.watch.protocol.TelemetryCache(MapStore())
+        cache.saveCalibrationDue(0x40A, now)
+        assertEquals(CachedCalibrationDue(0x40A, now), cache.readCalibrationDue())
+        cache.saveCalibrationDue(0, now)
+        assertEquals(CachedCalibrationDue(0, now), cache.readCalibrationDue())
+        cache.saveCalibrationDue(null, now)
+        assertNull(cache.readCalibrationDue())
+    }
+
+    @Test
+    fun calibrationMaskOutsideRangeReadsNull() {
+        val cache = com.rlcdpanel.watch.protocol.TelemetryCache(MapStore())
+        cache.saveCalibrationDue(0x800, now)
+        assertNull(cache.readCalibrationDue())
+        cache.saveCalibrationDue(-2, now)
+        assertNull(cache.readCalibrationDue())
     }
 
     private class EmptyStore : com.rlcdpanel.watch.protocol.TelemetryCacheStore {
