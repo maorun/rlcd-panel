@@ -310,7 +310,9 @@ final class AppModel: ConsoleLinkDelegate {
     /// sandboxed widget cannot read the file and shows `--`.
     private func publishWidgetSnapshot(_ merged: TelemetryFrame) {
         guard let store = widgetStore else { return }
-        let snapshot = WidgetSnapshot.build(frame: merged, config: config, at: Date())
+        var snapshot = WidgetSnapshot.build(frame: merged, config: config, at: Date(), forecast: widgetForecast)
+        // Before the first calculation of this run, keep the forecast of the last written snapshot.
+        if !widgetForecastCalculated { snapshot = snapshot.replacingForecast(store.read()?.batteryForecast) }
         if snapshot.isRedundant(after: lastWidgetSnapshot) { return }
         let kind = Self.widgetKind
         // The snapshot counts as written only after the write succeeded, so a failed write is tried again with the next frame.
@@ -327,6 +329,16 @@ final class AppModel: ConsoleLinkDelegate {
     @ObservationIgnored private let widgetStore = Bundle.main.bundleIdentifier != nil ? WidgetSnapshotStore.appGroupStore() : nil
     @ObservationIgnored private let widgetQueue = DispatchQueue(label: "rlcd.widget-snapshot")
     @ObservationIgnored private var lastWidgetSnapshot: WidgetSnapshot?
+    /// Earliest battery forecast of the last calculation; the widget snapshot carries it.
+    @ObservationIgnored private var widgetForecast: (sensor: Int, date: Date)?
+    @ObservationIgnored private var widgetForecastCalculated = false
+
+    /// Calculates the earliest forecast of `rows` and writes it to the widget snapshot (the line needs a frame to publish).
+    private func updateWidgetForecast(rows: [ClimateRow]) {
+        widgetForecastCalculated = true
+        widgetForecast = BatteryForecast.earliest(rows: rows, limitPct: BatteryForecast.limitPct(config: config))
+        if let frame { publishWidgetSnapshot(frame) }
+    }
 
     private func checkSilence() {
         guard silenceWatch.check() == .silent, notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
@@ -2550,6 +2562,7 @@ final class AppModel: ConsoleLinkDelegate {
         climateData = current
         let earlier = [2, 1].compactMap { ClimateLog.earlierMonth(month, by: $0) }.filter(climateMonths.contains)
         climateForecastRows = earlier.flatMap { ClimateLog.load(from: folder, month: $0).rows } + current.rows
+        updateWidgetForecast(rows: climateForecastRows)
     }
 
     func hideClimateCharts() {

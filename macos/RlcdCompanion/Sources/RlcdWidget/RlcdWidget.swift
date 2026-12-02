@@ -80,6 +80,9 @@ struct RoomsWidgetView: View {
                     RoomRow(room: room, snapshot: snapshot, now: entry.date)
                 }
                 Spacer(minLength: 0)
+                if let line = snapshot.batteryLine(now: entry.date) {
+                    Text(line).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
                 footer(snapshot)
             }
         } else {

@@ -180,4 +180,16 @@ class BatteryForecastTest {
         assertEquals("Battery forecast: not enough data", BatteryForecast.text(null))
         assertEquals("Battery change near 2026-11-10", BatteryForecast.text(PanelClock.parse("2026-11-10T08:00:00")))
     }
+
+    @Test
+    fun earliestPicksTheSoonestSlot() {
+        val rows = (0..4).map { d ->
+            val slots = MutableList(TailReply.SLOT_COUNT) { TailSensor(20.0, 50.0, null) }
+            slots[0] = TailSensor(20.0, 50.0, 80 - d)
+            slots[1] = TailSensor(20.0, 50.0, 80 - 2 * d)
+            TailRow(stamp(start + d * 7 * day), null, null, null, TailSensor(20.0, 50.0, null), slots)
+        }
+        assertEquals(2, BatteryForecast.earliest(rows, 10.0)!!.first)
+        assertNull(BatteryForecast.earliest(emptyList(), 10.0))
+    }
 }

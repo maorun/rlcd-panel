@@ -136,4 +136,18 @@ private func row(day: Int, pct: Int?, sensor: Int = 1) -> ClimateRow {
         #expect(ClimateLog.earlierMonth("202611", by: 2) == "202609")
         #expect(ClimateLog.earlierMonth("2026", by: 1) == nil)
     }
+
+    @Test func earliestPicksTheSoonestSlot() throws {
+        let rows = (0...4).map { d -> ClimateRow in
+            var sensors = [ClimateSensorReading](repeating: ClimateSensorReading(tempC: 20, rh: 50, batteryPct: nil), count: 6)
+            sensors[1] = ClimateSensorReading(tempC: 20, rh: 50, batteryPct: 80 - d)
+            sensors[2] = ClimateSensorReading(tempC: 20, rh: 50, batteryPct: 80 - 2 * d)
+            return ClimateRow(
+                timestamp: formatter.string(from: start.addingTimeInterval(Double(d * 7) * 86_400)), batteryPct: nil, batteryV: nil,
+                usb: nil, sensors: sensors, noiseRms: nil, noiseDb: nil, noiseBand: nil, noiseEvents: nil, noiseL10: nil, noiseL90: nil)
+        }
+        let best = try #require(BatteryForecast.earliest(rows: rows, limitPct: 10))
+        #expect(best.sensor == 2)
+        #expect(BatteryForecast.earliest(rows: [], limitPct: 10) == nil)
+    }
 }

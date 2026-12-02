@@ -146,4 +146,67 @@ struct WidgetSnapshotTests {
         #expect(snapshot.rooms.count == 1)
         #expect(snapshot.rooms.first?.temperatureC == 19.0)
     }
+
+    // MARK: Battery forecast
+
+    private static func snapshot(forecastIn days: Double?) -> WidgetSnapshot {
+        WidgetSnapshot(
+            frameTime: t0, rooms: [], alertNames: [],
+            batteryForecast: days.map { WidgetBatteryForecast(name: "Bath", date: t0.addingTimeInterval($0 * 86_400)) })
+    }
+
+    private static func dateText(_ date: Date) -> String { String(PanelClock.format(date: date)!.prefix(10)) }
+
+    @Test func batteryLineShowsDateIn10Days() {
+        let s = Self.snapshot(forecastIn: 10)
+        #expect(s.batteryLine(now: Self.t0) == "Battery: Bath \(Self.dateText(Self.t0.addingTimeInterval(10 * 86_400)))")
+    }
+
+    @Test func batteryLineHidesDateIn40Days() {
+        #expect(Self.snapshot(forecastIn: 40).batteryLine(now: Self.t0) == nil)
+        #expect(Self.snapshot(forecastIn: 30).batteryLine(now: Self.t0) != nil)
+        #expect(Self.snapshot(forecastIn: -5).batteryLine(now: Self.t0) == nil)
+        #expect(Self.snapshot(forecastIn: 31).batteryLine(now: Self.t0) == nil)
+        #expect(Self.snapshot(forecastIn: -1).batteryLine(now: Self.t0) != nil)
+        #expect(Self.snapshot(forecastIn: -2).batteryLine(now: Self.t0) == nil)
+    }
+
+    @Test func batteryLineIsNilWithoutForecast() {
+        #expect(Self.snapshot(forecastIn: nil).batteryLine(now: Self.t0) == nil)
+    }
+
+    @Test func oldSnapshotWithoutForecastFieldDecodes() throws {
+        let old = Data(#"{"alertNames":[],"frameTime":"2027-01-15T08:00:00Z","rooms":[]}"#.utf8)
+        let decoded = try WidgetSnapshot.decode(old)
+        #expect(decoded.batteryForecast == nil)
+        #expect(decoded.batteryLine(now: Self.t0) == nil)
+    }
+
+    @Test func forecastRoundTripAndRedundancy() throws {
+        let s = Self.snapshot(forecastIn: 10)
+        #expect(try WidgetSnapshot.decode(s.encoded()) == s)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("widget-fc-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = WidgetSnapshotStore(directory: dir)
+        try store.write(s)
+        #expect(store.read() == s)
+        // A changed forecast is no redundant write.
+        #expect(!Self.snapshot(forecastIn: 11).isRedundant(after: s))
+        #expect(Self.snapshot(forecastIn: 10).isRedundant(after: s))
+    }
+
+    @Test func replacingForecastKeepsTheOtherFields() {
+        let s = Self.sample()
+        let f = WidgetBatteryForecast(name: "Bath", date: Self.t0)
+        let r = s.replacingForecast(f)
+        #expect(r.batteryForecast == f && r.rooms == s.rooms && r.alertNames == s.alertNames && r.cellPercent == s.cellPercent)
+        #expect(r.replacingForecast(nil).batteryForecast == nil)
+    }
+
+    @Test func buildNamesTheForecastSensor() {
+        let frame = TelemetryFrame(sequence: 1, cellPercent: nil, alerts: AlertMask(rawValue: 0), tiles: [])
+        let date = Self.t0.addingTimeInterval(86_400)
+        let s = WidgetSnapshot.build(frame: frame, config: nil, at: Self.t0, forecast: (sensor: 2, date: date))
+        #expect(s.batteryForecast == WidgetBatteryForecast(name: "s2", date: date))
+    }
 }

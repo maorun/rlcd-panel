@@ -51,13 +51,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add `CalibrationReportTest.kt` with the fixtures `config_changed_reply_sample.txt`, `spread_reply_sample.txt` and `calib_age_reply_sample.txt`, with a missing part and with a key that is not a calibration key. Compare the Markdown text with the macOS test output for the same input. Run `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
   Rank: Score 29/40 (Use 3, Setup 8, Harmony 8, Safety 10, Effort M)
 
-- [ ] Battery change forecast in the macOS and Android widgets
-  Area: feature, macos, android
-  Location: macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, macos/RlcdCompanion/Sources/RlcdProtocol/WidgetSnapshot.swift, macos/RlcdCompanion/Sources/RlcdProtocol/BatteryForecast.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/WidgetSnapshotStore.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/BatteryForecast.kt
-  Goal: The Wear OS tile shows `Battery: <name> <date>`, but the desktop and home screen widgets do not. Store the earliest forecast of `BatteryForecast` with its sensor in the widget snapshot after each forecast calculation. Show the line in both widgets when the date is at most 30 days ahead. Use the rules of the Wear OS tile for the date text and for a missing forecast.
-  Test: Add unit tests for a date in 10 days, a date in 40 days, no forecast, an old snapshot without the field and the snapshot round trip. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
-  Rank: Score 28/40 (Use 6, Setup 4, Harmony 8, Safety 10, Effort M)
-
 ## Priority 3: (Score 22–27)
 
 - [ ] Low heap warning in the Android and Wear OS sensor health screens
