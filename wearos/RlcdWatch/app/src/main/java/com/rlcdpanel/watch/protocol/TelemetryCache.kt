@@ -62,6 +62,13 @@ data class CachedOutdoor(val slotIndex: Int?, val meteo: CachedMeteo?) {
 /** Next battery change of one sensor: [slotIndex] is the tile index (1 to 10), [dateMillis] the forecast date. */
 data class CachedBatteryForecast(val slotIndex: Int, val dateMillis: Long)
 
+/** `cal=` mask of the newest `STATUS` read (bit 0 onboard, bits 1 to 10 slots) and its receive time. */
+data class CachedCalibrationDue(val mask: Int, val atMillis: Long) {
+    /** True when the mask is older than [TelemetryCache.CALIBRATION_MAX_AGE_MILLIS] (7 days) or dated in the future. */
+    fun isStale(nowMillis: Long): Boolean =
+        nowMillis < atMillis || nowMillis - atMillis > TelemetryCache.CALIBRATION_MAX_AGE_MILLIS
+}
+
 /**
  * Cache of the last valid telemetry payload (hex text) and its receive time, one entry for each
  * telemetry page, plus the focused room index. The Wear OS tile reads it and does not scan BLE.
@@ -168,8 +175,29 @@ class TelemetryCache(private val store: TelemetryCacheStore) {
         return CachedBatteryForecast(slot, date)
     }
 
+    /** Stores the `cal=` mask of a `STATUS` read; a reply without the field clears the entry. */
+    fun saveCalibrationDue(mask: Int?, atMillis: Long) {
+        store.put(emptyMap(), mapOf(KEY_CAL_AT to if (mask == null) NO_TIME else atMillis), mapOf(KEY_CAL_MASK to (mask ?: NO_SLOT)))
+    }
+
+    /** Last stored mask, or null for an empty cache, a cleared entry or a mask outside 0 to 7ff. */
+    fun readCalibrationDue(): CachedCalibrationDue? {
+        val mask = store.getInt(KEY_CAL_MASK, NO_SLOT)
+        val at = store.getLong(KEY_CAL_AT, NO_TIME)
+        if (mask !in 0..MAX_CAL_MASK || at == NO_TIME) {
+            return null
+        }
+        return CachedCalibrationDue(mask, at)
+    }
+
     companion object {
         const val PREFS_NAME = "rlcd_telemetry_cache"
+
+        /** A `cal=` mask older than 7 days gives no tile line. */
+        const val CALIBRATION_MAX_AGE_MILLIS: Long = 7L * 24L * 60L * 60L * 1000L
+        private const val MAX_CAL_MASK = 0x7FF
+        private const val KEY_CAL_MASK = "calibration_due_mask"
+        private const val KEY_CAL_AT = "calibration_due_at"
 
         /** Freshness rule of `OutdoorResolver`: a frame older than 35 minutes is stale. */
         const val MAX_AGE_MILLIS: Long = 35L * 60L * 1000L

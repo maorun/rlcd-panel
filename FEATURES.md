@@ -4465,6 +4465,14 @@ The `BLE reception` group of the diagnostics view showed only a rate for each sl
 - The firmware and the console protocol do not change.
 - Tests: `ClimateTileModelTest` checks the line for a date 10 days ahead, no line for a date 40 days ahead, for an old date and for an empty cache.
 
+## Calibration due line in the Wear OS tile
+
+- **Code:** `wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/TelemetryCache.kt`, `wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/tile/ClimateTileService.kt` (`ClimateTileModel`), `MainActivity.kt`, `wearos/RlcdWatch/app/src/test/java/com/rlcdpanel/watch/tile/ClimateTileModelTest.kt`.
+- `MainActivity.parseStatusReply` calls `TelemetryCache.saveCalibrationDue` after each `STATUS` read with the `cal=` mask of the `LATCH` line and the receive time. A reply without the field clears the entry. The tile then refreshes.
+- `ClimateTileModel.calibrationLine` gives `Calibrate: <name>` for the first sensor with a set bit (`PanelConfig.tileName`, bit 0 onboard, bits 1 to 10 slots) and ` +<N>` for each further bit. It shows nothing for mask 0, for a mask older than 7 days (`TelemetryCache.CALIBRATION_MAX_AGE_MILLIS`), for a future stamp and for an empty cache.
+- The tile shows the line below the battery line. The firmware and the console protocol do not change.
+- Tests: `ClimateTileModelTest` checks one bit, three bits, mask 0, an old mask, an empty cache and both lines.
+
 ## Self-test of install-phone-apk.sh
 
 - **Code:** `scripts/install-phone-apk.sh`, `tests/test_scripts.sh`, `.github/workflows/ci.yml`
