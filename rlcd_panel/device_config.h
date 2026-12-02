@@ -6,6 +6,22 @@
 #include <stdio.h>
 #include <string.h>
 
+// Default time zone. The keys tz_offset_min and tz_eu_dst of config.ini replace both macros at run time.
+// The optional wifi_config.h may still set them (see wifi_config.example.h).
+#ifdef ARDUINO
+#if defined(__has_include)
+#if __has_include("wifi_config.h")
+#include "wifi_config.h"
+#endif
+#endif
+#endif
+#ifndef RLCD_TZ_STD_OFFSET_S
+#define RLCD_TZ_STD_OFFSET_S 3600 // CET, UTC+1
+#endif
+#ifndef RLCD_TZ_EU_DST
+#define RLCD_TZ_EU_DST 1 // CEST, UTC+2, from the last Sunday of March to the last of October
+#endif
+
 namespace rlcd_panel {
 
 // Settings that the user can change in an optional /sdcard/config.ini. Every field has a default
@@ -119,6 +135,14 @@ struct DeviceConfig {
   static constexpr int8_t DEFAULT_RSSI_LOW_DBM = 0; // 0 = off
   static constexpr int8_t MIN_RSSI_LOW_DBM = -100;
   static constexpr int8_t MAX_RSSI_LOW_DBM = -70;
+  static constexpr int16_t MIN_TZ_OFFSET_MIN = -720; // UTC-12:00
+  static constexpr int16_t MAX_TZ_OFFSET_MIN = 840;   // UTC+14:00
+  static constexpr int16_t TZ_OFFSET_STEP_MIN = 15;
+  static_assert(RLCD_TZ_STD_OFFSET_S % 900 == 0 && RLCD_TZ_STD_OFFSET_S / 60 >= -720 && RLCD_TZ_STD_OFFSET_S / 60 <= 840,
+                "RLCD_TZ_STD_OFFSET_S must be a multiple of 900 s from -43200 to 50400");
+  static constexpr int16_t DEFAULT_TZ_OFFSET_MIN = RLCD_TZ_STD_OFFSET_S / 60; // 60 = CET
+  static constexpr uint8_t DEFAULT_TZ_EU_DST = RLCD_TZ_EU_DST != 0 ? 1 : 0;
+  static constexpr uint8_t MAX_TZ_EU_DST = 1;
   static constexpr uint8_t RSSI_RELEASE_MARGIN_DB = 5; // the RSSI part of the R badge releases at the limit plus this margin
   static constexpr uint8_t DEFAULT_MOLD_ALERT_DELAY_H = 0; // 0 raises the humidity alert at once
   static constexpr uint8_t MIN_MOLD_ALERT_DELAY_H = 1;
@@ -232,6 +256,8 @@ struct DeviceConfig {
   uint8_t mold_alert_delay_h = DEFAULT_MOLD_ALERT_DELAY_H; // ALERT_HUMIDITY rises only when the newest N hourly samples of the tile are also above mold_alert_limit_rh, 0 = off, else 1..12
   int8_t auto_assign_min_rssi = DEFAULT_AUTO_ASSIGN_MIN_RSSI; // a new MAC with a weaker RSSI in dBm gets no free slot, 0 = off, else -100..-40
   int8_t rssi_low_dbm = DEFAULT_RSSI_LOW_DBM; // R badge also sets when the mean RSSI of 12 or more received scans is below this dBm, 0 = off, else -100..-70
+  int16_t tz_offset_min = DEFAULT_TZ_OFFSET_MIN; // time zone offset to UTC outside of DST in minutes, -720..840 in 15 minute steps
+  uint8_t tz_eu_dst = DEFAULT_TZ_EU_DST; // 1 = apply the EU DST rule, 0 = no DST
   uint8_t slot_auto_assign = DEFAULT_SLOT_AUTO_ASSIGN; // 1 = a new MAC takes the first free slot, 0 = only a slot with a fixed MAC (slotN_mac) takes a reading
   uint16_t slot_enabled_mask = DEFAULT_SLOT_ENABLED_MASK; // bit i (0..9) = 1 enables slot i + 1, 0 disables and hides it
   uint8_t ble_console = DEFAULT_BLE_CONSOLE; // BLE console on USB power: 0 off, 1 read commands, 2 also SET (serial_console.h)
@@ -425,6 +451,8 @@ struct DeviceConfig {
            mold_alert_delay_h <= MAX_MOLD_ALERT_DELAY_H && dry_alert_delay_h <= MAX_DRY_ALERT_DELAY_H && heat_alert_delay_h <= MAX_HEAT_ALERT_DELAY_H && freeze_alert_delay_h <= MAX_FREEZE_ALERT_DELAY_H &&
            (stuck_alert_h == 0 || (stuck_alert_h >= MIN_STUCK_ALERT_H && stuck_alert_h <= MAX_STUCK_ALERT_H)) &&
            bootDisplayModeValid(boot_display_mode) &&
+           tz_offset_min >= MIN_TZ_OFFSET_MIN && tz_offset_min <= MAX_TZ_OFFSET_MIN && tz_offset_min % TZ_OFFSET_STEP_MIN == 0 &&
+           tz_eu_dst <= MAX_TZ_EU_DST &&
            (rssi_low_dbm == 0 || (rssi_low_dbm >= MIN_RSSI_LOW_DBM && rssi_low_dbm <= MAX_RSSI_LOW_DBM)) &&
            (calib_max_age_d == 0 || (calib_max_age_d >= MIN_CALIB_MAX_AGE_D && calib_max_age_d <= MAX_CALIB_MAX_AGE_D)) &&
            (reception_low_pct == 0 || (reception_low_pct >= MIN_RECEPTION_LOW_PCT && reception_low_pct <= MAX_RECEPTION_LOW_PCT)) &&
@@ -463,6 +491,7 @@ struct DeviceConfig {
            ble_console == d.ble_console && slot_auto_assign == d.slot_auto_assign &&
            auto_assign_min_rssi == d.auto_assign_min_rssi && mold_alert_delay_h == d.mold_alert_delay_h && reception_low_pct == d.reception_low_pct && dry_alert_delay_h == d.dry_alert_delay_h && heat_alert_delay_h == d.heat_alert_delay_h && freeze_alert_delay_h == d.freeze_alert_delay_h && stuck_alert_h == d.stuck_alert_h &&
            boot_display_mode == d.boot_display_mode && calib_max_age_d == d.calib_max_age_d && rssi_low_dbm == d.rssi_low_dbm &&
+           tz_offset_min == d.tz_offset_min && tz_eu_dst == d.tz_eu_dst &&
            jump_limit_c == d.jump_limit_c && jump_limit_rh == d.jump_limit_rh &&
            drift_limit_c == d.drift_limit_c && drift_limit_rh == d.drift_limit_rh &&
            slot_enabled_mask == d.slot_enabled_mask;
@@ -533,7 +562,7 @@ struct ConfigParseResult {
 class DeviceConfigParser {
 public:
   static constexpr size_t MAX_FILE_SIZE = 8192;
-  static constexpr size_t KEY_COUNT = 109;
+  static constexpr size_t KEY_COUNT = 111;
   // Every key that applyLine accepts. docs/config.example.ini lists each of them; a host test checks
   // that file against this table and checks that the parser knows each entry.
   static constexpr const char* KEYS[KEY_COUNT] = {
@@ -570,6 +599,7 @@ public:
       "reception_low_pct", "dry_alert_delay_h", "jump_limit_c", "jump_limit_rh",
       "drift_limit_c", "drift_limit_rh", "heat_alert_delay_h", "freeze_alert_delay_h",
       "stuck_alert_h", "boot_display_mode", "calib_max_age_d", "rssi_low_dbm",
+      "tz_offset_min", "tz_eu_dst",
   };
   static constexpr size_t MAX_NUMBER_CHARS = 15;
 
@@ -953,6 +983,17 @@ private:
     return true;
   }
 
+  // tz_offset_min: -720 to 840 in 15 minute steps. parseIntIn rejects a fraction.
+  static bool parseTzOffsetMin(const char* s, size_t n, int16_t& out) {
+    int v = 0;
+    if (!parseIntIn(s, n, DeviceConfig::MIN_TZ_OFFSET_MIN, DeviceConfig::MAX_TZ_OFFSET_MIN, v) ||
+        v % DeviceConfig::TZ_OFFSET_STEP_MIN != 0) {
+      return false;
+    }
+    out = static_cast<int16_t>(v);
+    return true;
+  }
+
   // Keys onboard_name (index 18), slot1_name to slot3_name (index 19..21), slot4_name, slot5_name (index 40, 41)
   // and slot6_name to slot10_name (index 57..61). The value is already trimmed. A rejected value keeps
   // the earlier name. Returns false for any other key.
@@ -1302,6 +1343,12 @@ private:
     } else if (keyIs(key, key_len, "rssi_low_dbm")) {
       index = 108;
       ok = parseRssiLowDbm(val, val_len, cfg.rssi_low_dbm);
+    } else if (keyIs(key, key_len, "tz_offset_min")) {
+      index = 109;
+      ok = parseTzOffsetMin(val, val_len, cfg.tz_offset_min);
+    } else if (keyIs(key, key_len, "tz_eu_dst")) {
+      index = 110;
+      ok = parseIntIn(val, val_len, 0, DeviceConfig::MAX_TZ_EU_DST, cfg.tz_eu_dst);
     } else if (keyIs(key, key_len, "ble_console")) {
       index = 39;
       ok = parseIntIn(val, val_len, 0, DeviceConfig::MAX_BLE_CONSOLE, cfg.ble_console);
@@ -1399,6 +1446,8 @@ public:
     ok = ok && putInt(out, cap, pos, "boot_display_mode", cfg.boot_display_mode);
     ok = ok && putInt(out, cap, pos, "calib_max_age_d", cfg.calib_max_age_d);
     ok = ok && putSignedInt(out, cap, pos, "rssi_low_dbm", cfg.rssi_low_dbm);
+    ok = ok && putSignedInt(out, cap, pos, "tz_offset_min", cfg.tz_offset_min);
+    ok = ok && putInt(out, cap, pos, "tz_eu_dst", cfg.tz_eu_dst);
     ok = ok && putInt(out, cap, pos, "ble_broadcast_enabled", cfg.ble_broadcast_enabled);
     ok = ok && putInt(out, cap, pos, "ble_console", cfg.ble_console);
     ok = ok && putInt(out, cap, pos, "slot_auto_assign", cfg.slot_auto_assign);

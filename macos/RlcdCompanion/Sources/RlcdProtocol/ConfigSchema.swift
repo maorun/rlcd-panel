@@ -34,6 +34,7 @@ public enum ConfigValidationError: Error, Equatable, Sendable {
     case unknownKey
     case notANumber
     case notWhole
+    case notMultiple(Int)
     case outOfRange(String)
     case notInList([String])
     case badName
@@ -46,6 +47,7 @@ public enum ConfigValidationError: Error, Equatable, Sendable {
         case .unknownKey: return "Unknown key"
         case .notANumber: return "Not a number"
         case .notWhole: return "Whole number needed"
+        case let .notMultiple(step): return "Multiple of \(step) needed"
         case let .outOfRange(range): return "Allowed: \(range)"
         case let .notInList(list): return "Allowed: " + list.joined(separator: ", ")
         case .badName: return "1 to 12 characters of A-Z, 0-9, space and -"
@@ -124,6 +126,8 @@ public enum ConfigSchema {
             e("boot_display_mode", .climate, .enumeration(["0", "1", "2", "4", "5"]), "0", "", "Select the first view after a power-on. 0 is dashboard, 1 stats, 2 diagnostics, 4 climate chart, 5 week chart. 3 (spectrum) is not allowed because it needs the microphone. A timer or KEY wakeup keeps the current view."),
             e("calib_max_age_d", .climate, .integer(min: 90, max: 730, off: 0), "365", "d", "Calibration age limit. The SELFTEST row calib fails above it and the CAL line of the diagnostics view turns inverted. 0 is off."),
             e("rssi_low_dbm", .climate, .integer(min: -100, max: -70, off: 0), "0", "dBm", "Show the R badge also when the mean RSSI of 12 or more received scans of a slot falls below this value. The badge releases 5 dB above it. 0 is off."),
+            e("tz_offset_min", .climate, .integer(min: -720, max: 840), "60", "min", "Time zone offset to UTC outside of DST in minutes. Use steps of 15. 60 is CET. The NTP sync uses it."),
+            e("tz_eu_dst", .climate, .integer(min: 0, max: 1), "1", "", "1 applies the EU DST rule, 0 means no DST. The NTP sync uses it."),
         e("heat_alert_limit_c", .climate, .integer(min: 27, max: 45, off: 0), "0", "°C", "Start the heat alert at this feels-like temperature. 0 is off."),
             e("dry_alert_limit_rh", .climate, .integer(min: 20, max: 45, off: 0), "0", "%RH", "Show the dry air badge at or below this humidity. 0 is off."),
             e("window_drop_c", .climate, .decimal(min: 1, max: 5, off: 0), "0", "°C", "Show the W badge on a tile that falls by this temperature within 15 minutes. 0 is off. The badge ends when the tile rises by half the limit or after 2 hours."),
@@ -210,7 +214,7 @@ public enum ConfigSchema {
         "slot6_enabled", "slot7_enabled", "slot8_enabled", "slot9_enabled", "slot10_enabled",
         "auto_assign_min_rssi", "window_drop_c", "mold_alert_delay_h",
         "reception_low_pct", "dry_alert_delay_h", "jump_limit_c", "jump_limit_rh",
-        "drift_limit_c", "drift_limit_rh", "heat_alert_delay_h", "freeze_alert_delay_h", "stuck_alert_h", "boot_display_mode", "calib_max_age_d", "rssi_low_dbm",
+        "drift_limit_c", "drift_limit_rh", "heat_alert_delay_h", "freeze_alert_delay_h", "stuck_alert_h", "boot_display_mode", "calib_max_age_d", "rssi_low_dbm", "tz_offset_min", "tz_eu_dst",
     ]
     private static let index: [String: Int] = Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($1, $0) })
 
@@ -262,7 +266,9 @@ public enum ConfigSchema {
         guard let entry = entry(for: key) else { return .unknownKey }
         switch entry.kind {
         case let .integer(lo, hi, off):
-            return validateInteger(value, lo: lo, hi: hi, off: off)
+            if let error = validateInteger(value, lo: lo, hi: hi, off: off) { return error }
+            if let step = steps[key], let v = parseNumber(value), Int(v) % step != 0 { return .notMultiple(step) }
+            return nil
         case let .bitMask(bits):
             return validateInteger(value, lo: 0, hi: (1 << bits) - 1, off: nil)
         case let .decimal(lo, hi, off):
@@ -281,6 +287,9 @@ public enum ConfigSchema {
             return value.uppercased() == "00:00:00:00:00:00" ? .zeroMac : nil
         }
     }
+
+    /// Keys whose integer value must be a multiple of a step. `DeviceConfigParser` rejects the others.
+    private static let steps: [String: Int] = ["tz_offset_min": 15]
 
     private static func validateInteger(_ value: String, lo: Int, hi: Int, off: Int?) -> ConfigValidationError? {
         guard let v = parseNumber(value) else { return .notANumber }

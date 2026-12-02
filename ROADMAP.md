@@ -21,13 +21,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: (Score 34–40)
 
-- [ ] Config keys tz_offset_min and tz_eu_dst for the panel time zone
-  Area: feature, firmware, config
-  Location: rlcd_panel/device_config.h (`DeviceConfigParser::KEYS`, `KEY_COUNT`, config trailer), rlcd_panel/ntp_sync.h (`TimeZone`), rlcd_panel/rlcd_panel.ino, rlcd_panel/power_manager.h (`STATE_VERSION`), rlcd_panel/wifi_config.example.h, docs/config.example.ini, macos/RlcdCompanion/Sources/RlcdProtocol/ConfigSchema.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigSchema.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ConfigSchema.kt, tests/test_firmware_logic.cpp
-  Goal: The time zone is a compile-time macro (`RLCD_TZ_STD_OFFSET_S`, `RLCD_TZ_EU_DST`). A user outside CET must build the firmware again. Add the key `tz_offset_min` (-720 to 840 in 15 minute steps, default 60) and the key `tz_eu_dst` (0 or 1, default 1). Store both at the end of the config trailer. Build each `TimeZone` from the keys. Use the macros only as the default values. Reject a value outside the range and a value that is not a multiple of 15. Add both keys to the template and to the three `ConfigSchema` files.
-  Test: Add host tests for the parser limits, the 15 minute step, the RTC restore of the trailer bytes, the local time of `NtpTime` with offset -300 and DST 0, and `testConfigExampleTemplateInSync`. Run the host unit tests, `arduino-cli compile rlcd_panel`, `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch`.
-  Rank: Score 34/40 (Use 7, Setup 9, Harmony 9, Safety 9, Effort M)
-
 - [ ] Console command CRASH with the core dump summary
   Area: feature, firmware, console, diagnostics
   Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialConsoleRunner`, `SerialCommandRules`), rlcd_panel/rlcd_panel.ino, rlcd_panel/power_manager.h (`ResetReasonCodec`), tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/crash_reply_sample.txt
