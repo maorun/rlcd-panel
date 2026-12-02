@@ -36,6 +36,11 @@ import com.rlcdpanel.phone.finder.SensorFinderScanner
 import com.rlcdpanel.phone.finder.SignalSeries
 import com.rlcdpanel.phone.finder.SlotAssignment
 import com.rlcdpanel.phone.protocol.AckCommand
+import com.rlcdpanel.phone.protocol.BatteryForecast
+import com.rlcdpanel.phone.protocol.TailRow
+import com.rlcdpanel.phone.widget.ClimateWidget
+import com.rlcdpanel.phone.widget.WidgetSnapshotStore
+import androidx.glance.appwidget.updateAll
 import com.rlcdpanel.phone.protocol.AlertLimits
 import com.rlcdpanel.phone.protocol.ConfigChangedReply
 import com.rlcdpanel.phone.protocol.ConfigBackupReply
@@ -1065,7 +1070,18 @@ class MainActivity : ComponentActivity() {
                 is ConsoleReply.Status -> TailState(message = TailCommand.errorText(reply.line) ?: BleConsoleClient.errorText(reply))
                 else -> TailState(message = BleConsoleClient.errorText(reply))
             }
+            runCatching { saveWidgetForecast(tailState.rows) }
         }
+    }
+
+    /** Keeps the earliest battery change of a tail read for the home screen widget and redraws it. */
+    private fun saveWidgetForecast(rows: List<TailRow>) {
+        // A read below 7 days cannot give a forecast, so it keeps the stored value (`TAIL` gives at most 72 rows).
+        if (rows.isEmpty() || BatteryForecast.needsLongerLog(rows)) return
+        val next = BatteryForecast.earliest(rows, BatteryForecast.limitPct(panelConfig))
+        val context = applicationContext
+        WidgetSnapshotStore.saveForecast(context, next?.let { WidgetSnapshotStore.Forecast(it.first, it.second) })
+        lifecycleScope.launch { ClimateWidget().updateAll(context) }
     }
 
     private fun closeDays() {

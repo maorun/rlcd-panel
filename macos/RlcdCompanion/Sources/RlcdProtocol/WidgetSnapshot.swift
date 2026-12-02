@@ -13,6 +13,17 @@ public struct WidgetRoom: Codable, Equatable, Sendable {
     }
 }
 
+/// Earliest battery change forecast with the name of its sensor (the Wear OS tile shows the same line).
+public struct WidgetBatteryForecast: Codable, Equatable, Sendable {
+    public let name: String
+    public let date: Date
+
+    public init(name: String, date: Date) {
+        self.name = name
+        self.date = date
+    }
+}
+
 /// Data the app shares with the WidgetKit extension through the app group: the rooms of the newest
 /// telemetry frames, the active alert names and the frame time. The widget reads it only; it starts no
 /// BLE scan.
@@ -31,23 +42,35 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public let rooms: [WidgetRoom]
     public let alertNames: [String]
     public let cellPercent: Int?
+    /// `nil` for no forecast and for a snapshot of an older app version (the field is optional in the file).
+    public let batteryForecast: WidgetBatteryForecast?
 
-    public init(frameTime: Date, rooms: [WidgetRoom], alertNames: [String], cellPercent: Int? = nil) {
+    /// The forecast line shows a date at most this many days ahead.
+    public static let forecastWindowDays = 30
+
+    public init(frameTime: Date, rooms: [WidgetRoom], alertNames: [String], cellPercent: Int? = nil, batteryForecast: WidgetBatteryForecast? = nil) {
         self.frameTime = frameTime
         self.rooms = rooms
         self.alertNames = alertNames
         self.cellPercent = cellPercent
+        self.batteryForecast = batteryForecast
     }
 
     /// Builds the snapshot from the merged telemetry frame: each tile with a valid reading in tile order
     /// (onboard first), named by the config (`ClimateCompare.name`), at most `maxRooms`.
-    public static func build(frame: TelemetryFrame, config: ConfigReply?, at time: Date) -> WidgetSnapshot {
+    public static func build(frame: TelemetryFrame, config: ConfigReply?, at time: Date, forecast: (sensor: Int, date: Date)? = nil) -> WidgetSnapshot {
         var rooms: [WidgetRoom] = []
         for (i, tile) in frame.tiles.enumerated() where tile.isValid {
             rooms.append(WidgetRoom(name: ClimateCompare.name(sensor: i, config: config), temperatureC: tile.temperatureC, humidityPct: tile.humidityPct))
             if rooms.count == maxRooms { break }
         }
-        return WidgetSnapshot(frameTime: time, rooms: rooms, alertNames: frame.alerts.names, cellPercent: frame.cellPercent)
+        let battery = forecast.map { WidgetBatteryForecast(name: ClimateCompare.name(sensor: $0.sensor, config: config), date: $0.date) }
+        return WidgetSnapshot(frameTime: time, rooms: rooms, alertNames: frame.alerts.names, cellPercent: frame.cellPercent, batteryForecast: battery)
+    }
+
+    /// Copy with another forecast; the app keeps the stored forecast until it calculates a new one.
+    public func replacingForecast(_ forecast: WidgetBatteryForecast?) -> WidgetSnapshot {
+        WidgetSnapshot(frameTime: frameTime, rooms: rooms, alertNames: alertNames, cellPercent: cellPercent, batteryForecast: forecast)
     }
 
     /// Age of the frame in seconds; a frame time in the future counts as age 0.
@@ -66,6 +89,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         let gap = frameTime.timeIntervalSince(previous.frameTime)
         return gap >= 0 && gap < Self.unchangedWriteGapSeconds
             && rooms == previous.rooms && alertNames == previous.alertNames && cellPercent == previous.cellPercent
+            && batteryForecast == previous.batteryForecast
     }
 
     /// True when the age exceeds `maxAgeSeconds` (exactly 35 minutes is still fresh).
@@ -85,6 +109,16 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     /// Alert names to show: none for a stale snapshot.
     public func visibleAlerts(now: Date) -> [String] { isStale(now: now) ? [] : alertNames }
+
+    /// `Battery: <name> <date>` (date `YYYY-MM-DD`, panel time) when the forecast date is at most 30 days ahead.
+    /// A date more than 1 day in the past counts as old. `nil` for a missing forecast (same rules as the Wear OS tile).
+    public func batteryLine(now: Date) -> String? {
+        guard let forecast = batteryForecast else { return nil }
+        let ahead = forecast.date.timeIntervalSince(now)
+        guard ahead >= -86_400, ahead <= Double(Self.forecastWindowDays) * 86_400,
+              let text = PanelClock.format(date: forecast.date) else { return nil }
+        return "Battery: \(forecast.name) \(text.prefix(10))"
+    }
 
     /// Age text such as `3 min` or `2 h`; empty for a snapshot below one minute.
     public func ageText(now: Date) -> String {
