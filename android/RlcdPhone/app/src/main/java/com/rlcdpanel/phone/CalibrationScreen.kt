@@ -178,6 +178,8 @@ fun CalibrationScreen(
     onSpread: () -> Unit,
     onApplySpread: (SpreadReply.Proposal) -> Unit,
     onCheck: (String) -> Unit,
+    /** Shares the Markdown calibration report (`CalibrationReport`) through `Intent.ACTION_SEND`. */
+    onShareReport: () -> Unit,
     /** Time of the injected clock for the wait text of the result check. */
     clock: () -> Long,
     onBack: () -> Unit
@@ -271,6 +273,14 @@ fun CalibrationScreen(
                     }
                 }
             }
+            item { Text("Calibration report", style = MaterialTheme.typography.titleMedium) }
+            item {
+                Text(
+                    "Nutzt die letzten Lesungen von VERSION, CONFIG CHANGED, SPREAD, CALIB AGE und Salztest. Fehlende Teile zeigt der Bericht als --.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            item { OutlinedButton(onClick = onShareReport) { Text("Share report") } }
             item { Text("Salt check", style = MaterialTheme.typography.titleMedium) }
             item {
                 Text(

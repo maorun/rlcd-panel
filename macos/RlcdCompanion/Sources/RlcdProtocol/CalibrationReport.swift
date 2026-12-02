@@ -1,7 +1,7 @@
 import Foundation
 
 /// Markdown record of the calibration state: the `VERSION` reply, the offset and gain keys of `CONFIG CHANGED`,
-/// the newest `SPREAD` reply and the stored salt results. Each part shows the time of its read; a missing part
+/// the newest `SPREAD` reply, the `CALIB AGE` reply and the stored salt results. Each part shows the time of its read; a missing part
 /// shows `--`.
 public enum CalibrationReport {
     /// One reply with the time of its read. A `nil` value is a missing part.
@@ -30,11 +30,13 @@ public enum CalibrationReport {
 
     /// The Markdown text. `generated` is the time of the export.
     public static func render(generated: Date, version: Part<VersionReply>, changed: Part<[ConfigChangedEntry]>,
-                              spread: Part<SpreadReply>, salt: Part<SaltReply>, saltMagnesium: Part<SaltReply>) -> String {
+                              spread: Part<SpreadReply>, age: Part<CalibrationAgeReply> = .init(nil, date: nil),
+                              salt: Part<SaltReply>, saltMagnesium: Part<SaltReply>) -> String {
         var out = ["# Calibration report", "", "Generated: \(dateText(generated))", ""]
         out += versionSection(version)
         out += keySection(changed)
         out += spreadSection(spread)
+        out += ageSection(age)
         out += ["## Salt check", ""]
         out += saltLines(title: "NaCl (75 %RH)", salt)
         out += saltLines(title: "MgCl2 (33 %RH)", saltMagnesium)
@@ -84,6 +86,16 @@ public enum CalibrationReport {
         }
     }
 
+    private static func ageSection(_ part: Part<CalibrationAgeReply>) -> [String] {
+        var out = heading("Calibration age", part.date, present: part.value != nil)
+        guard let reply = part.value else { return out + ["--", ""] }
+        out += ["| Sensor | Name | Date | Days |", "| --- | --- | --- | --- |"]
+        out += reply.rows.map {
+            "| \($0.sensor) | \(cell($0.name)) | \($0.date ?? "--") | \($0.days.map(String.init) ?? "--") |"
+        }
+        return out + [""]
+    }
+
     private static func saltLines(title: String, _ part: Part<SaltReply>) -> [String] {
         var out = ["### \(title)", "", "Read: \(part.value != nil ? dateText(part.date) : "--")", ""]
         guard let reply = part.value else { return out + ["--", ""] }
@@ -105,7 +117,7 @@ public enum CalibrationReport {
 /// Time of the last good read of each part of the report. A part that the app clears keeps its time here; the
 /// report ignores a time without a value.
 public struct CalibrationReadLog: Equatable {
-    public enum Part: Hashable { case version, configChanged, spread, salt, saltMagnesium }
+    public enum Part: Hashable { case version, configChanged, spread, calibAge, salt, saltMagnesium }
 
     private var dates: [Part: Date] = [:]
 
