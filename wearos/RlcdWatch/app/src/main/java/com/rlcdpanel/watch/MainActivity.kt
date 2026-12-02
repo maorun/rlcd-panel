@@ -40,6 +40,9 @@ import com.rlcdpanel.watch.protocol.SignalMeter
 import com.rlcdpanel.watch.protocol.AlertLimitStepper
 import com.rlcdpanel.watch.protocol.AlertLimits
 import com.rlcdpanel.watch.protocol.AgeDuePrefs
+import com.rlcdpanel.watch.protocol.BatteryCalCommand
+import com.rlcdpanel.watch.protocol.BatteryCalReply
+import com.rlcdpanel.watch.protocol.BatteryCalText
 import com.rlcdpanel.watch.protocol.CalibrationAgeDue
 import com.rlcdpanel.watch.protocol.CalibrationAgeReply
 import com.rlcdpanel.watch.protocol.CalibrationAgeRow
@@ -240,6 +243,8 @@ class MainActivity : ComponentActivity() {
     private var calibState by mutableStateOf(CalibrationState())
     private var pendingCalibRead = false
     private var calibAgeMode = false
+    private var calibBatteryMode = false
+    private var calibBatteryMv by mutableStateOf(BatteryVoltagePicker.DEFAULT)
     private var showAlertLimits by mutableStateOf(false)
     private var alertLimitState by mutableStateOf(AlertLimitState())
     private var showFrsi by mutableStateOf(false)
@@ -386,7 +391,8 @@ class MainActivity : ComponentActivity() {
             spreadState = SpreadState(message = "Bluetooth-Berechtigung fehlt")
         } else if (calib) {
             calibAgeMode = false
-            calibState = calibState.copy(isReading = false, isReadingAge = false, reply = null, isError = true, message = "Bluetooth-Berechtigung fehlt")
+            calibBatteryMode = false
+            calibState = calibState.copy(isReading = false, isReadingAge = false, isReadingBattery = false, reply = null, isError = true, message = "Bluetooth-Berechtigung fehlt")
         } else if (frsi) {
             frsiState = frsiState.copy(isReading = false, reply = null, confirming = false, message = "Bluetooth-Berechtigung fehlt")
         } else if (today) {
@@ -660,6 +666,11 @@ class MainActivity : ComponentActivity() {
                     onRead = { readCalib() },
                     onApply = { applyCalib() },
                     onReadAge = { readCalibAge() },
+                    batteryMv = calibBatteryMv,
+                    onBatteryMv = { calibBatteryMv = it; calibState = calibState.copy(batteryCal = null, message = null, isError = false) },
+                    onReadBattery = { readBatteryCal() },
+                    onApplyBattery = { applyBatteryCal() },
+                    batteryChanged = { it.changes(panelConfig.values).isNotEmpty() },
                     ageName = { panelConfig.tileName(it) }
                 )
                 return@setContent
@@ -941,6 +952,8 @@ onApply = { applySpread(it) }
         pendingSpreadRead = false
         calibState = CalibrationState()
         pendingCalibRead = false
+        calibAgeMode = false
+        calibBatteryMode = false
         frsiState = FrsiState()
         pendingFrsiRead = false
         showFrsi = false
@@ -1827,6 +1840,7 @@ onApply = { applySpread(it) }
         consoleClient.cancel()
         pendingCalibRead = false
         calibAgeMode = false
+        calibBatteryMode = false
         // Keep the age rows: the diagnostics report reads them. `onStop` resets them with the whole state.
         calibState = CalibrationState(reference = calibState.reference, age = calibState.age, ageError = calibState.ageError)
         showCalib = false
@@ -1860,6 +1874,78 @@ onApply = { applySpread(it) }
             return
         }
         startCalibRead()
+    }
+
+    /** Asks for the console permissions, then sends `BATTERY CAL <mV>` once. Only the `Akku vergleichen` chip calls it. It sends no `SET`. */
+    private fun readBatteryCal() {
+        if (calibState.isReading || calibState.isApplying || calibState.isReadingAge || calibState.isReadingBattery || pendingCalibRead) return
+        if (calibBusy()) {
+            calibState = calibState.copy(isError = true, message = "Panel-Verbindung ist belegt")
+            return
+        }
+        calibState = calibState.copy(isReadingBattery = true, batteryCal = null, isError = false, message = null)
+        val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        } else {
+            emptyList()
+        }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (needed.isNotEmpty()) {
+            calibBatteryMode = true
+            pendingCalibRead = true
+            consolePermissionLauncher.launch(needed.toTypedArray())
+            return
+        }
+        startBatteryCalRead()
+    }
+
+    private fun startBatteryCalRead() {
+        val mv = calibBatteryMv
+        if (consoleClient.isRunning) {
+            calibState = calibState.copy(isReadingBattery = false, isError = true, message = "Panel-Verbindung ist belegt")
+            return
+        }
+        consoleClient.send(BatteryCalCommand.line(mv)) { reply ->
+            calibState = when (reply) {
+                is ConsoleReply.Frame -> try {
+                    val parsed = BatteryCalReply.parse(reply.lines)
+                    // The user picked another voltage meanwhile: the reply belongs to the old input.
+                    if (parsed.measured != calibBatteryMv) calibState.copy(isReadingBattery = false, isError = true, message = "Eingabe geändert")
+                    else calibState.copy(isReadingBattery = false, batteryCal = parsed)
+                } catch (e: ParseException) {
+                    calibState.copy(isReadingBattery = false, isError = true, message = "Antwort nicht lesbar")
+                }
+                is ConsoleReply.Status -> calibState.copy(isReadingBattery = false, isError = true, message = BatteryCalText.status(reply.line))
+                else -> calibState.copy(isReadingBattery = false, isError = true, message = BleConsoleClient.errorText(reply))
+            }
+        }
+    }
+
+    /** Sends `SET battery_offset_mv=<N>`, then `CONFIG`. Only the `Offset übernehmen` chip calls it. */
+    private fun applyBatteryCal() {
+        val reply = calibState.batteryCal ?: return
+        val changes = reply.changes(panelConfig.values)
+        if (changes.isEmpty() || calibState.isApplying || calibState.isReading || calibState.isReadingBattery || calibBusy()) return
+        val before = calibState
+        calibState = before.copy(isApplying = true, message = null, isError = false)
+        CalibrationBatch(changes).run(consoleClient::send) { result ->
+            val outcome = CalibrationText.applyOutcome(result)
+            calibState = before.copy(
+                isApplying = false,
+                batteryCal = if (outcome.changed) null else before.batteryCal,
+                isError = outcome.isError,
+                message = outcome.message
+            )
+            if (outcome.changed) {
+                saltConfigStale = true
+                val frame = result.config
+                if (frame != null) {
+                    isReadingConfig = true
+                    handleConfigReply(frame)
+                } else {
+                    startConfigRead()
+                }
+            }
+        }
     }
 
     /** Asks for the console permissions, then sends `CALIB AGE` once. Only the `Calibration age` chip calls it. It sends no `SET`. */
@@ -1936,6 +2022,11 @@ onApply = { applySpread(it) }
 
     /** A failed CRC-32, a timeout or an `ERR` reply gives one error text. The command is not repeated. */
     private fun startCalibRead() {
+        if (calibBatteryMode) {
+            calibBatteryMode = false
+            startBatteryCalRead()
+            return
+        }
         if (calibAgeMode) {
             calibAgeMode = false
             startCalibAgeRead()
