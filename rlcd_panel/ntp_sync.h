@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "device_config.h"
 #include "pcf85063_rtc.h"
 
 // Optional Wi-Fi credentials. The file is not versioned (see .gitignore); copy
@@ -29,12 +30,8 @@
 #ifndef RLCD_WIFI_PASSWORD
 #define RLCD_WIFI_PASSWORD ""
 #endif
-#ifndef RLCD_TZ_STD_OFFSET_S
-#define RLCD_TZ_STD_OFFSET_S 3600 // CET, UTC+1
-#endif
-#ifndef RLCD_TZ_EU_DST
-#define RLCD_TZ_EU_DST 1 // CEST, UTC+2, from the last Sunday of March to the last of October
-#endif
+// The macros RLCD_TZ_STD_OFFSET_S and RLCD_TZ_EU_DST are the default of the keys tz_offset_min and
+// tz_eu_dst (device_config.h). The firmware builds the TimeZone from the keys.
 
 namespace rlcd_panel {
 
@@ -43,6 +40,14 @@ namespace rlcd_panel {
 struct TimeZone {
   int32_t std_offset_s = 3600; // offset to UTC outside of DST
   bool eu_dst = true;
+
+  // The time zone of config.ini: tz_offset_min in minutes, tz_eu_dst 0 or 1.
+  static TimeZone fromConfig(const DeviceConfig& config) {
+    TimeZone tz;
+    tz.std_offset_s = static_cast<int32_t>(config.tz_offset_min) * 60;
+    tz.eu_dst = config.tz_eu_dst != 0;
+    return tz;
+  }
 };
 
 // Pure date and time maths. It has no Arduino dependency, so the host tests build it.

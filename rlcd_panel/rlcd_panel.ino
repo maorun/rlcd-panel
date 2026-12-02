@@ -365,7 +365,7 @@ void updateRtc() {
 // configuration, a failed connection or a timeout leaves the RTC unchanged and starts a backoff.
 // The call is bounded to about 14 s. Returns true when the RTC got a new time.
 bool syncNtpTime(bool key_wakeup) {
-  const TimeZone tz{RLCD_TZ_STD_OFFSET_S, RLCD_TZ_EU_DST != 0};
+  const TimeZone tz = TimeZone::fromConfig(config());
   const bool credentials = NtpSchedule::hasCredentials(RLCD_WIFI_SSID, RLCD_WIFI_PASSWORD);
   const bool battery_low = g_state.battery.valid && g_state.battery.low_battery;
   if (NtpSchedule::decide(g_state.ntp, nowMs(), key_wakeup, credentials, g_rtc.present(), battery_low,
@@ -1896,7 +1896,7 @@ void setup() {
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::NTP_SYNC) {
       // One sync on request, USB only (BleConsoleBridge::gate). No card access. The radio runs only inside the call
       // (about 14 s); the save of this wake cycle writes the NTP state.
-      const TimeZone ntp_tz{RLCD_TZ_STD_OFFSET_S, RLCD_TZ_EU_DST != 0};
+      const TimeZone ntp_tz = TimeZone::fromConfig(config());
       RtcTime ntp_now = g_rtc_time;
       ble_console.stop(); // the radio is Wi-Fi only inside the call
       Runner::ntpSync(sink, g_state.ntp, NtpSchedule::hasCredentials(RLCD_WIFI_SSID, RLCD_WIFI_PASSWORD),

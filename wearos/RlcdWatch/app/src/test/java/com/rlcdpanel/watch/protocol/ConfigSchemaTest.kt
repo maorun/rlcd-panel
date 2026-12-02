@@ -106,6 +106,16 @@ class ConfigSchemaTest {
     }
 
     @Test
+    fun timeZoneKeysAcceptTheirRange() {
+        for (ok in listOf("-720", "0", "60", "345", "840")) assertNull("tz_offset_min=$ok", ConfigSchema.validate("tz_offset_min", ok))
+        for (bad in listOf("-721", "841", "61", "-1", "7.5", "x", "")) assertNotNull("tz_offset_min=$bad", ConfigSchema.validate("tz_offset_min", bad))
+        assertEquals("60", ConfigSchema.entry("tz_offset_min")!!.defaultValue)
+        for (ok in listOf("0", "1")) assertNull("tz_eu_dst=$ok", ConfigSchema.validate("tz_eu_dst", ok))
+        for (bad in listOf("2", "-1", "x", "")) assertNotNull("tz_eu_dst=$bad", ConfigSchema.validate("tz_eu_dst", bad))
+        assertEquals("1", ConfigSchema.entry("tz_eu_dst")!!.defaultValue)
+    }
+
+    @Test
     fun bootDisplayModeAcceptsZeroToFiveWithoutThree() {
         for (ok in listOf("0", "1", "2", "4", "5")) assertNull("boot_display_mode=$ok", ConfigSchema.validate("boot_display_mode", ok))
         for (bad in listOf("3", "6", "-1", "x", "")) assertNotNull("boot_display_mode=$bad", ConfigSchema.validate("boot_display_mode", bad))

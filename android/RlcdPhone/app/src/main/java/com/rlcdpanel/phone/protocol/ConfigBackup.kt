@@ -66,6 +66,8 @@ object ConfigKeys {
         add(ConfigEntry("boot_display_mode", ConfigKind.Enumeration(listOf("0", "1", "2", "4", "5")), "0"))
         add(int("calib_max_age_d", 90, 730, "365", off = 0))
         add(int("rssi_low_dbm", -100, -70, "0", off = 0))
+        add(int("tz_offset_min", -720, 840, "60"))
+        add(int("tz_eu_dst", 0, 1, "1"))
         add(int("heat_alert_limit_c", 27, 45, "0", off = 0))
         add(int("dry_alert_limit_rh", 20, 45, "0", off = 0))
         add(dec("window_drop_c", 1.0, 5.0, "0", off = 0.0))
@@ -124,7 +126,7 @@ object ConfigKeys {
     fun validate(key: String, value: String): String? {
         val entry = byKey[key] ?: return "Unknown key"
         return when (val kind = entry.kind) {
-            is ConfigKind.Integer -> validateInteger(value, kind.min, kind.max, kind.off)
+            is ConfigKind.Integer -> validateInteger(value, kind.min, kind.max, kind.off) ?: validateStep(key, value)
             is ConfigKind.BitMask -> validateInteger(value, 0, (1 shl kind.bits) - 1, null)
             is ConfigKind.Decimal -> {
                 val v = CalibrationKeys.parseNumber(value) ?: return "Not a number"
@@ -143,6 +145,15 @@ object ConfigKeys {
                 else -> null
             }
         }
+    }
+
+    /** Keys whose integer value must be a multiple of a step. `DeviceConfigParser` rejects the others. */
+    private val steps = mapOf("tz_offset_min" to 15)
+
+    private fun validateStep(key: String, value: String): String? {
+        val step = steps[key] ?: return null
+        val v = CalibrationKeys.parseNumber(value) ?: return null
+        return if (v.toInt() % step == 0) null else "Multiple of $step needed"
     }
 
     private fun validateInteger(value: String, lo: Int, hi: Int, off: Int?): String? {
