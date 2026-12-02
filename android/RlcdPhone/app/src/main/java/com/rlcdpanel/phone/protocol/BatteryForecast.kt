@@ -78,6 +78,11 @@ object BatteryForecast {
         return maxOf(target, newest).toLong()
     }
 
+    /** Slot (1 to 10) and epoch milliseconds of the earliest forecast over all slots, or null without any forecast. */
+    fun earliest(rows: List<TailRow>, limitPct: Double): Pair<Int, Long>? =
+        (1..TailReply.SLOT_COUNT).mapNotNull { slot -> estimate(rows, slot, limitPct)?.let { slot to it } }
+            .minByOrNull { it.second }
+
     /** Days between the oldest and the newest row; 0 for fewer than 2 rows with a valid time stamp. */
     fun spanDays(rows: List<TailRow>): Double {
         val times = rows.mapNotNull { epoch(it.timestamp) }

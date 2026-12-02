@@ -129,4 +129,54 @@ class ClimateWidgetModelTest {
         assertNull(WidgetSnapshotStore.decode("1;50;0;1000;NaN,5|-|-|-|-|-"))
         assertNull(WidgetSnapshotStore.decode(null))
     }
+
+    // Battery forecast line (same rules as the Wear OS tile).
+    private val day = 86_400_000L
+    private val now = 1_800_000_000_000L
+
+    private fun line(forecast: WidgetSnapshotStore.Forecast?) = ClimateWidgetModel.batteryLine(forecast, config, now)
+
+    @Test
+    fun forecastIn10DaysShowsLine() {
+        val date = com.rlcdpanel.phone.protocol.PanelClock.format(now + 10 * day)!!.substring(0, 10)
+        assertEquals("Battery: Living $date", line(WidgetSnapshotStore.Forecast(1, now + 10 * day)))
+    }
+
+    @Test
+    fun forecastIn40DaysShowsNoLine() {
+        assertNull(line(WidgetSnapshotStore.Forecast(1, now + 40 * day)))
+        assertNotNull(line(WidgetSnapshotStore.Forecast(1, now + 30 * day)))
+        assertNull(line(WidgetSnapshotStore.Forecast(1, now - 5 * day)))
+        assertNull(line(WidgetSnapshotStore.Forecast(1, now + 31 * day)))
+        assertNotNull(line(WidgetSnapshotStore.Forecast(1, now - day)))
+        assertNull(line(WidgetSnapshotStore.Forecast(1, now - 2 * day)))
+    }
+
+    @Test
+    fun missingForecastShowsNoLine() {
+        assertNull(line(null))
+        val state = ClimateWidgetModel.build(snapshot("five_tiles"), receivedAt, config)
+        assertNull(state.batteryLine)
+    }
+
+    @Test
+    fun buildCarriesForecastLine() {
+        val forecast = WidgetSnapshotStore.Forecast(1, receivedAt + 10 * day)
+        val state = ClimateWidgetModel.build(snapshot("five_tiles"), receivedAt, config, forecast)
+        assertTrue(state.batteryLine!!.startsWith("Battery: Living "))
+    }
+
+    @Test
+    fun oldStoreWithoutForecastDecodesToNull() {
+        assertNull(WidgetSnapshotStore.decodeForecast(null))
+        assertNull(WidgetSnapshotStore.decodeForecast(""))
+        assertNull(WidgetSnapshotStore.decodeForecast("0;5"))
+        assertNull(WidgetSnapshotStore.decodeForecast("x;5"))
+    }
+
+    @Test
+    fun forecastRoundTrip() {
+        val forecast = WidgetSnapshotStore.Forecast(3, 1_800_864_000_000L)
+        assertEquals(forecast, WidgetSnapshotStore.decodeForecast(WidgetSnapshotStore.encodeForecast(forecast)))
+    }
 }

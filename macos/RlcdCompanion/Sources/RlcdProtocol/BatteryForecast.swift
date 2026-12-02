@@ -61,6 +61,13 @@ public enum BatteryForecast {
         return Date(timeIntervalSince1970: max(target, newest))
     }
 
+    /// Slot (1 to 5) and date of the earliest forecast over all slots, or `nil` without any forecast.
+    public static func earliest(rows: [ClimateRow], limitPct: Double) -> (sensor: Int, date: Date)? {
+        (1..<ClimateLog.sensorNames.count).compactMap { sensor in
+            estimate(rows: rows, sensor: sensor, limitPct: limitPct).map { (sensor: sensor, date: $0) }
+        }.min { $0.date < $1.date }
+    }
+
     /// The panel writes local time in Europe/Berlin.
     private static let parser: DateFormatter = {
         let f = DateFormatter()
