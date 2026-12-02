@@ -161,8 +161,8 @@ class ClimateWidgetModelTest {
 
     @Test
     fun buildCarriesForecastLine() {
-        val forecast = WidgetSnapshotStore.Forecast(1, receivedAt + 10 * day)
-        val state = ClimateWidgetModel.build(snapshot("five_tiles"), receivedAt, config, forecast)
+        val forecast = WidgetSnapshotStore.Forecast(1, now + 10 * day)
+        val state = ClimateWidgetModel.build(snapshot("five_tiles", at = now), now, config, forecast)
         assertTrue(state.batteryLine!!.startsWith("Battery: Living "))
     }
 
