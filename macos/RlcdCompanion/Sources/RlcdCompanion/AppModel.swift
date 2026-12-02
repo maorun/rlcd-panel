@@ -1444,6 +1444,7 @@ final class AppModel: ConsoleLinkDelegate {
             version: .init(version, date: log.date(.version)),
             changed: .init(configChanged, date: log.date(.configChanged)),
             spread: .init(spread, date: log.date(.spread)),
+            age: .init(calibAgeResult, date: log.date(.calibAge)),
             salt: .init(salt, date: log.date(.salt)),
             saltMagnesium: .init(saltMagnesium, date: log.date(.saltMagnesium)))
     }
@@ -2413,6 +2414,7 @@ final class AppModel: ConsoleLinkDelegate {
             case let (.calibAge, .frame(lines)):
                 calibAgeResult = nil // a reply that fails to parse must not leave the old rows
                 calibAgeResult = try CalibrationAgeReply.parse(lines: lines)
+                calibrationReadLog.record(.calibAge, at: Date())
                 if let r = calibAgeResult { checkCalibrationAgeNotifications(r) }
             case (.calibAge, .file): message = "Unexpected file reply"
             case let (.tail, .frame(lines)):

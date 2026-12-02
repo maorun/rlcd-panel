@@ -45,6 +45,8 @@ import com.rlcdpanel.phone.protocol.ConfigProfileStorage
 import com.rlcdpanel.phone.protocol.ConfigProfileStore
 import com.rlcdpanel.phone.protocol.ConfigSchema
 import com.rlcdpanel.phone.protocol.CalibrationAgeReply
+import com.rlcdpanel.phone.protocol.CalibrationReadLog
+import com.rlcdpanel.phone.protocol.CalibrationReport
 import com.rlcdpanel.phone.service.AgeNoticePrefs
 import com.rlcdpanel.phone.service.CalibrationAgeNotice
 import com.rlcdpanel.phone.protocol.BatteryCalCommand
@@ -239,6 +241,8 @@ class MainActivity : ComponentActivity() {
     private var daysStored by mutableStateOf<List<DaysRow>>(emptyList())
     private var tailRows by mutableStateOf(TailCommand.CHOICES.first())
     private var calibState by mutableStateOf(CalibrationState())
+    /** Time of the last good read of each part of the calibration report. */
+    private val calibReadLog = CalibrationReadLog()
     private var pendingConsoleAction: (() -> Unit)? = null
     private var healthState by mutableStateOf(SensorHealthState())
     private var configState by mutableStateOf(ConfigReadState())
@@ -467,6 +471,7 @@ class MainActivity : ComponentActivity() {
                     onSpread = { withConsolePermission { readSpread() } },
                     onApplySpread = { proposal -> withConsolePermission { applySpread(proposal) } },
                     clock = calibChecks::nowMs,
+                    onShareReport = { shareCalibrationReport() },
                     onCheck = { sensor -> if (!calibState.isBusy && !calibState.isWatching && !showCheckTooEarly(sensor)) withConsolePermission { runCheck(sensor) } },
                     onBack = { closeCalibration() }
                 )
@@ -858,6 +863,25 @@ class MainActivity : ComponentActivity() {
         val text = DiagnosticsReport.build(versionState.reply, healthState.status, lastRejects, selfTest = selfTestState.reply, reception = receptionState.rows.takeIf { receptionState.hasReply }, calibrationAge = calibState.age)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(send, "Bericht teilen"))
+    }
+
+    /** Shares the Markdown calibration report of the replies read so far; a part that was not read shows `--`. */
+    private fun shareCalibrationReport() {
+        val text = CalibrationReport.render(
+            generatedMs = System.currentTimeMillis(),
+            version = CalibrationReport.Part(versionState.reply, calibReadLog.time(CalibrationReadLog.Part.VERSION)),
+            changed = CalibrationReport.Part(configEditorState.changed, calibReadLog.time(CalibrationReadLog.Part.CONFIG_CHANGED)),
+            spread = CalibrationReport.Part(calibState.spread, calibReadLog.time(CalibrationReadLog.Part.SPREAD)),
+            age = CalibrationReport.Part(calibState.age, calibReadLog.time(CalibrationReadLog.Part.CALIB_AGE)),
+            salt = CalibrationReport.Part(calibState.naCl, calibReadLog.time(CalibrationReadLog.Part.SALT)),
+            saltMagnesium = CalibrationReport.Part(calibState.mgCl2, calibReadLog.time(CalibrationReadLog.Part.SALT_MAGNESIUM))
+        )
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Calibration report")
             putExtra(Intent.EXTRA_TEXT, text)
         }
         startActivity(Intent.createChooser(send, "Bericht teilen"))
@@ -1652,6 +1676,7 @@ class MainActivity : ComponentActivity() {
                 val failure = when (reply) {
                     is ConsoleReply.Frame -> try {
                         val parsed = ConfigChangedReply.parse(reply.lines)
+                        calibReadLog.record(CalibrationReadLog.Part.CONFIG_CHANGED, System.currentTimeMillis())
                         configEditorState = configEditorState.copy(isBusy = false, changed = parsed)
                         null
                     } catch (e: ParseException) {
@@ -2114,8 +2139,10 @@ class MainActivity : ComponentActivity() {
                     } else if (name != expected) {
                         calibState.copy(isBusy = false, isError = true, message = "Antwort gehört zu $name, nicht zu $expected")
                     } else if (magnesium) {
+                        calibReadLog.record(CalibrationReadLog.Part.SALT_MAGNESIUM, System.currentTimeMillis())
                         calibState.copy(isBusy = false, mgCl2 = salt)
                     } else {
+                        calibReadLog.record(CalibrationReadLog.Part.SALT, System.currentTimeMillis())
                         calibState.copy(isBusy = false, naCl = salt)
                     }
                 } catch (e: ParseException) {
@@ -2197,6 +2224,7 @@ class MainActivity : ComponentActivity() {
             calibState = when (reply) {
                 is ConsoleReply.Frame -> try {
                     calibState.copy(isBusy = false, spread = SpreadReply.parse(reply.lines), spreadReplyHours = hours)
+                        .also { calibReadLog.record(CalibrationReadLog.Part.SPREAD, System.currentTimeMillis()) }
                 } catch (e: ParseException) {
                     calibState.copy(isBusy = false, isError = true, message = "Antwort nicht lesbar: ${e.line.take(80)}")
                 }
@@ -2234,7 +2262,7 @@ class MainActivity : ComponentActivity() {
                             calibState.copy(
                                 isBusy = false, isError = false, message = "Übernommen: ${proposal.tempKey}, ${proposal.rhKey}",
                                 spread = SpreadReply.parse(reply.lines)
-                            )
+                            ).also { calibReadLog.record(CalibrationReadLog.Part.SPREAD, System.currentTimeMillis()) }
                         } catch (e: ParseException) {
                             calibState.copy(isBusy = false, isError = true, message = "Antwort nicht lesbar: ${e.line.take(80)}")
                         }
@@ -2379,6 +2407,7 @@ class MainActivity : ComponentActivity() {
                 is ConsoleReply.Frame -> try {
                     val rows = CalibrationAgeReply.parse(reply.lines)
                     checkCalibrationAgeNotifications(rows)
+                    calibReadLog.record(CalibrationReadLog.Part.CALIB_AGE, System.currentTimeMillis())
                     calibState.copy(age = rows, ageError = null)
                 } catch (e: ParseException) {
                     calibState.copy(ageError = "Alter nicht lesbar: ${e.line.take(80)}")
@@ -2460,7 +2489,7 @@ class MainActivity : ComponentActivity() {
         consoleClient.send(CONSOLE_VERSION) { reply ->
             versionState = when (reply) {
                 is ConsoleReply.Frame -> try {
-                    VersionState(reply = VersionReply.parse(reply.lines))
+                    VersionState(reply = VersionReply.parse(reply.lines)).also { calibReadLog.record(CalibrationReadLog.Part.VERSION, System.currentTimeMillis()) }
                 } catch (e: ParseException) {
                     VersionState(message = "Antwort nicht lesbar: ${e.line.take(80)}")
                 }

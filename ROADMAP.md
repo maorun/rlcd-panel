@@ -44,13 +44,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests in the three apps that read `tests/fixtures/crash_reply_sample.txt` and test `CRASH NONE`, a bad hex value, a missing `CRC32` line and an `ERR` reply. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
   Rank: Score 32/40 (Use 4, Setup 9, Harmony 9, Safety 10, Effort M)
 
-- [ ] Calibration report export in the Android app
-  Area: feature, android, calibration
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/CalibrationReport.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/CalibrationScreen.kt, macos/RlcdCompanion/Sources/RlcdProtocol/CalibrationReport.swift
-  Goal: Only the macOS app exports a calibration record. Port `CalibrationReport` to Kotlin with the same Markdown layout: the `VERSION` reply, the offset and gain keys of `CONFIG CHANGED`, the newest `SPREAD` reply, the `CALIB AGE` reply and the stored salt results, each with the UTC time of its read and `--` for a missing part. Add a `Share report` action to the calibration screen with `Intent.ACTION_SEND`.
-  Test: Add `CalibrationReportTest.kt` with the fixtures `config_changed_reply_sample.txt`, `spread_reply_sample.txt` and `calib_age_reply_sample.txt`, with a missing part and with a key that is not a calibration key. Compare the Markdown text with the macOS test output for the same input. Run `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
-  Rank: Score 29/40 (Use 3, Setup 8, Harmony 8, Safety 10, Effort M)
-
 - [ ] Battery change forecast in the macOS and Android widgets
   Area: feature, macos, android
   Location: macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, macos/RlcdCompanion/Sources/RlcdProtocol/WidgetSnapshot.swift, macos/RlcdCompanion/Sources/RlcdProtocol/BatteryForecast.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/WidgetSnapshotStore.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/BatteryForecast.kt
