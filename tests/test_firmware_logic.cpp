@@ -30613,6 +30613,82 @@ void testBleConsoleIngressQueue() {
   assert(bleConsoleRun(bridge, "ION\n", 23, n) == "ERR UNKNOWN\n");
 }
 
+void testBleConsoleStopper() {
+  struct FakeHal {
+    bool server = true;
+    bool connected = false;
+    int polls_until_disconnect = 0;
+    std::vector<std::string> log;
+    uint32_t waited_ms = 0;
+    bool hasServer() const { return server; }
+    void stopAdvertising() { log.push_back("stopAdv"); }
+    bool isCentralConnected() {
+      if (connected && polls_until_disconnect > 0) {
+        --polls_until_disconnect;
+        if (polls_until_disconnect == 0) connected = false;
+      }
+      return connected;
+    }
+    void disconnectCentral() { log.push_back("disconnect"); }
+    void clearCallbacks() { log.push_back("clearCallbacks"); }
+    void deinitBle() { log.push_back("deinit"); }
+    void delayMs(uint32_t ms) { waited_ms += ms; }
+  };
+
+  // Without a server, nothing runs.
+  FakeHal no_srv;
+  no_srv.server = false;
+  BleConsoleStopper::stop(no_srv);
+  assert(no_srv.log.empty());
+
+  // Without a connected central, stop skips disconnect and delay.
+  FakeHal idle;
+  BleConsoleStopper::stop(idle);
+  assert((idle.log == std::vector<std::string>{"stopAdv", "clearCallbacks", "deinit"}));
+  assert(idle.waited_ms == 0);
+
+  // With a connected central that disconnects after 3 polls, wait + settle before clearing callbacks and deinit.
+  FakeHal active;
+  active.connected = true;
+  active.polls_until_disconnect = 3;
+  BleConsoleStopper::stop(active);
+  assert((active.log == std::vector<std::string>{"stopAdv", "disconnect", "clearCallbacks", "deinit"}));
+  assert(!active.connected);
+  assert(active.waited_ms == BleConsoleStopper::DISCONNECT_POLL_MS + BleConsoleStopper::DISCONNECT_SETTLE_MS);
+
+  // If the central never disconnects, the timeout + settle still finishes and deinit runs.
+  FakeHal stuck;
+  stuck.connected = true;
+  stuck.polls_until_disconnect = 1000;
+  BleConsoleStopper::stop(stuck);
+  assert((stuck.log == std::vector<std::string>{"stopAdv", "disconnect", "clearCallbacks", "deinit"}));
+  assert(stuck.waited_ms == BleConsoleStopper::DISCONNECT_TIMEOUT_MS + BleConsoleStopper::DISCONNECT_SETTLE_MS);
+}
+
+void testBleConsoleListenGrace() {
+  uint32_t start = 0;
+  bool active = false;
+  // Continuous listen allowed: always true, grace inactive.
+  assert(PowerManager::consoleListenGrace(true, false, 1000, start, active) && !active);
+  assert(PowerManager::consoleListenGrace(true, true, 2000, start, active) && !active);
+  // Continuous listen ended, no BLE client: false.
+  assert(!PowerManager::consoleListenGrace(false, false, 3000, start, active) && !active);
+  // Continuous listen ended, BLE client connected: extends for BLE_CONSOLE_GRACE_MS and does not re-arm after expiry.
+  assert(PowerManager::consoleListenGrace(false, true, 10000, start, active) && active && start == 10000);
+  assert(PowerManager::consoleListenGrace(false, true, 10000 + PowerManager::BLE_CONSOLE_GRACE_MS - 1, start, active));
+  assert(!PowerManager::consoleListenGrace(false, true, 10000 + PowerManager::BLE_CONSOLE_GRACE_MS, start, active));
+  assert(!PowerManager::consoleListenGrace(false, true, 10000 + PowerManager::BLE_CONSOLE_GRACE_MS + 100, start, active));
+  // Reset active via continuous_allowed before testing client disconnect during grace.
+  assert(PowerManager::consoleListenGrace(true, true, 30000, start, active) && !active);
+  assert(PowerManager::consoleListenGrace(false, true, 31000, start, active) && active && start == 31000);
+  assert(!PowerManager::consoleListenGrace(false, false, 31500, start, active) && !active);
+  // Unsigned subtraction survives uint32_t wraparound.
+  assert(PowerManager::consoleListenGrace(true, true, 0xFFFFFFE0u, start, active) && !active);
+  assert(PowerManager::consoleListenGrace(false, true, 0xFFFFFFF0u, start, active) && active);
+  assert(PowerManager::consoleListenGrace(false, true, 0xFFFFFFF0u + PowerManager::BLE_CONSOLE_GRACE_MS - 1u, start, active));
+  assert(!PowerManager::consoleListenGrace(false, true, 0xFFFFFFF0u + PowerManager::BLE_CONSOLE_GRACE_MS, start, active));
+}
+
 // ---- Heat alert (ALERT_HEAT, heat_alert_limit_c) ----
 
 uint8_t heatEvaluate(uint8_t previous, const Shtc3Reading& onboard, const SwitchBotReading* slots, float limit_c,
@@ -33941,6 +34017,8 @@ int main() {
   testSerialAckCommand();
   testSerialAckAllCommand();
   testBleConsoleIngressQueue();
+  testBleConsoleStopper();
+  testBleConsoleListenGrace();
   testHeatAlert();
   testHeatAlertRtcRoundTrip();
   testHeatAlertEventsAndBeep();

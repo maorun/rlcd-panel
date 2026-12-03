@@ -903,9 +903,30 @@ public:
     return c.sanitized();
   }
 
+  static constexpr uint32_t BLE_CONSOLE_GRACE_MS = 15000;
+
   // True while the console may keep the board awake: the next scan is not yet due.
   static bool continuousListenAllowed(const PowerConfig& config, uint32_t now_ms, uint32_t last_scan_ms) {
     return sleepMicros(config, now_ms, last_scan_ms) > MIN_SLEEP_US;
+  }
+
+  // Keeps the USB console loop open for up to BLE_CONSOLE_GRACE_MS after continuousListenAllowed()
+  // ends while a BLE central is still connected, so an in-flight command finishes cleanly.
+  static bool consoleListenGrace(
+      bool continuous_allowed, bool ble_connected, uint32_t now_ms, uint32_t& grace_start_ms, bool& grace_active) {
+    if (continuous_allowed) {
+      grace_active = false;
+      return true;
+    }
+    if (!ble_connected) {
+      grace_active = false;
+      return false;
+    }
+    if (!grace_active) {
+      grace_active = true;
+      grace_start_ms = now_ms;
+    }
+    return static_cast<uint32_t>(now_ms - grace_start_ms) < BLE_CONSOLE_GRACE_MS;
   }
 
   // Microseconds until the next scan is due: interval minus the time since the last scan start.
