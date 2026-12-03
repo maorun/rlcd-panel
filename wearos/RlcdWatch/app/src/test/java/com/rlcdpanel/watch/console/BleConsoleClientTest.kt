@@ -126,7 +126,7 @@ class BleConsoleClientTest {
     fun sessionQueueAbortsOnLinkFailureAndResetsSession() {
         val queue = BleConsoleSessionQueue()
         queue.prepare("CONFIG", true)
-        assertNull(queue.onReply(ConsoleReply.Corrupt(ReplyError.Timeout, 0, null, null), null))
+        assertNull(queue.onReply(ConsoleReply.Corrupt(ReplyError.Timeout), null))
         assertNull(queue.currentCommand())
         assertNull(queue.help)
         // Next send reads the session again.
@@ -153,9 +153,9 @@ class BleConsoleClientTest {
         assertEquals(HelpReply.LEVEL_COMMAND, queue.onReply(helpFrame, null))
 
         var sessionCalls = 0
-        var lastHelp: HelpReply? = HelpReply(emptyList())
+        var lastHelp: HelpReply? = HelpReply.parse(listOf("BEGIN HELP", "command,usb,ble,write,card", "CONFIG,1,1,0,0"))
         var lastLevel: Int? = -1
-        assertNull(queue.onReply(ConsoleReply.Corrupt(ReplyError.Timeout, 0, null, null)) { h, level ->
+        assertNull(queue.onReply(ConsoleReply.Corrupt(ReplyError.Timeout)) { h, level ->
             sessionCalls++
             lastHelp = h
             lastLevel = level
