@@ -136,7 +136,7 @@ public enum ConfigSchema {
             // Alerts
             e("noise_alert_limit_db", .alerts, .integer(min: 40, max: 100, off: 0), "0", "dB", "Start the noise alert at this level. 0 is off."),
             e("chime_alert_mask", .alerts, .bitMask(bits: 8), "255", "", "Bit mask of the alerts that sound the chime. Bit 0 is freezer. Bit 7 is heat."),
-            e("chime_volume_pct", .alerts, .integer(min: 0, max: 100), "30", "%", "Set the chime volume."),
+            e("chime_volume_pct", .alerts, .integer(min: 0, max: 100), "0", "%", "Set the chime volume."),
             e("chime_repeat_h", .alerts, .integer(min: 0, max: 24), "0", "h", "Sound an active alert again after this time. 0 is off."),
             e("quiet_hours_start_hour", .alerts, .integer(min: 0, max: 23), "22", "h", "Set the first hour of the quiet hours."),
             e("quiet_hours_end_hour", .alerts, .integer(min: 0, max: 23), "7", "h", "Set the last hour of the quiet hours."),

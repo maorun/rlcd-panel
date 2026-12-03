@@ -97,14 +97,14 @@ private:
 
 enum class BootEvent : uint8_t {
   NONE,
-  TOGGLE_MUTE, // short press: mute flag toggles
+  TOGGLE_MUTE, // short press: requests mute-only action (unmuting via BOOT is disabled)
   LOOPBACK,    // long press in the diagnostics view: speaker to microphone test
 };
 
-// BOOT button: a short press toggles the mute flag, a long press in the diagnostics view starts
-// the loopback test. Outside the diagnostics view every press toggles at once. In the diagnostics
-// view the toggle waits for the release, so a long press never toggles the mute flag. A button that
-// is down at the first call raises no event.
+// BOOT button: a short press emits TOGGLE_MUTE (handled as mute-only; unmuting via BOOT is
+// disabled), a long press in the diagnostics view starts the loopback test. Outside the diagnostics
+// view every press emits at once. In the diagnostics view the short press waits for the release,
+// so a long press never fires TOGGLE_MUTE. A button that is down at the first call raises no event.
 class BootButtonController {
 public:
   BootEvent update(bool raw_pressed, uint32_t now_ms, bool diagnostics_view) {

@@ -4659,9 +4659,9 @@ void testAudioStatePersistence() {
   const uint32_t crc3 = PowerManager::crc32(buf, sizeof(buf) - 4);
   for (int i = 0; i < 4; ++i) buf[sizeof(buf) - 4 + i] = static_cast<uint8_t>(crc3 >> (8 * i));
   assert(!PowerManager::deserialize(buf, sizeof(buf), r));
-  // The defaults are unmuted and quiet
+  // The defaults are muted and quiet
   PersistentState d;
-  assert(!d.muted && d.alert_mask == ALERT_NONE);
+  assert(d.muted && d.alert_mask == ALERT_NONE);
 }
 
 // Fake ADC for the sampler: serves a constant-amplitude square wave on both channels, counts the power calls.
@@ -6587,7 +6587,7 @@ DeviceConfig parseText(const char* text, ConfigParseResult* result = nullptr) {
 void testDeviceConfigDefaultsAndValidValues() {
   const DeviceConfig d;
   assert(approxEqual(d.temp_offset_c, -1.9f) && approxEqual(d.freeze_alert_limit_c, 0.0f));
-  assert(d.mold_alert_limit_rh == 70 && d.chime_volume_pct == 30);
+  assert(d.mold_alert_limit_rh == 70 && d.chime_volume_pct == 0);
   assert(d.quiet_hours_start_hour == 22 && d.quiet_hours_end_hour == 7);
   assert(approxEqual(d.mic_spl_offset_db, 0.0f) && d.valid() && d.isDefault());
   assert(approxEqual(Shtc3Codec::DEFAULT_TEMP_OFFSET_C, DeviceConfig::DEFAULT_TEMP_OFFSET_C));
@@ -6641,7 +6641,7 @@ void testDeviceConfigCommentsSpacesAndLineEnds() {
   assert(r.file_ok && r.keys_set == 0 && r.rejected == 0);
   // Key names are case sensitive
   c = parseText("Chime_Volume_Pct=99\n", &r);
-  assert(r.keys_set == 0 && c.chime_volume_pct == 30);
+  assert(r.keys_set == 0 && c.chime_volume_pct == 0);
 }
 
 void testDeviceConfigMissingMalformedAndOutOfRange() {
@@ -6672,7 +6672,7 @@ void testDeviceConfigMissingMalformedAndOutOfRange() {
   // One bad line does not spoil the valid lines around it
   c = parseText("temp_offset_c=1.0\nchime_volume_pct=500\nmold_alert_limit_rh=65\n", &r);
   assert(r.keys_set == 2 && r.rejected == 1);
-  assert(approxEqual(c.temp_offset_c, 1.0f) && c.chime_volume_pct == 30 && c.mold_alert_limit_rh == 65);
+  assert(approxEqual(c.temp_offset_c, 1.0f) && c.chime_volume_pct == 0 && c.mold_alert_limit_rh == 65);
 }
 
 void testDeviceConfigDuplicateKeysLastWins() {
@@ -8906,6 +8906,21 @@ void testBootButtonLongPressInDiagnostics() {
     assert(b.update(true, 0, true) == BootEvent::NONE);
     assert(b.update(true, 3000, true) == BootEvent::NONE);
     assert(!b.pressPending());
+  }
+  // BOOT button mute press: never unmutes; clears snooze and mutes an unmuted board.
+  {
+    bool muted = true;
+    Snooze snooze;
+    snooze.start(1000, 30);
+    assert(!AlertEvaluator::applyBootMute(muted, snooze));
+    assert(muted && snooze.minutes == 0 && snooze.start_ms == 0);
+  }
+  {
+    bool muted = false;
+    Snooze snooze;
+    snooze.start(1000, 30);
+    assert(AlertEvaluator::applyBootMute(muted, snooze));
+    assert(muted && snooze.minutes == 0 && snooze.start_ms == 0);
   }
 }
 
@@ -11919,7 +11934,7 @@ void testSerialConfigLineFormat() {
   assert(text.find("\nrh_offset_pct=0.0\n") != std::string::npos);
   assert(text.find("\nfreeze_alert_limit_c=0.0\n") != std::string::npos);
   assert(text.find("\nmold_alert_limit_rh=70\n") != std::string::npos);
-  assert(text.find("\nchime_volume_pct=30\n") != std::string::npos);
+  assert(text.find("\nchime_volume_pct=0\n") != std::string::npos);
   assert(text.find("\nquiet_hours_start_hour=22\n") != std::string::npos);
   assert(text.find("\nquiet_hours_end_hour=7\n") != std::string::npos);
   assert(text.find("\nmic_spl_offset_db=0.0\n") != std::string::npos);
@@ -15553,6 +15568,7 @@ void testSerialBeepIgnoresChimeMaskAndKeepsAlertState() {
   // beep() takes no alert mask and no state: a bit that chime_alert_mask clears still plays,
   // and the stored alert bits and the latch stay as they were.
   DeviceConfig config;
+  config.chime_volume_pct = 30;
   config.chime_alert_mask = 0;
   uint8_t alert_mask = ALERT_FREEZER | ALERT_SENSOR_LOST;
   const uint8_t before = alert_mask;

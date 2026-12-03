@@ -228,6 +228,17 @@ public:
   }
 
   // The mute flag or a running snooze: both silence the chime.
+  // BOOT button mute press: unmuting via button is disabled, so pressing BOOT only mutes
+  // (and clears any running snooze). Returns true when `muted` changed from false to true.
+  static bool applyBootMute(bool& muted, Snooze& snooze) {
+    snooze.clear();
+    if (muted) {
+      return false;
+    }
+    muted = true;
+    return true;
+  }
+
   static bool silenced(bool muted, const Snooze& snooze, uint32_t now_ms) {
     return muted || snooze.active(now_ms);
   }
@@ -544,7 +555,7 @@ struct ChimePattern {
 class ChimeSynth {
 public:
   static constexpr uint32_t SAMPLE_RATE_HZ = 16000;
-  static constexpr uint8_t DEFAULT_VOLUME_PCT = 30; // subtle by default
+  static constexpr uint8_t DEFAULT_VOLUME_PCT = 0; // silent by default
   static constexpr uint8_t MAX_VOLUME_PCT = 100;
   static constexpr uint32_t RAMP_MS = 5; // linear fade in and out against clicks
   static constexpr uint32_t SAMPLES_PER_MS = SAMPLE_RATE_HZ / 1000;
