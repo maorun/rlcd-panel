@@ -16179,8 +16179,7 @@ void testSerialVersionCoreMatchesSketchProfile() {
 }
 
 void testModeChangesOnlyOnKeyButton() {
-  // The display mode changes on a KEY wakeup or a KEY press only. The sketch has no clap listener,
-  // and g_mode_controller.next() runs only in the KEY wakeup branch. Comment lines do not count.
+  // The display mode changes on a KEY press only (no deep-sleep KEY wakeup, no clap listener).
   const std::string raw = readRepoFile("rlcd_panel/rlcd_panel.ino");
   std::string sketch;
   std::stringstream lines(raw);
@@ -16194,14 +16193,14 @@ void testModeChangesOnlyOnKeyButton() {
   assert(sketch.find("clap_listener") == std::string::npos);
   assert(sketch.find("ClapListenMode") == std::string::npos);
   assert(sketch.find("clapListenMode") == std::string::npos);
-  const std::string call = "g_mode_controller.next();";
-  const std::string branch = "if (cause == WakeupCause::KEY_BUTTON) {\n" + call + "\n}\n";
-  size_t calls = 0;
-  for (size_t at = sketch.find(call); at != std::string::npos; at = sketch.find(call, at + 1)) {
-    ++calls;
-  }
-  assert(calls == 1);
-  assert(sketch.find(branch) != std::string::npos);
+  assert(sketch.find("enterDeepSleep") == std::string::npos);
+  assert(sketch.find("esp_deep_sleep_start") == std::string::npos);
+  assert(sketch.find("esp_light_sleep_start") == std::string::npos);
+  assert(sketch.find("UsbPowerWatch") == std::string::npos);
+  assert(sketch.find("chimeOnChargeFull") == std::string::npos);
+  assert(sketch.find("BatteryMonitor::read") == std::string::npos);
+  assert(sketch.find("g_mode_controller.next();") == std::string::npos);
+  assert(sketch.find("g_mode_controller.updateWithLongPress(") != std::string::npos);
 }
 
 void testFlashScriptPassesGitHashSmokeCheck() {
@@ -33752,6 +33751,21 @@ void testDriftLimitConfig() {
   }
 }
 
+void testScanDue() {
+  PowerConfig cfg;
+  cfg.sleep_interval_s = PowerConfig::USB_SLEEP_INTERVAL_S; // 10 s
+  assert(PowerManager::scanDue(cfg, 0, 0, false));
+  assert(PowerManager::scanDue(cfg, 5000, 100000, false));
+  assert(!PowerManager::scanDue(cfg, 1000, 1000, true));
+  assert(!PowerManager::scanDue(cfg, 10999, 1000, true));
+  assert(PowerManager::scanDue(cfg, 11000, 1000, true));
+  // 32-bit millis wraparound
+  const uint32_t near_wrap = 0xFFFFFF00u;
+  assert(!PowerManager::scanDue(cfg, near_wrap + 9999u, near_wrap, true));
+  assert(PowerManager::scanDue(cfg, near_wrap + 10000u, near_wrap, true));
+  printf("testScanDue passed\n");
+}
+
 int main() {
   testBleTelemetryAdvertiseDuration();
   testTempUnitConfig();
@@ -34461,6 +34475,7 @@ testSerialConfigNegativeSmallOffset();
   testTemperatureHistoryNewestAtOrBelow();
   testFreezeAlertDelay();
   testFreezeAlertDelayConfig();
-  printf("All 246 firmware logic test suites passed.\n");
+  testScanDue();
+  printf("All 247 firmware logic test suites passed.\n");
   return 0;
 }

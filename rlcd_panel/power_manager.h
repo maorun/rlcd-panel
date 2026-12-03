@@ -910,6 +910,16 @@ public:
     return sleepMicros(config, now_ms, last_scan_ms) > MIN_SLEEP_US;
   }
 
+  // True when the continuous main loop should start the next periodic scan cycle.
+  static bool scanDue(const PowerConfig& config, uint32_t now_ms, uint32_t last_scan_ms, bool has_scanned) {
+    if (!has_scanned) {
+      return true;
+    }
+    const PowerConfig c = config.sanitized();
+    const uint32_t interval_ms = c.sleep_interval_s * 1000U;
+    return static_cast<uint32_t>(now_ms - last_scan_ms) >= interval_ms;
+  }
+
   // Keeps the USB console loop open for up to BLE_CONSOLE_GRACE_MS after continuousListenAllowed()
   // ends while a BLE central is still connected, so an in-flight command finishes cleanly.
   static bool consoleListenGrace(
