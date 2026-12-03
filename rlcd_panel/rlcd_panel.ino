@@ -53,17 +53,15 @@ struct SerialSink {
 St7305Framebuffer g_framebuffer;
 St7305Panel g_panel;
 bool g_frame_rendered = false;  // flushFramebuffer() ran and PATTERN did not overwrite it: g_framebuffer holds a render (console SCREEN)
-bool g_panel_started = false;   // g_panel.begin() ran in this wake cycle
-bool g_timer_wakeup = false;    // this wake cycle is a timer wakeup
-WakeupCause g_wake_cause = WakeupCause::POWER_ON; // cause of this wake cycle; a failed RTC restore sets POWER_ON, also after a KEY wakeup
-bool g_skip_counted = false;    // a skip of this wake cycle already counted in g_state.frame
-// Cycle counter tracking state; separate from g_state so a rejected state restore keeps it.
-RTC_DATA_ATTR CycleTracker::RtcState g_cycle_rtc;
+bool g_panel_started = false;   // g_panel.begin() ran
+WakeupCause g_wake_cause = WakeupCause::POWER_ON;
+bool g_has_scanned = false;
+uint32_t g_ble_grace_start_ms = 0;
+bool g_ble_grace_active = false;
 // Scan time that the last early stop saved (ms). Only the runtime estimate reads it.
-RTC_DATA_ATTR uint32_t g_scan_saved_ms = 0;
+uint32_t g_scan_saved_ms = 0;
 ScanCompletion g_scan_completion;
-CycleTracker g_cycles;
-PersistentState g_state; // registry, battery, and view mode; saved to RTC memory before sleep
+PersistentState g_state; // registry, battery, and view mode in RAM for continuous USB operation
 portMUX_TYPE g_registry_mux = portMUX_INITIALIZER_UNLOCKED;
 Pcf85063Rtc g_rtc;
 RtcTime g_rtc_time;
@@ -98,13 +96,18 @@ MicCalibration activeMicCal() {
   return g_mic_cal.withExtraOffset(config().mic_spl_offset_db);
 }
 
-// After a render the board stays awake this long so more KEY presses can cycle the view
-// without a new wakeup.
-constexpr uint32_t KEY_GRACE_MS = 3000;
 // Watchdog: a scan that never reports completion is stopped after its duration plus this margin.
 constexpr uint32_t SCAN_WATCHDOG_MARGIN_MS = 3000;
 
-// Deep sleep resets millis(), so all timestamps use the RTC-backed clock instead.
+// Fixed USB-only power state: panel battery checks are disabled.
+BatteryReading usbOnlyBattery() {
+  BatteryReading reading;
+  reading.valid = true;
+  reading.usb_powered = true;
+  return reading;
+}
+
+// System clock in ms; wraps after 49.7 days.
 uint32_t nowMs() {
   return PowerPlatform::clockMs();
 }
@@ -335,10 +338,9 @@ Shtc3Result readOnboardShtc3(Shtc3Reading& out, bool usb_powered, Shtc3Health& h
       });
 }
 
-// Events that happen before the RTC is read (config load, release of the empty protection) wait here
+// Events that happen before the RTC is read (config load) wait here
 // until refreshSensors() has the time. -1 means none.
 int32_t g_pending_config_rejects = -1;
-bool g_pending_protection_release = false;
 bool g_reset_event_pending = false; // a start that is no deep sleep wakeup waits for its RESET event
 uint16_t g_reset_event_detail = 0;  // ResetReason of that start
 int8_t g_pending_scan_fault = -1; // scan start result (1 fault, 0 back) before the RTC time is known; -1 none
@@ -422,9 +424,9 @@ void ensurePanelStarted() {
   }
 }
 
-// Every flush goes through here, so display_invert applies to each screen. A timer wakeup with the
-// frame of the last flush and the same view skips the panel start and the SPI transfer: the
-// reflective panel keeps its image. Each 60th skip in a row flushes again (FrameRefresh).
+// Every flush goes through here, so display_invert applies to each screen. A periodic cycle with
+// the frame of the last flush and the same view skips the SPI transfer: the reflective panel keeps
+// its image. Each 60th skip in a row flushes again (FrameRefresh).
 void flushFramebuffer() {
   g_frame_rendered = true;
   if (config().display_invert != 0) {
@@ -434,19 +436,16 @@ void flushFramebuffer() {
   const bool view_changed = g_mode_controller.mode() != g_state.mode ||
                             g_mode_controller.chartSensor() != g_state.chart_sensor ||
                             g_mode_controller.statsPage() != g_state.stats_page;
-  // A redraw in the same cycle (for example after the NTP sync) counts once and keeps the skip, also at the 60th.
-  const bool same_cycle_skip = g_skip_counted && g_timer_wakeup && !view_changed && frame_crc == g_state.frame.crc;
-  if (same_cycle_skip || g_state.frame.shouldSkip(g_timer_wakeup, view_changed, frame_crc)) {
-    if (!g_skip_counted) {
-      g_state.frame.recordSkip();
-      g_skip_counted = true;
-    }
+  if (g_state.frame.shouldSkip(g_has_scanned, view_changed, frame_crc)) {
+    g_state.frame.recordSkip();
     return;
   }
   ensurePanelStarted();
   g_panel.flush(g_framebuffer);
   g_state.frame.recordFlush(frame_crc);
-  g_skip_counted = false;
+  g_state.mode = g_mode_controller.mode();
+  g_state.chart_sensor = g_mode_controller.chartSensor();
+  g_state.stats_page = g_mode_controller.statsPage();
 }
 
 // Tells the mode controller how many pages of sensors exist in the stats view.
@@ -514,7 +513,7 @@ void renderDashboard() {
   info.now_ms = nowMs();
   info.sd_free_mb = g_sd_free_mb;
   info.sd_status = g_state.sd_status;
-  info.cycle_tenths = g_cycles.cycleTenths();
+  info.cycle_tenths = -1;
   info.shtc3 = g_state.shtc3;
   info.reception = &g_state.reception;
   info.alert_mask = g_state.alert_mask;
@@ -969,14 +968,6 @@ bool consoleScanOnce(ScanCollector& collector) {
   return scanForSeconds(collector, CONSOLE_SCAN_S);
 }
 
-// Adds the discharge of this wake cycle. NVS is written only when update() reports a charge event
-// or a whole cycle. The tracking state goes to RTC memory; the NVS total is the reference.
-void updateCycles() {
-  CycleStore store;
-  g_cycles.step(g_state.battery, store);
-  g_cycle_rtc = g_cycles.toRtc();
-}
-
 // Stores a card status and records one SD_FAULT event when it changes to a fault or back to OK.
 void setSdStatusLogged(SdStatus next, const RtcTime& time) {
   const int32_t detail = SdStatusCodec::faultEventDetail(g_state.sd_status, next);
@@ -987,33 +978,18 @@ void setSdStatusLogged(SdStatus next, const RtcTime& time) {
 }
 
 void refreshSensors() {
-  // After a reset of the RTC state the latch starts off: a cell at 16..19 % raises no alert until
-  // it reaches the set threshold.
-  const bool was_low = g_state.battery.low_battery;
-  const BatteryReading previous_battery = g_state.battery;
-  g_state.battery = BatteryMonitor::read(config().battery_offset_mv);
-  g_state.battery.low_battery = BatteryMonitor::updateLowBattery(g_state.battery, was_low);
-  g_state.battery_history.record(nowMs(), g_state.battery);
-  // The SHTC3 read follows the battery read: the USB state selects the offset of the reading.
+  g_state.battery = usbOnlyBattery();
   const uint8_t previous_shtc3_run = g_state.shtc3.run;
   const Shtc3Result shtc3_result =
-      readOnboardShtc3(g_onboard_reading, g_state.battery.valid && g_state.battery.usb_powered, g_state.shtc3);
-  updateCycles();
+      readOnboardShtc3(g_onboard_reading, true, g_state.shtc3);
   updateRtc();
   const int32_t shtc3_edge = Shtc3Health::faultEdge(previous_shtc3_run, shtc3_result);
   if (shtc3_edge >= 0) {
     g_state.events.record(g_rtc_time, EventCode::SHTC3_FAULT, static_cast<uint16_t>(shtc3_edge));
   }
-  g_state.recordPowerChange(previous_battery, g_state.battery, g_rtc_time);
-  // The USB offset moves the onboard reading at once: the window latch restarts the onboard anchor (before its update).
-  g_state.restartWindowOnPowerChange(previous_battery, g_state.battery);
   if (g_reset_event_pending) {
     g_state.events.record(g_rtc_time, EventCode::RESET, g_reset_event_detail);
     g_reset_event_pending = false;
-  }
-  if (was_low != g_state.battery.low_battery) {
-    const uint16_t pct = g_state.battery.percentage > 0 ? static_cast<uint16_t>(g_state.battery.percentage) : 0;
-    g_state.events.record(g_rtc_time, g_state.battery.low_battery ? EventCode::BATTERY_LOW_SET : EventCode::BATTERY_LOW_CLEAR, pct);
   }
   if (g_pending_scan_fault >= 0) {
     g_state.recordScanResult(g_pending_scan_fault == 0, g_rtc_time);
@@ -1031,10 +1007,6 @@ void refreshSensors() {
   g_state.recordSlotEvents(g_rtc_time, g_pending_slot_release);
   portEXIT_CRITICAL(&g_registry_mux);
   g_pending_slot_release = 0;
-  if (g_pending_protection_release) {
-    g_state.events.record(g_rtc_time, EventCode::EMPTY_PROTECTION, 0);
-    g_pending_protection_release = false;
-  }
   // One sample per hour and sensor; the gate lives in the persisted state.
   g_state.history.record(
       nowMs(),
@@ -1433,14 +1405,6 @@ void chimeOnSensorBattery() {
       config().chime_alert_mask));
 }
 
-// Sounds one chime when the cell reaches 100 % on USB power. The latch releases below 95 % and on
-// battery power. Mute and quiet hours suppress the sound only; the mask is stored.
-void chimeOnChargeFull() {
-  applyAlertStep(AlertEvaluator::chargeStep(
-      effectiveMuted(), g_state.alert_mask, g_state.battery, quietHours().isActive(g_rtc_time),
-      config().chime_alert_mask));
-}
-
 // Reminder chime of the lowest active alert after chime_repeat_h hours (AlertEvaluator::repeat). The
 // stamp advances also when mute, quiet hours or chime_alert_mask suppress the sound.
 void chimeRepeat() {
@@ -1451,180 +1415,77 @@ void chimeRepeat() {
   playChime(r.chime);
 }
 
-} // namespace
+SerialLineAssembler g_console_line;
+SerialSink g_console_sink;
+SdLogStorage g_console_storage;
+BleConsoleService g_ble_console;
 
-void setup() {
-  Serial.begin(115200);
+// Parses and applies config.ini text from SET, SET COMMIT, or CONFIG RESTORE.
+void applySdConfig(const RtcTime& at, const char* text, size_t len) {
+  DeviceConfig loaded;
+  const ConfigParseResult parsed = DeviceConfigParser::parse(text, len, loaded);
+  portENTER_CRITICAL(&g_registry_mux);
+  g_state.applyConfig(loaded, parsed.file_ok, parsed.rejects());
+  portEXIT_CRITICAL(&g_registry_mux);
+  setSdStatusLogged(SdStatus::OK, at);
+  g_state.events.record(at, EventCode::CONFIG_LOAD, static_cast<uint16_t>(parsed.rejects().count));
+  g_power_config = PowerManager::powerConfig(config(), g_state.battery, quietHours(), g_rtc_time);
+}
 
-  PowerPlatform::releasePinsAfterSleep(); // KEY and display pins stayed held during deep sleep
-  pinMode(PIN_BTN_KEY, INPUT_PULLUP);
-  pinMode(PIN_BTN_BOOT, INPUT_PULLUP);
-
-  g_reset_reason = PowerPlatform::resetReason();
-  {
-    // Writes NVS only after an abnormal reset; a deep sleep wakeup never writes.
-    ResetCountStore reset_store;
-    AbnormalResetCounter::onBoot(g_reset_reason, reset_store);
-  }
-
-  WakeupCause cause = PowerPlatform::wakeupCause();
-  PowerCycle cycle;
-  cycle.begin(cause);
-
-  // A failed restore (blank or corrupt RTC memory) behaves like a power-on: scan at once.
-  if (!PowerPlatform::loadState(cause, g_state) ||
-      !PowerManager::timestampsConsistent(g_state, nowMs())) {
-    g_state = PersistentState{};
-    cause = WakeupCause::POWER_ON;
-    cycle.begin(cause);
-  }
-  g_wake_cause = cause;
-  // Each start that is no deep sleep wakeup gets a RESET event, also a failed restore (see eventDetail).
-  const int32_t reset_detail = ResetReasonCodec::eventDetail(g_reset_reason, cause == WakeupCause::POWER_ON &&
-                                                                              g_reset_reason == ResetReason::DEEPSLEEP);
-  g_reset_event_pending = reset_detail >= 0;
-  g_reset_event_detail = static_cast<uint16_t>(reset_detail >= 0 ? reset_detail : 0);
-  if (g_reset_reason != ResetReason::DEEPSLEEP) {
-    g_state.frame.invalidate(); // a reset between a flush and the save leaves a CRC that the panel no longer shows
-  }
-  g_timer_wakeup = cause == WakeupCause::TIMER; // after the restore: a failed restore is a power-on
-  g_mode_controller.setMode(g_state.mode);
-  g_mode_controller.setChartSensor(g_state.chart_sensor);
-  g_mode_controller.setStatsPage(g_state.stats_page);
+// Runs one BLE scan, sensor refresh, render, chime, telemetry broadcast, SD log, and NTP sync cycle.
+void runPeriodicCycle(bool initial_boot) {
+  g_ble_console.stop(); // BLE scan and telemetry broadcast re-init the BLE stack
   if (g_state.snooze.expired(nowMs())) {
-    g_state.snooze.clear(); // a finished snooze must not revive after a 32-bit clock wrap
+    g_state.snooze.clear(); // prevent 32-bit clock wrap from reviving an expired snooze
   }
-  g_cycles.fromRtc(g_cycle_rtc); // blank memory after a power-on keeps the empty tracker
-
-  // Empty battery protection: check the cell before any module starts. A set latch skips the BLE
-  // scan, the audio, the MicroSD card and Wi-Fi; the board only reads the voltage and sleeps again.
-  const bool was_protected = g_state.battery.empty_protection;
-  const BatteryReading protect_reading = BatteryMonitor::readAveraged(config().battery_offset_mv);
-  g_state.battery.empty_protection = BatteryMonitor::updateEmptyProtection(protect_reading, was_protected);
-  if (g_state.battery.empty_protection && !was_protected) {
-    if (g_reset_event_pending) { // the start came first: the reset goes before the protection in the ring
-      g_state.events.record(g_rtc_time, EventCode::RESET, g_reset_event_detail);
-      g_reset_event_pending = false;
-    }
-    g_state.events.record(g_rtc_time, EventCode::EMPTY_PROTECTION, 1); // the RTC is not read here: no time
-  } else if (was_protected && !g_state.battery.empty_protection) {
-    g_pending_protection_release = true;
-  }
-  if (!PowerManager::modulesAllowed(g_state.battery)) {
-    if (g_reset_event_pending) {
-      g_state.events.record(g_rtc_time, EventCode::RESET, g_reset_event_detail); // the RTC is not read here: no time
-      g_reset_event_pending = false;
-    }
-    ++g_state.boot_count;
-    g_state.battery = protect_reading;
-    g_state.battery.low_battery = true;
-    g_state.battery.empty_protection = true;
-    updateCycles(); // the last discharge steps before the protection count too
-    if (PowerManager::needsProtectionRender(was_protected, true)) {
-      ensurePanelStarted();
-      DashboardView::renderEmptyBattery(g_framebuffer, g_state.battery);
-      g_panel.flush(g_framebuffer); // the empty battery screen always flushes
-      g_state.frame.invalidate(); // the stored frame no longer shows the dashboard
-    }
-    if (!PowerPlatform::saveState(g_state)) {
-      Serial.println("RTC state save failed");
-    }
-    PowerPlatform::enterDeepSleep(PowerManager::planProtectedSleep(digitalRead(PIN_BTN_KEY) == LOW));
-  }
-
-  g_mic_cal = MicCalibrationStore::load();
+  g_packet_mask = 0;
+  g_noise_attempted = false;
   ++g_state.boot_count;
-  loadConfigFromCard(cause);
-  g_mode_controller.setMode(PowerManager::startMode(cause, g_mode_controller.mode(), config().boot_display_mode)); // a power-on takes boot_display_mode
+  g_pending_slot_release = g_state.releaseDeadSlots(nowMs()); // before the scan, so a free slot takes a new sensor
 
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
-  g_rtc.begin(Wire);
-  updateRtc();
-  restoreHistoriesFromCard(cause);
-  // The panel starts at the first flush; an unchanged frame on a timer wakeup never starts it.
-
-  g_pending_slot_release = g_state.releaseDeadSlots(nowMs()); // before the scan, so a free slot takes a new sensor in this cycle
-
-  const bool scanned = cycle.advance() == PowerPhase::SCAN;
-  if (scanned) {
-    g_state.last_scan_ms = nowMs();
-    initBle();
-    uint32_t packets_before[MAX_SWITCHBOT_SENSORS];
-    for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
-      packets_before[i] = g_state.registry.slot(i).packet_count;
-    }
-    // The battery reading is from the last wake cycle: one cycle after a plug-in keeps the old power state.
-    scanOnce(ScanCompletion::fullScanRequired(
-        cause, g_state.battery, g_state.registry, nowMs(), g_state.history.sampleDue(nowMs()), config().staleTimeoutMs()));
-    BLEDevice::deinit(false);
-    portENTER_CRITICAL(&g_registry_mux);
-    g_state.reception.recordScan(g_state.registry, packets_before);
-    for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
-      if (g_state.registry.slot(i).packet_count != packets_before[i]) {
-        g_packet_mask = static_cast<uint16_t>(g_packet_mask | (1u << i));
-      }
-    }
-    g_state.recordStaleChanges(g_rtc_time, nowMs(), config().staleTimeoutMs());
-    g_state.recordReceptionChanges(g_rtc_time, config().reception_low_pct, config().rssi_low_dbm);
-    portEXIT_CRITICAL(&g_registry_mux);
-    cycle.advance();
+  g_state.last_scan_ms = nowMs();
+  initBle();
+  uint32_t packets_before[MAX_SWITCHBOT_SENSORS];
+  for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
+    packets_before[i] = g_state.registry.slot(i).packet_count;
   }
-
-  // The KEY press that woke the board cycles the view.
-  if (cause == WakeupCause::KEY_BUTTON) {
-    g_mode_controller.next();
+  scanOnce(ScanCompletion::fullScanRequired(
+      WakeupCause::POWER_ON, g_state.battery, g_state.registry, nowMs(), g_state.history.sampleDue(nowMs()),
+      config().staleTimeoutMs()));
+  BLEDevice::deinit(false);
+  portENTER_CRITICAL(&g_registry_mux);
+  g_state.reception.recordScan(g_state.registry, packets_before);
+  for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
+    if (g_state.registry.slot(i).packet_count != packets_before[i]) {
+      g_packet_mask = static_cast<uint16_t>(g_packet_mask | (1u << i));
+    }
   }
+  g_state.recordStaleChanges(g_rtc_time, nowMs(), config().staleTimeoutMs());
+  g_state.recordReceptionChanges(g_rtc_time, config().reception_low_pct, config().rssi_low_dbm);
+  portEXIT_CRITICAL(&g_registry_mux);
+
   refreshSensors();
   g_power_config = PowerManager::powerConfig(config(), g_state.battery, quietHours(), g_rtc_time);
   renderDashboard();
   chimeOnAlerts();
-  chimeOnChargeFull();
   chimeOnSensorBattery();
   chimeRepeat();
-  if (scanned) { // only a cycle with a scan broadcasts, so the frame follows each scan
-    broadcastTelemetry();
-  }
+  broadcastTelemetry();
   logToSdCard(); // after the render: the display shows fresh data even if the card is slow
-  // The sync runs after the first render, so a slow or absent network never delays the display.
-  // A new time redraws the header clock.
-  if (syncNtpTime(cause == WakeupCause::KEY_BUTTON)) { // syncNtpTime read the new time
+  if (syncNtpTime(false)) {
     renderDashboard();
   }
-  measureNoiseAndRedraw(cause != WakeupCause::TIMER);
-  captureSpectrumAndRedraw(cause != WakeupCause::TIMER);
-
-  // Grace window after a KEY wakeup or a power-on: further KEY presses redraw without a new
-  // wakeup. A timer wakeup skips it to save battery.
-  const uint32_t grace_start = millis();
-  // The display mode changes on a KEY press only. The serial console runs on USB power only and has
-  // its own USB watch. A command mounts the card for itself only.
-  bool console_active = PowerManager::serialConsoleAllowed(g_state.battery);
-  UsbPowerWatch console_watch(millis());
-  if (console_active) {
-    Serial.setTxTimeoutMs(1000); // a slow host reader must not shorten a DUMP frame
+  if (initial_boot) {
+    measureNoiseAndRedraw(true);
+    captureSpectrumAndRedraw(true);
   }
-  SerialLineAssembler console_line;
-  SerialSink console_sink;
-  SdLogStorage console_storage;
-  // BLE console (serial_console.h BleConsoleBridge): runs on USB power while the board stays awake.
-  BleConsoleService ble_console;
-  ble_console.setLevel(PowerManager::bleConsoleAllowed(g_state.battery, config().ble_console) ? config().ble_console : 0);
-  const bool wants_grace =
-      cause != WakeupCause::TIMER || console_active;
-  // The new config.ini text takes effect as after a KEY wakeup (SET and SET COMMIT): parse it and apply it inside the
-  // registry lock, then card status, event, and the sleep and listen settings.
-  auto apply_sd_config = [](const RtcTime& at, const char* text, size_t len) {
-    DeviceConfig loaded;
-    const ConfigParseResult parsed = DeviceConfigParser::parse(text, len, loaded);
-    portENTER_CRITICAL(&g_registry_mux);
-    g_state.applyConfig(loaded, parsed.file_ok, parsed.rejects());
-    portEXIT_CRITICAL(&g_registry_mux);
-    setSdStatusLogged(SdStatus::OK, at);
-    g_state.events.record(at, EventCode::CONFIG_LOAD, static_cast<uint16_t>(parsed.rejects().count));
-    g_power_config = PowerManager::powerConfig(config(), g_state.battery, quietHours(), g_rtc_time);
-  };
-  // One parsed command, shared by the USB serial console and the BLE console: only the sink differs.
-  auto run_console = [&](auto& sink, SerialParseStatus status, const SerialCommand& command) {
+  g_has_scanned = true;
+}
+
+// One parsed command, shared by the USB serial console and the BLE console: only the sink differs.
+struct ConsoleDispatcher {
+  template <typename Sink>
+  void operator()(Sink& sink, SerialParseStatus status, const SerialCommand& command) const {
     using Runner = SerialConsoleRunner<SdLogStorage, std::decay_t<decltype(sink)>>;
     constexpr uint8_t transport = std::is_same_v<std::decay_t<decltype(sink)>, SerialSink> ? 0 : 1; // 0 USB, 1 BLE
     // Batch mode: an expired queue is gone before the line runs; each line keeps a running queue alive.
@@ -1638,7 +1499,7 @@ void setup() {
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET_ABORT) {
       Runner::batchAbort(sink, g_set_batch, transport);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CONFIG_BACKUP) {
-      Runner::showConfigBackup(console_storage, sink); // reads config.ini and config.bak only; mounts the card itself
+      Runner::showConfigBackup(g_console_storage, sink); // reads config.ini and config.bak only; mounts the card itself
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CONFIG_RESTORE) {
       RtcTime restore_now = g_rtc_time; // the wakeup time is old in a long USB session: read the clock again
       if (!g_rtc.readTime(restore_now)) {
@@ -1647,8 +1508,8 @@ void setup() {
       CalibDateStore restore_dates; // NVS: a restore that changes an offset or a gain stamps the date of its sensor
       CalibrationAgeRecorder<CalibDateStore> restore_stamper(restore_dates, restore_now);
       Runner::restoreConfig(
-          console_storage, sink,
-          [&restore_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(restore_now, text, len); },
+          g_console_storage, sink,
+          [&restore_now](const char* text, size_t len) { applySdConfig(restore_now, text, len); },
           &g_state.events, &restore_now, transport, &restore_stamper);
       refreshCalibDue(restore_now); // the stamp and a new limit change the due bits
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET_COMMIT) {
@@ -1659,8 +1520,8 @@ void setup() {
       CalibDateStore commit_dates; // NVS: the date of the last offset or gain SET of each sensor
       CalibrationAgeRecorder<CalibDateStore> commit_stamper(commit_dates, commit_now);
       Runner::commitBatch(
-          console_storage, sink, g_set_batch,
-          [&commit_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(commit_now, text, len); },
+          g_console_storage, sink, g_set_batch,
+          [&commit_now](const char* text, size_t len) { applySdConfig(commit_now, text, len); },
           &g_state.events, &commit_now, transport, &commit_stamper);
       refreshCalibDue(commit_now); // the stamp and a new limit change the due bits
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SET && g_set_batch.ownedBy(transport)) {
@@ -1688,10 +1549,8 @@ void setup() {
       CalibDateStore age_dates;
       Runner::showCalibAge(sink, g_state.config, age_dates, age_now);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::BATTERY_CAL) {
-      // One averaged ADC read answers: no card access, no config change, so the console keeps running.
-      const BatteryReading cal_reading = BatteryMonitor::readAveraged(config().battery_offset_mv);
-      const int32_t panel_mv = static_cast<int32_t>(lroundf(cal_reading.voltage_v * 1000.0f));
-      Runner::showBatteryCal(sink, command.millivolts, panel_mv, config().battery_offset_mv, cal_reading.valid);
+      // Panel battery ADC checks are disabled in USB-only mode.
+      Runner::showBatteryCal(sink, command.millivolts, 0, config().battery_offset_mv, false);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SALT) {
       // The RTC histories answer: no card access, so the console keeps running.
       Runner::showSalt(sink, command.reference, g_state.history, g_state.config, command.salt_mgcl2);
@@ -1724,14 +1583,14 @@ void setup() {
       if (!g_rtc.readTime(tail_now)) {
         tail_now = g_rtc_time;
       }
-      Runner::showTail(console_storage, sink, command.reference, tail_now);
+      Runner::showTail(g_console_storage, sink, command.reference, tail_now);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::DAYS) {
       // The card answers: showDays mounts and unmounts it. The BLE scan has stopped while a console command runs. No state change.
       RtcTime days_now = g_rtc_time; // the wakeup time is old in a long USB session: read the clock again
       if (!g_rtc.readTime(days_now)) {
         days_now = g_rtc_time;
       }
-      Runner::showDays(console_storage, sink, command.reference, days_now);
+      Runner::showDays(g_console_storage, sink, command.reference, days_now);
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::WEEK) {
       // The RTC week history answers: no card access, so the console keeps running.
       Runner::showWeek(sink, g_state.week, command.week_one ? static_cast<int>(command.reference) : -1);
@@ -1778,8 +1637,8 @@ void setup() {
       CalibDateStore set_dates; // NVS: the date of the last offset or gain SET of each sensor
       CalibrationAgeRecorder<CalibDateStore> set_stamper(set_dates, set_now);
       Runner::setConfig(
-          console_storage, sink, command,
-          [&set_now, &apply_sd_config](const char* text, size_t len) { apply_sd_config(set_now, text, len); },
+          g_console_storage, sink, command,
+          [&set_now](const char* text, size_t len) { applySdConfig(set_now, text, len); },
           &g_state.events, &set_now, transport, &set_stamper);
       refreshCalibDue(set_now); // the stamp and a new limit change the due bits
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::STATUS) {
@@ -1822,7 +1681,7 @@ void setup() {
       snap.sd_free_mb = g_state.sd_free_mb;
       snap.shtc3 = g_state.shtc3;
       snap.battery_history = &g_state.battery_history;
-      snap.cycle_tenths = g_cycles.cycleTenths();
+      snap.cycle_tenths = -1;
       snap.scan_saved_ms = g_scan_saved_ms;
       snap.awake = &g_state.awake;
       snap.free_heap = ESP.getFreeHeap();
@@ -1874,19 +1733,19 @@ void setup() {
       portENTER_CRITICAL(&g_registry_mux);
       const SwitchBotRegistry scan_registry = g_state.registry;
       portEXIT_CRITICAL(&g_registry_mux);
-      ble_console.stop();
+      g_ble_console.stop();
       Runner::scan(sink, scan_registry, consoleScanOnce);
-      ble_console.start(); // the scan stopped the BLE stack
+      g_ble_console.start(); // the scan stopped the BLE stack
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::SELFTEST) {
       // One run of each onboard check. Reads only: a local SHTC3 health copy and a local RTC time keep the RTC state. The
       // card check mounts and unmounts the card itself. On USB the BLE console stops for the scan check and the card
       // and starts again; on BLE the radio stays with the console and the scan check is skipped.
       const bool over_ble = transport != 0;
       if (!over_ble) {
-        ble_console.stop();
+        g_ble_console.stop();
       }
       Runner::selfTest(
-          console_storage, sink, over_ble, effectiveMuted(), quietHours().isActive(g_rtc_time),
+          g_console_storage, sink, over_ble, effectiveMuted(), quietHours().isActive(g_rtc_time),
           [&]() {
             Shtc3Health health; // local copy: the RTC counters stay as they are
             Shtc3Reading reading;
@@ -1902,8 +1761,7 @@ void setup() {
             return SelfTestChecks::rtc(g_rtc.present(), read_ok, probe.oscillator_stopped);
           },
           []() {
-            const BatteryReading reading = BatteryMonitor::readAveraged(config().battery_offset_mv); // like the protection check
-            return SelfTestChecks::battery(static_cast<int32_t>(lroundf(reading.voltage_v * 1000.0f)));
+            return SelfTestOutcome::of(SelfTestOutcome::Status::SKIP, "USB_ONLY");
           },
           []() {
             Es7210Hal hal;
@@ -1930,14 +1788,14 @@ void setup() {
             return SelfTestChecks::calibration(dates, CalibrationAge::SENSOR_COUNT, calib_now, mask, config().calib_max_age_d);
           });
       if (!over_ble) {
-        ble_console.start(); // the scan check stopped the BLE stack
+        g_ble_console.start(); // the scan check stopped the BLE stack
       }
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::NTP_SYNC) {
       // One sync on request, USB only (BleConsoleBridge::gate). No card access. The radio runs only inside the call
       // (about 14 s); the save of this wake cycle writes the NTP state.
       const TimeZone ntp_tz = TimeZone::fromConfig(config());
       RtcTime ntp_now = g_rtc_time;
-      ble_console.stop(); // the radio is Wi-Fi only inside the call
+      g_ble_console.stop(); // the radio is Wi-Fi only inside the call
       Runner::ntpSync(sink, g_state.ntp, NtpSchedule::hasCredentials(RLCD_WIFI_SSID, RLCD_WIFI_PASSWORD),
                       &g_state.events, &ntp_now, [&]() {
                         const NtpResult ntp_result =
@@ -1948,7 +1806,7 @@ void setup() {
                         }
                         return ntp_result;
                       }, []() { return nowMs(); });
-      ble_console.start();
+      g_ble_console.start();
       renderDashboard(); // the header clock shows the new time
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::PATTERN) {
       // Raw flush without display_invert: g_panel.flush, not flushFramebuffer(); keep it so (the host test checks the raw bytes). No card access. The pattern
@@ -2059,9 +1917,9 @@ void setup() {
         g_power_config = PowerManager::powerConfig(config(), g_state.battery, quietHours(), g_rtc_time);
       };
       if (command.kind == SerialCommandKind::SLOT_ADOPT) {
-        Runner::adoptSlot(console_storage, sink, command, g_state.reject_log, replace_apply, &replace_stamper);
+        Runner::adoptSlot(g_console_storage, sink, command, g_state.reject_log, replace_apply, &replace_stamper);
       } else {
-        Runner::replaceSlot(console_storage, sink, command, replace_apply, &replace_stamper);
+        Runner::replaceSlot(g_console_storage, sink, command, replace_apply, &replace_stamper);
       }
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::BEEP) {
       Es8311Hal beep_hal;
@@ -2069,125 +1927,138 @@ void setup() {
                                                          effectiveMuted(), quietHours().isActive(g_rtc_time),
                                                          config().chime_volume_pct);
     } else if (status == SerialParseStatus::OK) {
-      Runner::execute(console_storage, sink, command);
+      Runner::execute(g_console_storage, sink, command);
     } else {
       Runner::reject(sink, status);
     }
-  };
-  // A pending KEY or BOOT press (long press check) keeps the window open; it ends within 2 s.
-  uint32_t ble_grace_start_ms = 0;
-  bool ble_grace_active = false;
-  while (wants_grace &&
-         (millis() - grace_start < KEY_GRACE_MS || g_mode_controller.pressPending() ||
-          g_boot_button.pressPending() ||
-          (console_active &&
-           PowerManager::consoleListenGrace(
-               PowerManager::continuousListenAllowed(g_power_config, nowMs(), g_state.last_scan_ms),
-               ble_console.connected(), nowMs(), ble_grace_start_ms, ble_grace_active)))) {
-    if (console_active && console_watch.due(millis()) &&
-        !console_watch.update(BatteryMonitor::read(config().battery_offset_mv).usb_powered, millis())) {
-      console_active = false;
-    }
-    // The gate follows the USB watch and the config: SET ble_console=0 or an unplugged cable stops the service.
-    const uint8_t ble_level =
-        console_active && PowerManager::bleConsoleAllowed(g_state.battery, config().ble_console) ? config().ble_console : 0;
-    ble_console.setLevel(ble_level);
-    if (ble_level == 0) {
-      ble_console.resetFailure();
-      ble_console.stop(); // no-op when stopped
-    } else {
-      ble_console.start(); // no-op while running
-    }
-    g_set_batch.expire(nowMs()); // 60 s without a line drop the batch queue, also without a new line
-    if (ble_console.level() != 0 && ble_console.pending()) {
-      ble_console.serve(run_console); // one command per loop pass
-    }
-    while (console_active && Serial.available() > 0) {
-      const SerialLineAssembler::Event event = console_line.feed(static_cast<uint8_t>(Serial.read()));
-      if (event == SerialLineAssembler::Event::NONE) {
-        continue;
-      }
-      SerialCommand command;
-      const SerialParseStatus status = event == SerialLineAssembler::Event::LINE_TOO_LONG
-          ? SerialParseStatus::TOO_LONG
-          : SerialConsole::parse(console_line.line(), console_line.length(), command);
-      run_console(console_sink, status, command);
-    }
-    // A short BOOT press in the grace window mutes an unmuted board and clears snooze;
-    // unmuting via BOOT is disabled. A long BOOT press in the diagnostics view runs the loopback test instead.
-    switch (g_boot_button.update(
-        digitalRead(PIN_BTN_BOOT) == LOW,
-        millis(),
-        g_mode_controller.mode() == DisplayMode::SYSTEM_DIAGNOSTICS)) {
-      case BootEvent::TOGGLE_MUTE:
-        if (AlertEvaluator::applyBootMute(g_state.muted, g_state.snooze)) {
-          RtcTime boot_now = g_rtc_time;
-          if (!g_rtc.readTime(boot_now)) {
-            boot_now = g_rtc_time;
-          }
-          g_state.events.record(boot_now, EventCode::MUTE_CHANGE, static_cast<uint16_t>((0u << 8) | 1u));
-          renderDashboard(); // the header mute marker shows the new state
-        }
-        break;
-      case BootEvent::LOOPBACK:
-        runLoopbackTest();
-        g_boot_button.cancelPress();
-        break;
-      case BootEvent::NONE:
-      default:
-        break;
-    }
-    if (g_mode_controller.mode() == DisplayMode::SENSOR_STATS) {
-      updateStatsPages(); // only this view reads the flag
-    }
-    switch (g_mode_controller.updateWithLongPress(digitalRead(PIN_BTN_KEY) == LOW, millis())) {
-      case ButtonEvent::MODE_CHANGED:
-        renderDashboard();
-        measureNoiseAndRedraw(true);
-        g_spectrum_attempted = false; // a new entry to the view captures again
-        g_spectrum = SpectrumReading{}; // old bars never show while the new capture runs
-        captureSpectrumAndRedraw(true);
-        break;
-      case ButtonEvent::NEXT_PAGE:
-        renderDashboard(); // the stats view reads only RTC state: no sensor read, no microphone
-        break;
-      case ButtonEvent::NEXT_SENSOR:
-        renderDashboard(); // the chart reads only the RTC histories: no sensor read, no microphone
-        break;
-      case ButtonEvent::RECAPTURE:
-        captureSpectrumAndRedraw(true, true);
-        break;
-      case ButtonEvent::CALIBRATE:
-        calibrateMicrophone();
-        g_mode_controller.cancelPress();
-        break;
-      case ButtonEvent::NONE:
-      default:
-        break;
-    }
-    delay(10);
   }
-  ble_console.stop(); // the BLE service never outlives the awake window
+};
 
-  cycle.advance(); // SAVE
-  // Awake time of this cycle; only a timer wakeup on battery power counts (millis() restarts after sleep).
-  // An invalid battery reading has an unknown power source and counts as USB power.
-  if (AwakeTimeStats::wanted(cause == WakeupCause::TIMER, !g_state.battery.valid || g_state.battery.usb_powered)) {
-    g_state.awake.record(millis());
-  }
-  g_state.mode = g_mode_controller.mode();
-  g_state.chart_sensor = g_mode_controller.chartSensor();
-  g_state.stats_page = g_mode_controller.statsPage();
-  if (!PowerPlatform::saveState(g_state)) {
-    Serial.println("RTC state save failed");
-  }
-  cycle.advance(); // SLEEP
+constexpr ConsoleDispatcher g_run_console{};
 
-  const WakeupPlan plan = PowerManager::planSleep(
-      g_power_config, nowMs(), g_state.last_scan_ms, digitalRead(PIN_BTN_KEY) == LOW);
-  PowerPlatform::enterDeepSleep(plan);
+} // namespace
+
+void setup() {
+  Serial.begin(115200);
+  Serial.setTxTimeoutMs(1000); // a slow host reader must not shorten a DUMP frame
+
+  pinMode(PIN_BTN_KEY, INPUT_PULLUP);
+  pinMode(PIN_BTN_BOOT, INPUT_PULLUP);
+
+  g_reset_reason = PowerPlatform::resetReason();
+  {
+    ResetCountStore reset_store;
+    AbnormalResetCounter::onBoot(g_reset_reason, reset_store);
+  }
+
+  g_state = PersistentState{};
+  g_state.battery = usbOnlyBattery();
+  g_wake_cause = WakeupCause::POWER_ON;
+  const int32_t reset_detail = ResetReasonCodec::eventDetail(g_reset_reason, false);
+  g_reset_event_pending = reset_detail >= 0;
+  g_reset_event_detail = static_cast<uint16_t>(reset_detail >= 0 ? reset_detail : 0);
+
+  g_mic_cal = MicCalibrationStore::load();
+  loadConfigFromCard(WakeupCause::POWER_ON);
+  g_mode_controller.setMode(
+      PowerManager::startMode(WakeupCause::POWER_ON, g_mode_controller.mode(), config().boot_display_mode));
+
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+  g_rtc.begin(Wire);
+  updateRtc();
+  restoreHistoriesFromCard(WakeupCause::POWER_ON);
+
+  g_power_config = PowerManager::powerConfig(config(), g_state.battery, quietHours(), g_rtc_time);
+  g_ble_console.setLevel(
+      PowerManager::bleConsoleAllowed(g_state.battery, config().ble_console) ? config().ble_console : 0);
+
+  runPeriodicCycle(true);
 }
 
 void loop() {
-  // Not reached: setup() ends in deep sleep.
+  const uint8_t ble_level =
+      PowerManager::bleConsoleAllowed(g_state.battery, config().ble_console) ? config().ble_console : 0;
+  g_ble_console.setLevel(ble_level);
+  if (ble_level == 0) {
+    g_ble_console.resetFailure();
+    g_ble_console.stop(); // no-op when stopped
+  } else {
+    g_ble_console.start(); // no-op while running
+  }
+  g_set_batch.expire(nowMs()); // 60 s without a line drop the batch queue, also without a new line
+  if (g_ble_console.level() != 0 && g_ble_console.pending()) {
+    g_ble_console.serve(g_run_console); // one command per loop pass
+  }
+  while (Serial.available() > 0) {
+    const SerialLineAssembler::Event event = g_console_line.feed(static_cast<uint8_t>(Serial.read()));
+    if (event == SerialLineAssembler::Event::NONE) {
+      continue;
+    }
+    SerialCommand command;
+    const SerialParseStatus status = event == SerialLineAssembler::Event::LINE_TOO_LONG
+        ? SerialParseStatus::TOO_LONG
+        : SerialConsole::parse(g_console_line.line(), g_console_line.length(), command);
+    g_run_console(g_console_sink, status, command);
+  }
+  // A short BOOT press mutes an unmuted board and clears snooze;
+  // unmuting via BOOT is disabled. A long BOOT press in the diagnostics view runs the loopback test instead.
+  switch (g_boot_button.update(
+      digitalRead(PIN_BTN_BOOT) == LOW,
+      millis(),
+      g_mode_controller.mode() == DisplayMode::SYSTEM_DIAGNOSTICS)) {
+    case BootEvent::TOGGLE_MUTE:
+      if (AlertEvaluator::applyBootMute(g_state.muted, g_state.snooze)) {
+        RtcTime boot_now = g_rtc_time;
+        if (!g_rtc.readTime(boot_now)) {
+          boot_now = g_rtc_time;
+        }
+        g_state.events.record(boot_now, EventCode::MUTE_CHANGE, static_cast<uint16_t>((0u << 8) | 1u));
+        renderDashboard(); // the header mute marker shows the new state
+      }
+      break;
+    case BootEvent::LOOPBACK:
+      runLoopbackTest();
+      g_boot_button.cancelPress();
+      break;
+    case BootEvent::NONE:
+    default:
+      break;
+  }
+  if (g_mode_controller.mode() == DisplayMode::SENSOR_STATS) {
+    updateStatsPages(); // only this view reads the flag
+  }
+  switch (g_mode_controller.updateWithLongPress(digitalRead(PIN_BTN_KEY) == LOW, millis())) {
+    case ButtonEvent::MODE_CHANGED:
+      renderDashboard();
+      measureNoiseAndRedraw(true);
+      g_spectrum_attempted = false; // a new entry to the view captures again
+      g_spectrum = SpectrumReading{}; // old bars never show while the new capture runs
+      captureSpectrumAndRedraw(true);
+      break;
+    case ButtonEvent::NEXT_PAGE:
+      renderDashboard(); // the stats view reads only RTC state: no sensor read, no microphone
+      break;
+    case ButtonEvent::NEXT_SENSOR:
+      renderDashboard(); // the chart reads only the RTC histories: no sensor read, no microphone
+      break;
+    case ButtonEvent::RECAPTURE:
+      captureSpectrumAndRedraw(true, true);
+      break;
+    case ButtonEvent::CALIBRATE:
+      calibrateMicrophone();
+      g_mode_controller.cancelPress();
+      break;
+    case ButtonEvent::NONE:
+    default:
+      break;
+  }
+
+  const bool scan_due = PowerManager::scanDue(g_power_config, nowMs(), g_state.last_scan_ms, g_has_scanned);
+  if (!g_mic_cal_busy &&
+      !PowerManager::consoleListenGrace(!scan_due, g_ble_console.connected(), nowMs(),
+                                          g_ble_grace_start_ms, g_ble_grace_active)) {
+    runPeriodicCycle(false);
+    g_ble_grace_active = false;
+  }
+  delay(10);
 }
