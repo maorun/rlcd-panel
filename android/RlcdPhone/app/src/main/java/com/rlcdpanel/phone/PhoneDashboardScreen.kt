@@ -57,6 +57,7 @@ import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.TelemetryFrame
 import com.rlcdpanel.phone.protocol.TelemetryTile
 import com.rlcdpanel.phone.protocol.WallText
+import com.rlcdpanel.phone.service.AlertNotification
 import com.rlcdpanel.phone.ventilation.OutdoorClimate
 import com.rlcdpanel.phone.ventilation.OutdoorResolver
 import com.rlcdpanel.phone.ventilation.OutdoorSource
@@ -112,6 +113,7 @@ fun PhoneDashboardScreen(
     onOpenSetup: () -> Unit = {},
     /** Protocol source badge of each tile index, from the last sensor health read; tile 0 is always the onboard sensor. */
     sourceBadges: Map<Int, String> = emptyMap(),
+    knownSlots: Set<Int> = emptySet(),
     outdoorLocation: OutdoorLocation = OutdoorLocation(),
     showLocationDialog: Boolean = false,
     onOpenLocation: () -> Unit = {},
@@ -152,7 +154,19 @@ fun PhoneDashboardScreen(
                 }
 
                 if (snapshot != null && !snapshot.frame.alerts.isEmpty) {
-                    item { AlertBadges(alerts = snapshot.frame.alerts, causes = alertCauses, onTap = onReadAlertCauses) }
+                    val lostNames = if (snapshot.frame.alerts.contains(AlertMask.SENSOR_LOST)) {
+                        AlertNotification.lostTileNames(snapshot.frame, panelConfig, knownSlots)
+                    } else {
+                        emptyList()
+                    }
+                    item {
+                        AlertBadges(
+                            alerts = snapshot.frame.alerts,
+                            causes = alertCauses,
+                            lostNames = lostNames,
+                            onTap = onReadAlertCauses
+                        )
+                    }
                 }
 
                 item {
@@ -197,9 +211,8 @@ fun PhoneDashboardScreen(
 
                 if (snapshot != null) {
                     val tiles = snapshot.frame.tiles
-                    val visible = tiles.indices.filter { i -> i == 0 || tiles[i].isValid }
+                    val visible = AlertNotification.visibleTileIndices(snapshot.frame, panelConfig, knownSlots)
                     val stale = nowMillis - snapshot.receivedAtMillis > STALE_AFTER_MILLIS
-                    val batteryAlert = snapshot.frame.alerts.contains(AlertMask.SENSOR_BATTERY)
                     val outdoorTile = WallText.outdoorTile(tiles, panelConfig)
                     items(visible) { index ->
                         ClimateCard(
@@ -209,7 +222,8 @@ fun PhoneDashboardScreen(
                             tile = tiles[index],
                             isFocused = index == focusedRoomIndex,
                             isStale = stale,
-                            batteryLow = batteryAlert && index != 0,
+                            isLost = index != 0 && !tiles[index].isValid,
+                            batteryLow = AlertNotification.isCardBatteryLow(index, snapshot.frame),
                             onClick = { onSelectRoomIndex(index) }
                         )
                     }
@@ -352,7 +366,12 @@ private fun StatusHeader(
 }
 
 @Composable
-private fun AlertBadges(alerts: AlertMask, causes: AlertCausesState, onTap: () -> Unit) {
+private fun AlertBadges(
+    alerts: AlertMask,
+    causes: AlertCausesState,
+    lostNames: List<String> = emptyList(),
+    onTap: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(enabled = !causes.isReading, onClick = onTap),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFB71C1C))
@@ -365,6 +384,9 @@ private fun AlertBadges(alerts: AlertMask, causes: AlertCausesState, onTap: () -
                 fontWeight = FontWeight.SemiBold,
                 color = Color(0xFFFFCDD2)
             )
+            if (!causes.matches(alerts.rawValue) && lostNames.isNotEmpty()) {
+                Text(text = "SENSOR LOST: ${lostNames.joinToString(", ")}", fontSize = 13.sp, color = Color.White)
+            }
             val detail = causes.cardLines(alerts.rawValue)
             for (line in detail) Text(text = line, fontSize = 13.sp, color = Color.White)
         }
@@ -621,6 +643,7 @@ private fun ClimateCard(
     tile: TelemetryTile,
     isFocused: Boolean,
     isStale: Boolean,
+    isLost: Boolean = false,
     batteryLow: Boolean,
     onClick: () -> Unit
 ) {
@@ -651,7 +674,8 @@ private fun ClimateCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (isStale) Badge(text = "STALE", color = Color(0xFF6D4C41))
+                    if (isLost) Badge(text = "LOST", color = Color(0xFFB71C1C))
+                    else if (isStale) Badge(text = "STALE", color = Color(0xFF6D4C41))
                     if (batteryLow) Badge(text = "BAT LOW", color = Color(0xFFB71C1C))
                     Badge(text = comfort.label, color = comfortColor(comfort))
                 }

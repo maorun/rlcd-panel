@@ -6,6 +6,8 @@ import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.TelemetryFrame
 import com.rlcdpanel.phone.protocol.TelemetryTile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
 
@@ -107,5 +109,70 @@ class AlertNotificationTest {
         // Default mask 63 covers tiles 0 to 5; the humid tile 6 stays out.
         val tiles = Array(7) { if (it == 6) 21.0 to 91.0 else 20.0 to 50.0 }
         assertEquals("HUMIDITY: Onboard 50 %RH", AlertNotification.text(1, frame(*tiles), PanelConfig()))
+    }
+
+    @Test
+    fun sensorLostNamesMissingConfiguredSlot() {
+        val text = AlertNotification.text(3, frame(20.0 to 50.0, 21.0 to 55.0, null), config)
+        assertEquals("SENSOR LOST: Bad", text)
+    }
+
+    @Test
+    fun sensorLostNamesMultipleMissingSlots() {
+        val text = AlertNotification.text(3, frame(20.0 to 50.0, null, null), config)
+        assertEquals("SENSOR LOST: Küche, Bad", text)
+    }
+
+    @Test
+    fun sensorLostIgnoresDisabledSlot() {
+        val disabled = PanelConfig(mapOf("slot1_name" to "Küche", "slot2_name" to "Bad", "slot2_enabled" to "0"))
+        val text = AlertNotification.text(3, frame(20.0 to 50.0, 21.0 to 55.0, null), disabled)
+        assertEquals("SENSOR LOST", text)
+    }
+
+    @Test
+    fun sensorLostUsesKnownSlotsWhenConfigEmpty() {
+        val text = AlertNotification.text(3, frame(20.0 to 50.0, 21.0 to 55.0, null), PanelConfig(), knownSlots = setOf(2))
+        assertEquals("SENSOR LOST: Slot 2", text)
+    }
+
+    @Test
+    fun sensorLostFallsBackToGenericWhenNoSlotMatches() {
+        val text = AlertNotification.text(3, frame(20.0 to 50.0, 21.0 to 55.0, 22.0 to 60.0), config)
+        assertEquals("SENSOR LOST", text)
+    }
+
+    @Test
+    fun sensorLostNamesMacOnlySlotWithDefaultTitle() {
+        val macOnly = PanelConfig(mapOf("slot1_mac" to "AA:BB:CC:DD:EE:01"))
+        val text = AlertNotification.text(3, frame(20.0 to 50.0, null), macOnly)
+        assertEquals("SENSOR LOST: Slot 1", text)
+    }
+
+    @Test
+    fun sensorLostNamesSlotsSixToTen() {
+        val page1Config = PanelConfig(mapOf("slot6_name" to "Keller", "slot10_name" to "Dach"))
+        val tiles = Array<Pair<Double, Double>?>(11) { if (it == 0) 20.0 to 50.0 else null }
+        assertEquals("SENSOR LOST: Keller, Dach", AlertNotification.text(3, frame(*tiles), page1Config))
+    }
+
+    @Test
+    fun visibleTileIndicesKeepsLostConfiguredAndKnownSlots() {
+        val cfg = PanelConfig(mapOf("slot1_name" to "Küche", "slot2_mac" to "AA:BB:CC:DD:EE:02", "slot3_name" to "Aus", "slot3_enabled" to "0"))
+        val f = frame(20.0 to 50.0, null, null, null, 21.0 to 55.0)
+        assertEquals(listOf(0, 1, 2, 4, 6), AlertNotification.visibleTileIndices(f, cfg, knownSlots = setOf(6)))
+    }
+
+    @Test
+    fun cardBatteryLowRequiresValidReadingOnExternalSlot() {
+        val f = TelemetryFrame(
+            sequence = 1,
+            cellPercent = 80,
+            alerts = AlertMask.SENSOR_BATTERY,
+            tiles = listOf(TelemetryTile(20.0, 50.0), TelemetryTile(21.0, 55.0), TelemetryTile(null, null))
+        )
+        assertFalse(AlertNotification.isCardBatteryLow(0, f))
+        assertTrue(AlertNotification.isCardBatteryLow(1, f))
+        assertFalse(AlertNotification.isCardBatteryLow(2, f))
     }
 }

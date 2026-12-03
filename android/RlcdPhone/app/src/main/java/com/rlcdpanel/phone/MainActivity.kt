@@ -323,6 +323,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val snapshot by BleScanService.snapshot.collectAsState()
+            val knownSlots by BleScanService.seenValidSlots.collectAsState()
             val isScanning by BleScanService.isScanning.collectAsState()
             val statusMessage by BleScanService.statusMessage.collectAsState()
 
@@ -683,6 +684,7 @@ class MainActivity : ComponentActivity() {
             PhoneDashboardScreen(
                 snapshot = snapshot,
                 panelConfig = panelConfig,
+                knownSlots = knownSlots,
                 isScanning = isScanning,
                 statusMessage = statusMessage,
                 nowMillis = nowMillis,
