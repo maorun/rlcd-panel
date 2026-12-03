@@ -1523,6 +1523,35 @@ private:
   uint16_t mtu_ = DEFAULT_MTU;
 };
 
+// Safely stops a BLE console server before BLEDevice::deinit(false). In esp32:esp32@3.3.12,
+// BLEDevice::deinit() deletes m_pServer before nimble_port_stop(), so an active central causes
+// NimBLE host_task to dereference the freed BLEServer on BLE_GAP_EVENT_DISCONNECT.
+struct BleConsoleStopper {
+  static constexpr uint32_t DISCONNECT_POLL_MS = 10;
+  static constexpr uint32_t DISCONNECT_TIMEOUT_MS = 2000;
+  static constexpr uint32_t DISCONNECT_SETTLE_MS = 50;
+
+  template <typename Hal>
+  static void stop(Hal& hal) {
+    if (!hal.hasServer()) {
+      return;
+    }
+    hal.stopAdvertising();
+    if (hal.isCentralConnected()) {
+      hal.disconnectCentral();
+      uint32_t waited_ms = 0;
+      while (hal.isCentralConnected() && waited_ms < DISCONNECT_TIMEOUT_MS) {
+        hal.delayMs(DISCONNECT_POLL_MS);
+        waited_ms += DISCONNECT_POLL_MS;
+      }
+      // Wait for host_task to finish BLEServer::handleGATTServerEvent after onDisconnect returns.
+      hal.delayMs(DISCONNECT_SETTLE_MS);
+    }
+    hal.clearCallbacks();
+    hal.deinitBle();
+  }
+};
+
 // RTC copy of the values that STATUS reports. The pointers stay valid during the call.
 struct SerialStatusSnapshot {
   const SwitchBotRegistry* registry = nullptr;

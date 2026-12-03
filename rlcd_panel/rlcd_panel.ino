@@ -717,13 +717,13 @@ public:
       return;
     }
     BLEService* service = server_ != nullptr ? server_->createService(BleConsoleUuids::SERVICE) : nullptr;
-    BLECharacteristic* rx = service != nullptr
+    rx_ = service != nullptr
         ? service->createCharacteristic(BleConsoleUuids::RX, BLECharacteristic::PROPERTY_WRITE |
                                                               BLECharacteristic::PROPERTY_WRITE_NR)
         : nullptr;
     tx_ = service != nullptr ? service->createCharacteristic(BleConsoleUuids::TX, BLECharacteristic::PROPERTY_NOTIFY)
                              : nullptr;
-    if (rx == nullptr || tx_ == nullptr) {
+    if (rx_ == nullptr || tx_ == nullptr) {
       start_failed_ = true;
       Serial.println("BLE console service failed");
       stop();
@@ -731,7 +731,7 @@ public:
     }
     server_->setCallbacks(this);
     server_->advertiseOnDisconnect(false); // one central: the advertising restarts in serve()
-    rx->setCallbacks(this);
+    rx_->setCallbacks(this);
     tx_->addDescriptor(new BLE2902());
     service->start();
     advertising_ = BLEDevice::getAdvertising();
@@ -744,15 +744,10 @@ public:
   void resetFailure() { start_failed_ = false; }
 
   void stop() {
-    if (server_ == nullptr) {
-      return;
-    }
-    if (advertising_ != nullptr) {
-      advertising_->stop();
-    }
-    BLEDevice::deinit(false); // no BLE callback runs after this: the reset below cannot race one
+    BleConsoleStopper::stop(*this);
     portENTER_CRITICAL(&mux_);
     server_ = nullptr;
+    rx_ = nullptr;
     tx_ = nullptr;
     advertising_ = nullptr;
     central_ = false;
@@ -762,6 +757,49 @@ public:
     if (g_set_batch.active() && g_set_batch.transport() == 1) {
       g_set_batch.clear(); // the owner of the queue is gone
     }
+  }
+
+  bool connected() {
+    bool c = false;
+    withLock([&] { c = central_; });
+    return c;
+  }
+
+  bool hasServer() const {
+    return server_ != nullptr;
+  }
+  void stopAdvertising() {
+    if (advertising_ != nullptr) {
+      advertising_->stop();
+    }
+  }
+  bool isCentralConnected() {
+    return connected();
+  }
+  void disconnectCentral() {
+    uint16_t h = 0;
+    bool c = false;
+    withLock([&] {
+      c = central_;
+      h = handle_;
+    });
+    if (c && server_ != nullptr) {
+      server_->disconnect(h);
+    }
+  }
+  void clearCallbacks() {
+    if (rx_ != nullptr) {
+      rx_->setCallbacks(nullptr);
+    }
+    if (server_ != nullptr) {
+      server_->setCallbacks(nullptr);
+    }
+  }
+  void deinitBle() {
+    BLEDevice::deinit(false); // safe after the central disconnected and callbacks cleared
+  }
+  void delayMs(uint32_t ms) {
+    delay(ms);
   }
 
   bool pending() {
@@ -887,6 +925,7 @@ private:
   uint16_t handle_ = 0;
   bool start_failed_ = false;
   BLEServer* server_ = nullptr;
+  BLECharacteristic* rx_ = nullptr;
   BLECharacteristic* tx_ = nullptr;
   BLEAdvertising* advertising_ = nullptr;
   portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;
@@ -2036,11 +2075,15 @@ void setup() {
     }
   };
   // A pending KEY or BOOT press (long press check) keeps the window open; it ends within 2 s.
+  uint32_t ble_grace_start_ms = 0;
+  bool ble_grace_active = false;
   while (wants_grace &&
          (millis() - grace_start < KEY_GRACE_MS || g_mode_controller.pressPending() ||
           g_boot_button.pressPending() ||
           (console_active &&
-           PowerManager::continuousListenAllowed(g_power_config, nowMs(), g_state.last_scan_ms)))) {
+           PowerManager::consoleListenGrace(
+               PowerManager::continuousListenAllowed(g_power_config, nowMs(), g_state.last_scan_ms),
+               ble_console.connected(), nowMs(), ble_grace_start_ms, ble_grace_active)))) {
     if (console_active && console_watch.due(millis()) &&
         !console_watch.update(BatteryMonitor::read(config().battery_offset_mv).usb_powered, millis())) {
       console_active = false;
