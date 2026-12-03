@@ -114,7 +114,7 @@ struct PersistentState {
   uint32_t last_log_ms = 0;  // clock value of the last MicroSD record
   bool has_logged = false;   // false until the first MicroSD attempt, success or failure
   DailyLogState daily;       // local day of the last handled daily summary
-  bool muted = false;        // true: alerts stay silent
+  bool muted = true;         // true: alerts stay silent (default on power-on / flash)
   uint16_t ventilate_tiles = 0; // ventilation badge latch, bit 0 onboard, bits 1..10 slots (VentilateLatch)
   uint16_t dry_tiles = 0;       // dry air badge latch, bit 0 onboard, bits 1..10 slots (DryLatch)
   uint16_t window_tiles = 0;    // open window badge latch, bit 0 onboard, bits 1..10 slots (WindowLatch)

@@ -2070,31 +2070,21 @@ void setup() {
           : SerialConsole::parse(console_line.line(), console_line.length(), command);
       run_console(console_sink, status, command);
     }
-    // A short BOOT press in the grace window toggles the mute flag; a short beep confirms
-    // unmuting. A long BOOT press in the diagnostics view runs the loopback test instead.
+    // A short BOOT press in the grace window mutes an unmuted board and clears snooze;
+    // unmuting via BOOT is disabled. A long BOOT press in the diagnostics view runs the loopback test instead.
     switch (g_boot_button.update(
         digitalRead(PIN_BTN_BOOT) == LOW,
         millis(),
         g_mode_controller.mode() == DisplayMode::SYSTEM_DIAGNOSTICS)) {
       case BootEvent::TOGGLE_MUTE:
-        {
-          // A BOOT press ends a running snooze. The press then unmutes: the header showed the mute marker.
-          const bool snoozed = g_state.snooze.active(nowMs());
-          g_state.snooze.clear();
-          g_state.muted = snoozed ? false : !g_state.muted;
-        }
-        {
+        if (AlertEvaluator::applyBootMute(g_state.muted, g_state.snooze)) {
           RtcTime boot_now = g_rtc_time;
           if (!g_rtc.readTime(boot_now)) {
             boot_now = g_rtc_time;
           }
-          g_state.events.record(boot_now, EventCode::MUTE_CHANGE, static_cast<uint16_t>((0u << 8) | (g_state.muted ? 1u : 0u)));
+          g_state.events.record(boot_now, EventCode::MUTE_CHANGE, static_cast<uint16_t>((0u << 8) | 1u));
+          renderDashboard(); // the header mute marker shows the new state
         }
-        if (!g_state.muted) {
-          Es8311Hal hal;
-          AudioSequencer::playConfirm(hal, config().chime_volume_pct);
-        }
-        renderDashboard(); // the header mute marker shows the new state
         break;
       case BootEvent::LOOPBACK:
         runLoopbackTest();

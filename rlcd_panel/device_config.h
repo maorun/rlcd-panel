@@ -55,7 +55,7 @@ struct DeviceConfig {
   static constexpr uint8_t DEFAULT_MOLD_ALERT_LIMIT_RH = 70;
   static constexpr uint8_t MIN_MOLD_ALERT_LIMIT_RH = 40;
   static constexpr uint8_t MAX_MOLD_ALERT_LIMIT_RH = 95;
-  static constexpr uint8_t DEFAULT_CHIME_VOLUME_PCT = 30;
+  static constexpr uint8_t DEFAULT_CHIME_VOLUME_PCT = 0;
   static constexpr uint8_t MAX_CHIME_VOLUME_PCT = 100;
   static constexpr uint8_t DEFAULT_QUIET_HOURS_START_HOUR = 22;
   static constexpr uint8_t DEFAULT_QUIET_HOURS_END_HOUR = 7;

@@ -75,7 +75,7 @@ object ConfigKeys {
         add(int("ventilate_limit_rh", 50, 80, "60"))
         add(int("noise_alert_limit_db", 40, 100, "0", off = 0))
         add(ConfigEntry("chime_alert_mask", ConfigKind.BitMask(8), "255"))
-        add(int("chime_volume_pct", 0, 100, "30"))
+        add(int("chime_volume_pct", 0, 100, "0"))
         add(int("chime_repeat_h", 0, 24, "0"))
         add(int("quiet_hours_start_hour", 0, 23, "22"))
         add(int("quiet_hours_end_hour", 0, 23, "7"))
