@@ -44,13 +44,14 @@ object ConsoleUuids {
 class BleConsoleClient(private val context: Context, private val readSession: Boolean = false) {
     private val main = Handler(Looper.getMainLooper())
     private var scanner: android.bluetooth.le.BluetoothLeScanner? = null
-    private var gatt: BluetoothGatt? = null
+    @Volatile private var gatt: BluetoothGatt? = null
+    private var rxChar: BluetoothGattCharacteristic? = null
     private var assembler = ReplyAssembler()
     private var onResult: ((ConsoleReply) -> Unit)? = null
-    private var running = false
+    @Volatile private var running = false
     private var pendingWrites: ArrayDeque<ByteArray> = ArrayDeque()
     @Volatile private var mtu = ConsoleWire.DEFAULT_MTU
-    private var command: String = ""
+    private val session = BleConsoleSessionQueue()
 
     private val timeoutTask = Runnable { finish(assembler.timeout()) }
     private var lastFinishUptimeMillis: Long? = null
@@ -60,77 +61,37 @@ class BleConsoleClient(private val context: Context, private val readSession: Bo
 
     val isRunning: Boolean get() = running
 
-    /** True after `HELP` and `CONFIG ble_console` ran, or while they run. [endSession] starts a new session. */
-    private var sessionRead = false
-
-    /** True while the `HELP` and `CONFIG ble_console` chain runs. */
-    private var sessionPending = false
-
     /** `HELP` reply of the session; `null` before it ran, after a failed read and after [cancel]. */
-    var help: HelpReply? = null
-        private set
+    val help: HelpReply? get() = session.help
 
     /** `ble_console` level (0 to 2) of the session; `null` before it ran and after a failed read. */
-    var bleConsoleLevel: Int? = null
-        private set
+    val bleConsoleLevel: Int? get() = session.bleConsoleLevel
 
     /** Runs on the main thread after each session start, with the new [help] and [bleConsoleLevel]. */
     var onSession: ((HelpReply?, Int?) -> Unit)? = null
 
     /**
      * Starts one [command]. With [readSession] the first command of a session sends `HELP` and `CONFIG ble_console`
-     * before it, so the app knows which actions the active `ble_console` level refuses. One-shot clients (receivers,
-     * tiles) keep [readSession] off: their 8 s watchdog has no room for two more connections. A dead link ends the
-     * start with its own reply.
+     * before it over the same GATT connection, so the app knows which actions the active `ble_console` level refuses.
+     * One-shot clients (receivers, tiles) keep [readSession] off. A dead link ends the start with its own reply.
      * [callback] runs once on the main thread; a second call while running is ignored.
      */
     fun send(command: String, callback: (ConsoleReply) -> Unit) {
-        if (running) return
-        if (!readSession || sessionRead || command == HelpReply.COMMAND || command == HelpReply.LEVEL_COMMAND) {
-            start(command, callback)
-            return
-        }
-        sessionRead = true
-        sessionPending = true
-        help = null
-        bleConsoleLevel = null
-        start(HelpReply.COMMAND) { helpReply ->
-            if (HelpReply.isLinkFailure(helpReply)) {
-                sessionRead = false
-                sessionPending = false
-                callback(helpReply)
-                return@start
-            }
-            help = (helpReply as? ConsoleReply.Frame)?.let { try { HelpReply.parse(it.lines) } catch (_: ParseException) { null } }
-            start(HelpReply.LEVEL_COMMAND) { levelReply ->
-                bleConsoleLevel = (levelReply as? ConsoleReply.Frame)?.let { HelpReply.bleConsoleLevel(it.lines) }
-                sessionPending = false
-                onSession?.invoke(help, bleConsoleLevel)
-                if (HelpReply.isLinkFailure(levelReply)) {
-                    sessionRead = false
-                    callback(levelReply)
-                } else {
-                    start(command, callback)
-                }
-            }
-        }
-    }
-
-    private fun start(command: String, callback: (ConsoleReply) -> Unit) {
         if (running) return
         if (command.isEmpty() || '\n' in command || '\r' in command) {
             callback(ConsoleReply.Status("ERR BAD_COMMAND"))
             return
         }
-        this.command = command
-        mtu = ConsoleWire.DEFAULT_MTU
-        pendingWrites = ArrayDeque()
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         val leScanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
         if (leScanner == null) {
             callback(ConsoleReply.Status("ERR BLUETOOTH_OFF"))
             return
         }
+        session.prepare(command, readSession)
+        mtu = ConsoleWire.DEFAULT_MTU
+        pendingWrites = ArrayDeque()
+        rxChar = null
         running = true
         onResult = callback
         assembler = ReplyAssembler()
@@ -155,18 +116,12 @@ class BleConsoleClient(private val context: Context, private val readSession: Bo
 
     /** Ends the session: the next command reads `HELP` and `CONFIG ble_console` again (the link was lost or the screen closed). */
     fun endSession() {
-        sessionRead = false
+        session.endSession()
     }
 
     /** Aborts a running read without a callback. */
     fun cancel() {
-        if (sessionPending) {
-            // The chain did not finish: drop the half-read state, so the next command reads it again.
-            sessionPending = false
-            sessionRead = false
-            help = null
-            bleConsoleLevel = null
-        }
+        session.onCancel()
         if (!running) return
         onResult = null
         finish(null)
@@ -190,7 +145,7 @@ class BleConsoleClient(private val context: Context, private val readSession: Bo
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 if (!g.requestMtu(MTU)) g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                main.post { if (running) finish(assembler.timeout()) }
+                main.post { if (isCurrent(g)) finish(assembler.timeout()) }
             }
         }
 
@@ -205,7 +160,7 @@ class BleConsoleClient(private val context: Context, private val readSession: Bo
             val tx = g.getService(ConsoleUuids.SERVICE)?.getCharacteristic(ConsoleUuids.TX)
             val cccd = tx?.getDescriptor(ConsoleUuids.CCCD)
             if (status != BluetoothGatt.GATT_SUCCESS || tx == null || cccd == null) {
-                main.post { finish(ConsoleReply.Status("ERR NO_CONSOLE")) }
+                main.post { if (isCurrent(g)) finish(ConsoleReply.Status("ERR NO_CONSOLE")) }
                 return
             }
             g.setCharacteristicNotification(tx, true)
@@ -216,21 +171,22 @@ class BleConsoleClient(private val context: Context, private val readSession: Bo
             if (!isCurrent(g)) return
             val rx = g.getService(ConsoleUuids.SERVICE)?.getCharacteristic(ConsoleUuids.RX)
             if (status != BluetoothGatt.GATT_SUCCESS || rx == null) {
-                main.post { finish(ConsoleReply.Status("ERR NO_CONSOLE")) }
+                main.post { if (isCurrent(g)) finish(ConsoleReply.Status("ERR NO_CONSOLE")) }
                 return
             }
             // The queue belongs to the main thread, like send() and the write confirmations.
             main.post {
                 if (!isCurrent(g)) return@post
-                pendingWrites = ArrayDeque(ConsoleWire.chunks(ConsoleWire.frame(command), mtu))
-                writeNext(g, rx)
+                rxChar = rx
+                val cmd = session.currentCommand() ?: return@post
+                writeCommand(g, rx, cmd)
             }
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
             if (!isCurrent(g)) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                main.post { finish(ConsoleReply.Status("ERR WRITE_FAILED")) }
+                main.post { if (isCurrent(g)) finish(ConsoleReply.Status("ERR WRITE_FAILED")) }
                 return
             }
             main.post { if (isCurrent(g)) writeNext(g, c) }
@@ -240,22 +196,37 @@ class BleConsoleClient(private val context: Context, private val readSession: Bo
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             if (!isCurrent(g)) return
             @Suppress("DEPRECATION")
-            deliver(c.value ?: return)
+            deliver(g, c.value ?: return)
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
             if (!isCurrent(g)) return
-            deliver(value)
+            deliver(g, value)
         }
     }
 
     /** True while a command runs and [g] is its connection. A callback of an older connection is ignored. */
-    private fun isCurrent(g: BluetoothGatt): Boolean = running && (gatt == null || gatt === g)
+    private fun isCurrent(g: BluetoothGatt): Boolean = running && gatt === g
 
-    private fun deliver(chunk: ByteArray) {
+    private fun writeCommand(g: BluetoothGatt, rx: BluetoothGattCharacteristic, cmd: String) {
+        pendingWrites = ArrayDeque(ConsoleWire.chunks(ConsoleWire.frame(cmd), mtu))
+        writeNext(g, rx)
+    }
+
+    private fun deliver(g: BluetoothGatt, chunk: ByteArray) {
         main.post {
-            if (!running) return@post
-            assembler.append(chunk)?.let { finish(it) }
+            if (!isCurrent(g)) return@post
+            val reply = assembler.append(chunk) ?: return@post
+            val next = session.onReply(reply, onSession)
+            val rx = rxChar
+            if (next != null && rx != null) {
+                assembler = ReplyAssembler()
+                main.removeCallbacks(timeoutTask)
+                main.postDelayed(timeoutTask, TIMEOUT_MS)
+                writeCommand(g, rx, next)
+            } else {
+                finish(reply)
+            }
         }
     }
 
@@ -278,7 +249,7 @@ class BleConsoleClient(private val context: Context, private val readSession: Bo
             finish(ConsoleReply.Status("ERR PERMISSION"))
             return
         }
-        if (!written) main.post { finish(ConsoleReply.Status("ERR WRITE_FAILED")) }
+        if (!written) main.post { if (isCurrent(g)) finish(ConsoleReply.Status("ERR WRITE_FAILED")) }
     }
 
     @Suppress("DEPRECATION")
@@ -303,6 +274,10 @@ class BleConsoleClient(private val context: Context, private val readSession: Bo
         runCatching { scanner?.stopScan(scanCallback) }
         gatt?.let { runCatching { it.disconnect(); it.close() } }
         gatt = null
+        rxChar = null
+        val notifySessionFailure = reply != null && session.currentCommand() == HelpReply.LEVEL_COMMAND
+        session.onCancel()
+        if (notifySessionFailure) onSession?.invoke(null, null)
         val cb = onResult
         onResult = null
         if (reply != null) cb?.invoke(reply)
@@ -334,6 +309,91 @@ class BleConsoleClient(private val context: Context, private val readSession: Bo
                 is ReplyError.BadCrc -> "Prüfsumme der Antwort falsch"
                 is ReplyError.MalformedCrcLine -> "CRC-Zeile der Antwort fehlerhaft"
             }
+        }
+    }
+}
+
+/**
+ * Queues `HELP` and `CONFIG ble_console` ahead of the first user command over one GATT connection.
+ * Keeps all sequential session steps on the same link so slow GATT teardown does not block the next step.
+ */
+internal class BleConsoleSessionQueue {
+    private val commands = ArrayDeque<String>()
+    private var sessionRead = false
+    private var sessionPending = false
+
+    var help: HelpReply? = null
+        private set
+
+    var bleConsoleLevel: Int? = null
+        private set
+
+    fun prepare(command: String, readSession: Boolean): List<String> {
+        commands.clear()
+        if (!readSession || sessionRead || command == HelpReply.COMMAND || command == HelpReply.LEVEL_COMMAND) {
+            commands.addLast(command)
+            return commands.toList()
+        }
+        sessionRead = true
+        sessionPending = true
+        help = null
+        bleConsoleLevel = null
+        commands.addLast(HelpReply.COMMAND)
+        commands.addLast(HelpReply.LEVEL_COMMAND)
+        commands.addLast(command)
+        return commands.toList()
+    }
+
+    fun currentCommand(): String? = commands.firstOrNull()
+
+    /** Advances after [reply]; returns the next command on the same connection or `null` when done. */
+    fun onReply(reply: ConsoleReply, onSession: ((HelpReply?, Int?) -> Unit)?): String? {
+        val finished = commands.removeFirstOrNull() ?: return null
+        if (!sessionPending) return null
+        return when (finished) {
+            HelpReply.COMMAND -> {
+                if (HelpReply.isLinkFailure(reply)) {
+                    sessionRead = false
+                    sessionPending = false
+                    commands.clear()
+                    null
+                } else {
+                    help = (reply as? ConsoleReply.Frame)?.let {
+                        try { HelpReply.parse(it.lines) } catch (_: ParseException) { null }
+                    }
+                    commands.firstOrNull()
+                }
+            }
+            HelpReply.LEVEL_COMMAND -> {
+                sessionPending = false
+                if (HelpReply.isLinkFailure(reply)) {
+                    sessionRead = false
+                    help = null
+                    bleConsoleLevel = null
+                    commands.clear()
+                    onSession?.invoke(null, null)
+                    null
+                } else {
+                    bleConsoleLevel = (reply as? ConsoleReply.Frame)?.let { HelpReply.bleConsoleLevel(it.lines) }
+                    onSession?.invoke(help, bleConsoleLevel)
+                    commands.firstOrNull()
+                }
+            }
+            else -> null
+        }
+    }
+
+    fun endSession() {
+        sessionRead = false
+    }
+
+    fun onCancel() {
+        commands.clear()
+        if (sessionPending) {
+            sessionPending = false
+            sessionRead = false
+            help = null
+            bleConsoleLevel = null
         }
     }
 }
