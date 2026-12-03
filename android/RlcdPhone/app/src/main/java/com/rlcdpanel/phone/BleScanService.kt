@@ -51,6 +51,86 @@ data class SnapshotTransition(
     val statusMessage: String
 )
 
+data class SensorLostDispatch(
+    val alerts: AlertMask,
+    val frame: TelemetryFrame,
+    val knownSlots: Set<Int>
+)
+
+/**
+ * Tracks seen external slots and defers `SENSOR_LOST` notifications until both pages of a sequence arrive
+ * (or until the next sequence begins, if the second page was lost in BLE reception).
+ */
+class SensorLostPageTracker {
+    private val seenValidSlots = mutableSetOf<Int>()
+    private var currentSequence: Int? = null
+    private var receivedPagesMask: Int = 0
+    private var pendingSensorLostSequence: Int? = null
+    private var pendingFrame: TelemetryFrame? = null
+    private var pendingKnownSlots: Set<Int> = emptySet()
+
+    fun seenSlots(): Set<Int> = seenValidSlots.toSet()
+
+    fun reset() {
+        seenValidSlots.clear()
+        currentSequence = null
+        receivedPagesMask = 0
+        pendingSensorLostSequence = null
+        pendingFrame = null
+        pendingKnownSlots = emptySet()
+    }
+
+    fun onFrame(
+        incoming: TelemetryFrame,
+        merged: TelemetryFrame,
+        risingAlerts: AlertMask
+    ): List<SensorLostDispatch> {
+        val dispatches = ArrayList<SensorLostDispatch>(2)
+        if (currentSequence != incoming.sequence) {
+            val prevFrame = pendingFrame
+            if (pendingSensorLostSequence != null && prevFrame != null) {
+                dispatches.add(SensorLostDispatch(AlertMask.SENSOR_LOST, prevFrame, pendingKnownSlots))
+            }
+            currentSequence = incoming.sequence
+            receivedPagesMask = 0
+            pendingSensorLostSequence = null
+            pendingFrame = null
+            pendingKnownSlots = emptySet()
+        }
+
+        val offset = incoming.page * TelemetryFrame.TILES_PER_PAGE
+        incoming.tiles.forEachIndexed { index, tile ->
+            val slot = offset + index
+            if (slot in 1 until TelemetryFrame.TOTAL_TILES && tile.isValid) {
+                seenValidSlots.add(slot)
+            }
+        }
+
+        receivedPagesMask = receivedPagesMask or (1 shl incoming.page.coerceIn(0, 1))
+        val hasBothPages = (receivedPagesMask and 0b11) == 0b11
+        var immediate = risingAlerts
+
+        if (risingAlerts.contains(AlertMask.SENSOR_LOST) && !hasBothPages) {
+            pendingSensorLostSequence = incoming.sequence
+            pendingFrame = merged
+            pendingKnownSlots = seenValidSlots.toSet()
+            immediate = AlertMask(risingAlerts.rawValue and AlertMask.SENSOR_LOST.rawValue.inv())
+        } else if (pendingSensorLostSequence == incoming.sequence && hasBothPages) {
+            pendingSensorLostSequence = null
+            pendingFrame = null
+            pendingKnownSlots = emptySet()
+            if (merged.alerts.contains(AlertMask.SENSOR_LOST)) {
+                immediate = AlertMask(immediate.rawValue or AlertMask.SENSOR_LOST.rawValue)
+            }
+        }
+
+        if (!immediate.isEmpty) {
+            dispatches.add(SensorLostDispatch(immediate, merged, seenValidSlots.toSet()))
+        }
+        return dispatches
+    }
+}
+
 /**
  * Foreground Service that keeps BLE telemetry scanning active when the app is in the background.
  */
@@ -60,6 +140,7 @@ class BleScanService : Service() {
     private var lastNotificationText: String? = null
     private var silenceWatch = SilenceWatch()
     private var staleWatch = StaleWatch()
+    private val sensorLostTracker = SensorLostPageTracker()
     private val silenceHandler = Handler(Looper.getMainLooper())
     private val silenceCheck = object : Runnable {
         override fun run() {
@@ -178,6 +259,8 @@ class BleScanService : Service() {
         silenceWatch = SilenceWatch()
         cancelStaleNotifications()
         staleWatch = StaleWatch()
+        sensorLostTracker.reset()
+        _seenValidSlots.value = emptySet()
         silenceTimerActive = true
         silenceHandler.postDelayed(silenceCheck, SILENCE_CHECK_MS)
     }
@@ -219,14 +302,16 @@ class BleScanService : Service() {
         }
         feedStaleWatch(incoming.frame)
         val transition = computeTransition(_snapshot.value, incoming)
+        val dispatches = sensorLostTracker.onFrame(incoming.frame, transition.snapshot.frame, transition.risingAlerts)
+        _seenValidSlots.value = sensorLostTracker.seenSlots()
         _snapshot.value = transition.snapshot
         _statusMessage.value = transition.statusMessage
         recordHistory(incoming.frame, incoming.receivedAtMillis)
         requestWidgetUpdate(transition.snapshot)
 
-        if (!transition.risingAlerts.isEmpty) {
+        if (dispatches.isNotEmpty()) {
             vibrateAlert()
-            postAlertNotification(transition.risingAlerts, transition.snapshot.frame)
+            postAlertNotifications(dispatches)
         }
     }
 
@@ -327,20 +412,15 @@ class BleScanService : Service() {
         manager.notify(NOTIFICATION_ID, buildForegroundNotification(text))
     }
 
-    private fun postAlertNotification(rising: AlertMask, frame: TelemetryFrame) {
-        // The Acknowledge action needs the BLE console write level, so read the config only for an acknowledgeable bit.
-        val candidateBits = AckCommand.actionBits(rising)
-        val panelConfig = PanelConfig.load(this)
-        val canWrite = rising.rawValue != 0 && panelConfig.canWrite
-        val ackBits = if (canWrite) candidateBits else emptyList()
-        val ackMask = ackBits.fold(0) { mask, bit -> mask or (1 shl bit) }
-        val otherText = AlertNotification.text(AlertMask(rising.rawValue and ackMask.inv()), frame, panelConfig)
+    private fun postAlertNotifications(dispatches: List<SensorLostDispatch>) {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
+        val panelConfig = PanelConfig.load(this)
+        val canWrite = dispatches.any { !it.alerts.isEmpty } && panelConfig.canWrite
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -353,40 +433,46 @@ class BleScanService : Service() {
             Intent(this, AckReceiver::class.java).apply { action = AckReceiver.ACTION_SNOOZE },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         ) else null
-        // One notification for each acknowledgeable bit, so that an ACK result and a later alert keep the other actions.
-        for (bit in ackBits) {
-            val ack = PendingIntent.getBroadcast(
-                this,
-                ACK_REQUEST_BASE + bit,
-                Intent(this, AckReceiver::class.java).apply {
-                    action = AckReceiver.ACTION_ACK
-                    putExtra(AckReceiver.EXTRA_BIT, bit)
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val builder = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("RLCD Alarm")
-                .setContentText(AlertNotification.text(bit, frame, panelConfig))
-                .setContentIntent(openApp)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .addAction(android.R.drawable.ic_menu_agenda, "Acknowledge", ack)
-            if (snooze != null) builder.addAction(android.R.drawable.ic_lock_silent_mode, "1 h stumm", snooze)
-            val notification = builder.build()
-            manager.notify(ackNotificationId(bit), notification)
+        val otherTexts = ArrayList<String>()
+        for ((rising, frame, knownSlots) in dispatches) {
+            val candidateBits = AckCommand.actionBits(rising)
+            val ackBits = if (canWrite) candidateBits else emptyList()
+            val ackMask = ackBits.fold(0) { mask, bit -> mask or (1 shl bit) }
+            val other = AlertNotification.text(AlertMask(rising.rawValue and ackMask.inv()), frame, panelConfig, knownSlots)
+            if (other.isNotEmpty()) otherTexts.add(other)
+            // One notification for each acknowledgeable bit, so that an ACK result and a later alert keep the other actions.
+            for (bit in ackBits) {
+                val ack = PendingIntent.getBroadcast(
+                    this,
+                    ACK_REQUEST_BASE + bit,
+                    Intent(this, AckReceiver::class.java).apply {
+                        action = AckReceiver.ACTION_ACK
+                        putExtra(AckReceiver.EXTRA_BIT, bit)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val builder = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle("RLCD Alarm")
+                    .setContentText(AlertNotification.text(bit, frame, panelConfig, knownSlots))
+                    .setContentIntent(openApp)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .addAction(android.R.drawable.ic_menu_agenda, "Acknowledge", ack)
+                if (snooze != null) builder.addAction(android.R.drawable.ic_lock_silent_mode, "1 h stumm", snooze)
+                manager.notify(ackNotificationId(bit), builder.build())
+            }
         }
-        if (otherText.isEmpty()) return
+        if (otherTexts.isEmpty()) return
         val builder = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("RLCD Alarm")
-            .setContentText(otherText)
+            .setContentText(otherTexts.joinToString(", "))
             .setContentIntent(openApp)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
         if (snooze != null) builder.addAction(android.R.drawable.ic_lock_silent_mode, "1 h stumm", snooze)
-        val notification = builder.build()
-        manager.notify(ALERT_NOTIFICATION_ID, notification)
+        manager.notify(ALERT_NOTIFICATION_ID, builder.build())
     }
 
     private fun postSilenceNotification(lastFrameMillis: Long?) {
@@ -520,6 +606,9 @@ class BleScanService : Service() {
         private val _snapshot = MutableStateFlow<TelemetrySnapshot?>(null)
         val snapshot: StateFlow<TelemetrySnapshot?> = _snapshot.asStateFlow()
 
+        private val _seenValidSlots = MutableStateFlow<Set<Int>>(emptySet())
+        val seenValidSlots: StateFlow<Set<Int>> = _seenValidSlots.asStateFlow()
+
         private val _isScanning = MutableStateFlow(false)
         val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
@@ -641,6 +730,7 @@ class BleScanService : Service() {
 
         fun resetForTest() {
             _snapshot.value = null
+            _seenValidSlots.value = emptySet()
             lastWidgetSequence = null
             _history.value = TelemetryHistory()
             historyStore = null
