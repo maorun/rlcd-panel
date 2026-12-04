@@ -120,6 +120,7 @@ import com.rlcdpanel.phone.protocol.HistoryCommand
 import com.rlcdpanel.phone.protocol.HelpReply
 import com.rlcdpanel.phone.protocol.HistoryReply
 import com.rlcdpanel.phone.ventilation.OutdoorClimate
+import com.rlcdpanel.phone.ventilation.OutdoorDefault
 import com.rlcdpanel.phone.ventilation.LocationInput
 import com.rlcdpanel.phone.ventilation.OutdoorLocation
 import com.rlcdpanel.phone.ventilation.OutdoorLocationStore
@@ -173,7 +174,23 @@ class MainActivity : ComponentActivity() {
         get() = panelConfigBase
         set(value) {
             panelConfigBase = HelpReply.applyLevel(value, if (this::consoleClient.isInitialized) consoleClient.bleConsoleLevel else null)
+            applyConfiguredOutdoor(panelConfigBase)
         }
+
+    /** `outdoor_slot` of the last applied config; null before the first config. Not persisted: a restart re-applies the default. */
+    private var configuredOutdoorSlot: Int? = null
+
+    /** The configured `outdoor_slot` is the default outdoor source; a manual cycle stays until the key changes. */
+    private fun applyConfiguredOutdoor(config: PanelConfig) {
+        // An empty config (no cache, file or asset) carries no outdoor_slot: keep the current source.
+        if (config.values.isEmpty()) return
+        val next = OutdoorDefault.reconcile(config, configuredOutdoorSlot, outdoorSource, outdoorLocation.toSource())
+        configuredOutdoorSlot = OutdoorDefault.configuredSlot(config)
+        if (next != outdoorSource) {
+            outdoorSource = next
+            if (next is OutdoorSource.OpenMeteo) fetchWeatherIfNeeded()
+        }
+    }
 
     /** True when the live `ble_console` level and the `HELP` rules of the panel accept [line] (a write command). */
     private fun writeAllowed(line: String = "SET"): Boolean =

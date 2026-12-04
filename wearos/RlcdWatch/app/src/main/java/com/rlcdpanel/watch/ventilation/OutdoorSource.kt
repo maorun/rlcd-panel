@@ -1,5 +1,7 @@
 package com.rlcdpanel.watch.ventilation
 
+import com.rlcdpanel.watch.protocol.PanelConfig
+
 /**
  * Source for outdoor climate measurements.
  */
@@ -33,3 +35,12 @@ data class OutdoorClimate(
     val sourceName: String,
     val timestampMillis: Long
 )
+
+/** Default outdoor source from the panel key `outdoor_slot` (slot 1 to 10, tile index = slot). */
+object OutdoorDefault {
+    const val MAX_SLOT = 10
+
+    /** Configured `outdoor_slot` (0 is off); 0 for a missing, malformed or out-of-range value. */
+    fun configuredSlot(config: PanelConfig): Int =
+        config.values["outdoor_slot"]?.trim()?.toIntOrNull()?.takeIf { it in 0..MAX_SLOT } ?: 0
+}

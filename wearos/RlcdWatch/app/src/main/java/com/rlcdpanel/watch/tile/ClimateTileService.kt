@@ -169,6 +169,8 @@ class ClimateTileService : TileService() {
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         val cache = TelemetryCache(this)
         val focused = cache.focusedRoom()
+        val config = PanelConfig.load(this)
+        cache.syncConfiguredOutdoor(config)
         val outdoor = cache.readOutdoor()
         val focusedPage = focused / TelemetryFrame.TILES_PER_PAGE
         val cached = cache.read(page = focusedPage)
@@ -176,7 +178,7 @@ class ClimateTileService : TileService() {
         val model = ClimateTileModel.build(
             cached = cached,
             focusedRoom = focused,
-            config = PanelConfig.load(this),
+            config = config,
             nowMillis = System.currentTimeMillis(),
             outdoor = outdoor,
             outdoorCached = if (outdoorPage == focusedPage) cached else cache.read(page = outdoorPage),
