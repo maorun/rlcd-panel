@@ -112,6 +112,7 @@ import com.rlcdpanel.watch.protocol.ReceptionWatch
 import com.rlcdpanel.watch.protocol.WindowWatch
 import com.rlcdpanel.watch.tile.ClimateTileService
 import com.rlcdpanel.watch.ventilation.OutdoorClimate
+import com.rlcdpanel.watch.ventilation.OutdoorDefault
 import com.rlcdpanel.watch.ventilation.OutdoorSource
 import com.rlcdpanel.watch.ventilation.OutdoorWeatherService
 import com.rlcdpanel.watch.ventilation.VentilationAction
@@ -144,7 +145,32 @@ class MainActivity : ComponentActivity() {
         get() = panelConfigBase
         set(value) {
             panelConfigBase = HelpReply.applyLevel(value, if (this::consoleClient.isInitialized) consoleClient.bleConsoleLevel else null)
+            applyConfiguredOutdoor(panelConfigBase)
         }
+
+    /** The configured `outdoor_slot` is the default outdoor source; the cache keeps tile and complication in sync. */
+    private fun applyConfiguredOutdoor(config: PanelConfig) {
+        if (!this::telemetryCache.isInitialized) return
+        // An empty config (no cache, file or asset) carries no outdoor_slot: keep the current source.
+        if (config.values.isEmpty()) return
+        val changed = telemetryCache.saveConfiguredOutdoorSlot(OutdoorDefault.configuredSlot(config))
+        val slot = telemetryCache.readOutdoor().slotIndex
+        val current = outdoorSource
+        val next: OutdoorSource = when {
+            slot == null -> if (current is OutdoorSource.OpenMeteo) current else OutdoorSource.OpenMeteo()
+            current is OutdoorSource.SensorSlot && current.tileIndex == slot ->
+                current.copy(slotName = config.tileName(slot))
+            else -> OutdoorSource.SensorSlot(tileIndex = slot, slotName = config.tileName(slot))
+        }
+        if (next != current) {
+            outdoorSource = next
+            if (next is OutdoorSource.OpenMeteo) fetchWeatherIfNeeded()
+        }
+        if (changed) {
+            ClimateTileService.requestUpdate(this)
+            ClimateComplicationService.requestUpdate(this)
+        }
+    }
 
     /** True when the live `ble_console` level and the `HELP` rules of the panel accept [line] (a write command). */
     private fun writeAllowed(line: String = "SET"): Boolean =
@@ -459,10 +485,8 @@ class MainActivity : ComponentActivity() {
         panelConfig = PanelConfig.load(this)
         telemetryCache = TelemetryCache(this)
         focusedRoomIndex = telemetryCache.focusedRoom()
-        val cachedOutdoor = telemetryCache.readOutdoor()
-        cachedOutdoor.slotIndex?.let {
-            outdoorSource = OutdoorSource.SensorSlot(tileIndex = it, slotName = panelConfig.tileName(it))
-        }
+        // Startup: store the configured outdoor_slot and take the effective source (manual choice or default).
+        applyConfiguredOutdoor(panelConfig)
         createNotificationChannel()
         restoreRoomStates()
         if (savedInstanceState == null) handleTileAction(intent)

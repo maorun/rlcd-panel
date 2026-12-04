@@ -177,4 +177,85 @@ class TelemetryCacheTest {
         assertTrue(meteo.isStale(60L * 60_000L + 1L))
         assertTrue(CachedMeteo(8.5, 71.0, 10L).isStale(5L))
     }
+
+    @Test
+    fun configuredOutdoorSlotIsDefaultSource() {
+        val cache = TelemetryCache(MemoryStore())
+        assertTrue(cache.saveConfiguredOutdoorSlot(4))
+        assertEquals(4, cache.readOutdoor().slotIndex)
+    }
+
+    @Test
+    fun configuredSlotZeroSelectsOpenMeteo() {
+        val cache = TelemetryCache(MemoryStore())
+        cache.saveConfiguredOutdoorSlot(0)
+        assertNull(cache.readOutdoor().slotIndex)
+    }
+
+    @Test
+    fun manualChoiceBeatsConfiguredSlot() {
+        val cache = TelemetryCache(MemoryStore())
+        cache.saveConfiguredOutdoorSlot(4)
+        cache.saveOutdoorSlot(2)
+        assertEquals(2, cache.readOutdoor().slotIndex)
+        assertFalse(cache.saveConfiguredOutdoorSlot(4))
+        assertEquals(2, cache.readOutdoor().slotIndex)
+    }
+
+    @Test
+    fun manualOpenMeteoBeatsConfiguredSlot() {
+        val cache = TelemetryCache(MemoryStore())
+        cache.saveConfiguredOutdoorSlot(4)
+        cache.saveOutdoorOpenMeteo()
+        assertNull(cache.readOutdoor().slotIndex)
+    }
+
+    @Test
+    fun changedConfiguredSlotDropsManualChoice() {
+        val cache = TelemetryCache(MemoryStore())
+        cache.saveConfiguredOutdoorSlot(4)
+        cache.saveOutdoorSlot(2)
+        assertTrue(cache.saveConfiguredOutdoorSlot(6))
+        assertEquals(6, cache.readOutdoor().slotIndex)
+    }
+
+    @Test
+    fun legacyManualChoiceSurvivesFirstConfiguredSave() {
+        val store = MemoryStore()
+        store.ints["outdoor_slot"] = 3
+        val cache = TelemetryCache(store)
+        cache.saveConfiguredOutdoorSlot(5)
+        assertEquals(3, cache.readOutdoor().slotIndex)
+    }
+
+    @Test
+    fun configuredSlotParsesPanelConfig() {
+        assertEquals(7, com.rlcdpanel.watch.ventilation.OutdoorDefault.configuredSlot(PanelConfig(mapOf("outdoor_slot" to "7"))))
+        assertEquals(0, com.rlcdpanel.watch.ventilation.OutdoorDefault.configuredSlot(PanelConfig(mapOf("outdoor_slot" to "12"))))
+        assertEquals(0, com.rlcdpanel.watch.ventilation.OutdoorDefault.configuredSlot(PanelConfig()))
+    }
+
+    @Test
+    fun syncConfiguredOutdoorUsesPanelConfig() {
+        val cache = TelemetryCache(MemoryStore())
+        assertTrue(cache.syncConfiguredOutdoor(PanelConfig(mapOf("outdoor_slot" to "5"))))
+        assertEquals(5, cache.readOutdoor().slotIndex)
+    }
+
+    @Test
+    fun syncConfiguredOutdoorIgnoresEmptyConfig() {
+        val cache = TelemetryCache(MemoryStore())
+        cache.saveConfiguredOutdoorSlot(5)
+        assertFalse(cache.syncConfiguredOutdoor(PanelConfig()))
+        assertEquals(5, cache.readOutdoor().slotIndex)
+    }
+
+    @Test
+    fun outOfRangeConfiguredSlotSelectsOpenMeteo() {
+        val cache = TelemetryCache(MemoryStore())
+        cache.saveConfiguredOutdoorSlot(4)
+        assertTrue(cache.saveConfiguredOutdoorSlot(11))
+        assertNull(cache.readOutdoor().slotIndex)
+        assertFalse(cache.saveConfiguredOutdoorSlot(-3))
+    }
 }

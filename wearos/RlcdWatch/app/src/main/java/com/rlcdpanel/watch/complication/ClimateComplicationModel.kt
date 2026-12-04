@@ -110,6 +110,7 @@ data class VentilationComplicationModel(
             if (tile == null || !tile.isValid) {
                 return empty(roomName)
             }
+            cache.syncConfiguredOutdoor(config)
             val outdoor = cache.readOutdoor()
             val outdoorPage = outdoor.slotIndex?.let { it / TelemetryFrame.TILES_PER_PAGE } ?: page
             val outdoorCached = if (outdoorPage == page) cached else cache.read(page = outdoorPage)

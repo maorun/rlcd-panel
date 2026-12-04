@@ -126,14 +126,31 @@ class TelemetryCache(private val store: TelemetryCacheStore) {
     fun focusedRoom(): Int =
         store.getInt(KEY_FOCUS, 0).coerceIn(0, TelemetryFrame.TOTAL_TILES - 1)
 
-    /** Stores the sensor slot (tile index) as outdoor source of the ventilation advice. */
+    /** Stores the sensor slot (tile index) as manual outdoor source of the ventilation advice. */
     fun saveOutdoorSlot(tileIndex: Int) {
-        store.put(emptyMap(), emptyMap(), mapOf(KEY_OUTDOOR_SLOT to tileIndex))
+        store.put(emptyMap(), emptyMap(), mapOf(KEY_OUTDOOR_SLOT to tileIndex, KEY_OUTDOOR_MANUAL to 1))
     }
 
-    /** Selects Open-Meteo as outdoor source; the last reading stays stored. */
+    /** Selects Open-Meteo as manual outdoor source; the last reading stays stored. */
     fun saveOutdoorOpenMeteo() {
-        store.put(emptyMap(), emptyMap(), mapOf(KEY_OUTDOOR_SLOT to NO_SLOT))
+        store.put(emptyMap(), emptyMap(), mapOf(KEY_OUTDOOR_SLOT to NO_SLOT, KEY_OUTDOOR_MANUAL to 1))
+    }
+
+    /**
+     * Stores the `outdoor_slot` of the panel config (0 is off, else 1 to 10) as default outdoor source. A value that
+     * differs from the stored one drops a manual choice. Returns true when the stored value changed.
+     */
+    fun saveConfiguredOutdoorSlot(slot: Int): Boolean {
+        val value = if (slot in 1 until TelemetryFrame.TOTAL_TILES) slot else NO_SLOT
+        val previous = store.getInt(KEY_OUTDOOR_CONFIGURED, UNSET)
+        if (previous == value) {
+            return false
+        }
+        // The first value after an app update keeps a stored manual choice; a later change drops it.
+        val ints = if (previous == UNSET) mapOf(KEY_OUTDOOR_CONFIGURED to value)
+        else mapOf(KEY_OUTDOOR_CONFIGURED to value, KEY_OUTDOOR_MANUAL to 0)
+        store.put(emptyMap(), emptyMap(), ints)
+        return true
     }
 
     fun saveOpenMeteoReading(tempC: Double, rhPct: Double, atMillis: Long) {
@@ -144,16 +161,30 @@ class TelemetryCache(private val store: TelemetryCacheStore) {
         )
     }
 
-    /** Outdoor source and last Open-Meteo reading; a missing or bad reading gives a null `meteo`. */
+    /**
+     * Outdoor source and last Open-Meteo reading; a missing or bad reading gives a null `meteo`. A manual choice
+     * wins (an entry from before the manual flag counts as manual); else the configured `outdoor_slot`; no slot
+     * selects Open-Meteo.
+     */
     fun readOutdoor(): CachedOutdoor {
-        val slot = store.getInt(KEY_OUTDOOR_SLOT, NO_SLOT)
-            .takeIf { it in 0 until TelemetryFrame.TOTAL_TILES }
+        val manualFlag = store.getInt(KEY_OUTDOOR_MANUAL, UNSET)
+        val manual = manualFlag == 1 || (manualFlag == UNSET && store.getInt(KEY_OUTDOOR_SLOT, UNSET) != UNSET)
+        val raw = if (manual) store.getInt(KEY_OUTDOOR_SLOT, NO_SLOT) else store.getInt(KEY_OUTDOOR_CONFIGURED, NO_SLOT)
+        val slot = raw.takeIf { it in 0 until TelemetryFrame.TOTAL_TILES }
         val temp = store.getString(KEY_METEO_TEMP)?.toDoubleOrNull()
         val rh = store.getString(KEY_METEO_RH)?.toDoubleOrNull()
         val at = store.getLong(KEY_METEO_AT, NO_TIME)
         val meteo = if (temp != null && rh != null && at != NO_TIME) CachedMeteo(temp, rh, at) else null
         return CachedOutdoor(slot, meteo)
     }
+
+    /**
+     * Stores the `outdoor_slot` of [config] as default outdoor source, for the tile and the complication that
+     * run without the activity. An empty config changes nothing. Returns true when the stored value changed.
+     */
+    fun syncConfiguredOutdoor(config: PanelConfig): Boolean =
+        config.values.isNotEmpty() &&
+            saveConfiguredOutdoorSlot(com.rlcdpanel.watch.ventilation.OutdoorDefault.configuredSlot(config))
 
     /** Stores the next battery change that the tail screen found (tile index and date). */
     fun saveBatteryForecast(slotIndex: Int, dateMillis: Long) {
@@ -207,6 +238,9 @@ class TelemetryCache(private val store: TelemetryCacheStore) {
         private const val KEY_FOCUS = "focused_room"
         private const val NO_TIME = -1L
         private const val NO_SLOT = -1
+        private const val UNSET = -2
+        private const val KEY_OUTDOOR_MANUAL = "outdoor_manual"
+        private const val KEY_OUTDOOR_CONFIGURED = "outdoor_configured"
         private const val KEY_OUTDOOR_SLOT = "outdoor_slot"
         private const val KEY_METEO_TEMP = "outdoor_meteo_temp"
         private const val KEY_METEO_RH = "outdoor_meteo_rh"
