@@ -2,6 +2,7 @@ package com.rlcdpanel.phone.widget
 
 import com.rlcdpanel.phone.TelemetrySnapshot
 import com.rlcdpanel.phone.protocol.AlertMask
+import com.rlcdpanel.phone.protocol.PanelClock
 import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.TelemetryFrame
 import java.util.Locale
@@ -20,7 +21,9 @@ data class WidgetState(
     val rows: List<WidgetRow>,
     val alertNames: List<String>,
     val ageText: String,
-    val hint: String?
+    val hint: String?,
+    /** `Battery: <name> <date>` or null. */
+    val batteryLine: String? = null
 ) {
     val isEmpty: Boolean get() = rows.isEmpty()
 }
@@ -34,6 +37,22 @@ object ClimateWidgetModel {
     const val BADGE_STALE = "STALE"
     const val BADGE_BAT_LOW = "BAT LOW"
 
+    /** The forecast line shows a date at most this many days ahead. */
+    const val FORECAST_WINDOW_DAYS = 30L
+    private const val DAY_MS = 86_400_000L
+
+    /**
+     * `Battery: <name> <date>` (date `YYYY-MM-DD`, panel time) when the date is at most 30 days ahead. A date more
+     * than 1 day in the past counts as old. Null for a missing forecast (same rules as the Wear OS tile).
+     */
+    fun batteryLine(forecast: WidgetSnapshotStore.Forecast?, config: PanelConfig, nowMs: Long): String? {
+        if (forecast == null) return null
+        val ahead = forecast.dateMillis - nowMs
+        if (ahead < -DAY_MS || ahead > FORECAST_WINDOW_DAYS * DAY_MS) return null
+        val date = PanelClock.format(forecast.dateMillis)?.substring(0, 10) ?: return null
+        return "Battery: ${config.tileName(forecast.slot)} $date"
+    }
+
     private val EMPTY = WidgetState(EMPTY_VALUE, emptyList(), emptyList(), EMPTY_VALUE, OPEN_HINT)
 
     /**
@@ -41,7 +60,12 @@ object ClimateWidgetModel {
      * four only. A configured tile without its valid bit shows `--` and the `STALE` badge. An empty store
      * and a frame older than [MAX_AGE_MS] give the empty state.
      */
-    fun build(snapshot: TelemetrySnapshot?, nowMs: Long, config: PanelConfig): WidgetState {
+    fun build(
+        snapshot: TelemetrySnapshot?,
+        nowMs: Long,
+        config: PanelConfig,
+        forecast: WidgetSnapshotStore.Forecast? = null
+    ): WidgetState {
         if (snapshot == null) return EMPTY
         val ageMs = (nowMs - snapshot.receivedAtMillis).coerceAtLeast(0L)
         if (ageMs > MAX_AGE_MS) return EMPTY
@@ -74,7 +98,8 @@ object ClimateWidgetModel {
             rows = rows,
             alertNames = frame.alerts.names,
             ageText = ageText(ageMs),
-            hint = null
+            hint = null,
+            batteryLine = batteryLine(forecast, config, nowMs)
         )
     }
 
