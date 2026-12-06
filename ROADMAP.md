@@ -21,6 +21,34 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: (Score 34–40)
 
+- [ ] State checkpoint file on the MicroSD card
+  Area: feature, firmware, persistence
+  Location: rlcd_panel/power_manager.h (`PersistentState`, `PowerManager::SERIALIZED_SIZE`), rlcd_panel/sd_logger.h, rlcd_panel/rlcd_panel.ino (`logToSdCard`), rlcd_panel/serial_console.h (`SerialStatusSnapshot`), tests/test_firmware_logic.cpp, tests/fixtures/status_reply_sample.txt
+  Goal: The firmware now runs `loop()` without deep sleep. A power cut loses the full `PersistentState` (histories, latches, event ring, reception history), because only a timer or `KEY` wakeup keeps it. Write the serialized state with its checksum to `/sdcard/state_v1.bin` through `state.tmp` and a rename at each hourly write. Write no file when the serialization fails. Add the `STATUS` line `CHECKPOINT ok=<0|1|--> age_s=<N|--> bytes=<N>` after `FRAME`.
+  Test: Add host tests for the file name, the temporary file and rename order, a failed write (old file stays), the `STATUS` line before the first write and after a write, and a `STATE_VERSION` byte in the file header. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 37/40 (Use 9, Setup 8, Harmony 10, Safety 10, Effort M)
+
+- [ ] Restore of the state checkpoint after a power-on
+  Area: feature, firmware, persistence
+  Location: rlcd_panel/power_manager.h (`PersistentState`, `stateSurvives`), rlcd_panel/rlcd_panel.ino (`restoreHistoriesFromCard`), rlcd_panel/sd_logger.h, tests/test_firmware_logic.cpp
+  Goal: This entry needs the state checkpoint file. After a power-on, read `state_v1.bin` before `restoreHistoriesFromCard`. Use it only when the checksum and `STATE_VERSION` match and the RTC time is valid. Shift each `nowMs()` stamp by the RTC time that passed since the write, or clear the stamp when the gap is above 24 hours. A software reset (`REBOOT`) also uses the file. Use the CSV restore as before when the file is missing or rejected. Record `EventCode::STATE_RESTORE` with the result in the detail.
+  Test: Add host tests for a good file, a bad checksum, an old `STATE_VERSION`, an invalid RTC time, a gap of 2 hours (stamps shift) and a gap of 30 hours (stamps clear), and the fallback to the CSV restore. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 36/40 (Use 9, Setup 8, Harmony 9, Safety 10, Effort M)
+
+- [ ] Task watchdog for the continuous main loop
+  Area: feature, firmware, diagnostics
+  Location: rlcd_panel/rlcd_panel.ino (`setup`, `loop`, `runPeriodicCycle`), rlcd_panel/power_manager.h, tests/test_firmware_logic.cpp
+  Goal: The loop runs without a stop now. A hung BLE stack, I²C bus or SD card stops the panel until a power cycle. Subscribe the loop task to the ESP-IDF task watchdog with a timeout of 60 s. Reset the watchdog in each `loop()` pass and between the long steps of `runPeriodicCycle` (scan, noise window, `SCAN`, `SELFTEST`, `NTP SYNC`). Put the timeout and the feed points in a host-testable `LoopWatchdog` helper. A watchdog reset shows `RESET reason=TASK_WDT` and counts as abnormal.
+  Test: Add host tests for the timeout constant, a feed in each long step and a step that is longer than the timeout. Run the host unit tests and `arduino-cli compile rlcd_panel`. Check on hardware that `NTP SYNC` and `SELFTEST` do not trigger the watchdog.
+  Rank: Score 35/40 (Use 7, Setup 9, Harmony 9, Safety 10, Effort M)
+
+- [ ] Clock wrap safety for a long USB run
+  Area: firmware, tests, tech-debt
+  Location: rlcd_panel/rlcd_panel.ino (`nowMs`), rlcd_panel/power_manager.h (`scanDue`, `consoleListenGrace`), rlcd_panel/sparkline.h (`sampleDue`), rlcd_panel/switchbot_ble.h (`isStale`, `JumpGuard`), rlcd_panel/window_latch.h, rlcd_panel/audio_alert.h (`Snooze`), tests/test_firmware_logic.cpp
+  Goal: `nowMs()` wraps after 49.7 days. Before the USB-only change a deep sleep cycle never ran this long, but a continuous run reaches the wrap. Check each time comparison for the unsigned difference rule. Add one host test for each time gate across the wrap. Fix each gate that fails.
+  Test: Add host tests with `now_ms` values just before and just after `0xFFFFFFFF` for the scan gate, the hourly sample gate, the stale timeout, the jump guard age, the window latch, the snooze end and the chime reminder. Each test fails without a fix of its gate. Run the host unit tests.
+  Rank: Score 34/40 (Use 7, Setup 8, Harmony 9, Safety 10, Effort S)
+
 - [ ] Console command CRASH with the core dump summary
   Area: feature, firmware, console, diagnostics
   Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialConsoleRunner`, `SerialCommandRules`), rlcd_panel/rlcd_panel.ino, rlcd_panel/power_manager.h (`ResetReasonCodec`), tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/crash_reply_sample.txt
@@ -30,12 +58,68 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: (Score 28–33)
 
+- [ ] Config key scan_interval_s for the continuous loop
+  Area: feature, firmware, config
+  Location: rlcd_panel/device_config.h (`DeviceConfigParser::KEYS`, `KEY_COUNT`), rlcd_panel/power_manager.h (`PowerManager::powerConfig`, `PowerConfig::USB_SLEEP_INTERVAL_S`), docs/config.example.ini, macos/RlcdCompanion/Sources/RlcdProtocol/ConfigSchema.swift, tests/test_firmware_logic.cpp
+  Goal: The loop scans each 10 s (`USB_SLEEP_INTERVAL_S`). The user cannot change this interval, and `wake_interval_s` has no effect on USB power. Add the key `scan_interval_s` (10 to 300 s, default 10; 2 bytes at the end of the config trailer). Use it in `PowerManager::powerConfig` on USB power. Use the larger of the key and `wake_interval_s` in `staleTimeoutMs()`. Add the key to the template and to the macOS `ConfigSchema`.
+  Test: Add host tests for the range, the default, the trailer byte order, the RTC restore of a bad value and `powerConfig` with 10 and 120 s. Run the host unit tests, `testConfigExampleTemplateInSync`, `swift test` in `macos/RlcdCompanion` and `arduino-cli compile rlcd_panel`.
+  Rank: Score 33/40 (Use 6, Setup 9, Harmony 8, Safety 10, Effort S)
+
+- [ ] Loop cycle line in STATUS
+  Area: feature, firmware, console, diagnostics
+  Location: rlcd_panel/serial_console.h (`SerialStatusSnapshot`), rlcd_panel/battery_monitor.h (`AwakeTimeStats`), rlcd_panel/rlcd_panel.ino (`runPeriodicCycle`), tests/test_firmware_logic.cpp, tests/fixtures/status_reply_sample.txt
+  Goal: The `WAKE` and `AWAKE` lines describe deep sleep wake cycles. On the USB-only firmware `cause` is always `POWER_ON`, and `AwakeTimeStats` gets no sample. Measure the duration of each `runPeriodicCycle` call. Add the line `LOOP cycles=<N> last_ms=<N|--> avg_ms=<N|--> max_ms=<N|--> interval_s=<N> uptime_s=<N>` after `WAKE`. Use the 64-bit clock for `uptime_s`. Keep the old lines for the app parsers.
+  Test: Add host tests for the line before the first cycle, after one cycle, the running mean over 24 cycles, a saturated duration and an uptime above 49.7 days. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 32/40 (Use 4, Setup 9, Harmony 9, Safety 10, Effort S)
+
 - [ ] Crash summary in the three apps
   Area: feature, macos, android, wearos
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/Diagnostics.swift, macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/DiagnosticsReport.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/CrashReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/CrashReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt, scripts/check-protocol-sync.sh, tests/fixtures/crash_reply_sample.txt
   Goal: This entry needs the console command `CRASH`. Send `CRASH` after a `ResetWatch` notice and on a user action. Parse the reply with `CrashReply`. Show the task, the program counter and the backtrace in the diagnostics view and in the sensor health screens. Add the reply to the diagnostics report. Show a `Clear crash record` action with a confirmation, which sends `CRASH CLEAR`. Add `CrashReply.kt` to the shared files of `scripts/check-protocol-sync.sh`.
   Test: Add unit tests in the three apps that read `tests/fixtures/crash_reply_sample.txt` and test `CRASH NONE`, a bad hex value, a missing `CRC32` line and an `ERR` reply. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
   Rank: Score 32/40 (Use 4, Setup 9, Harmony 9, Safety 10, Effort M)
+
+- [ ] Telemetry advertising between the scans
+  Area: feature, firmware, wearos, android
+  Location: rlcd_panel/rlcd_panel.ino (`broadcastTelemetry`, `loop`), rlcd_panel/ble_telemetry.h (`BleTelemetryCodec::advertiseMs`), rlcd_panel/power_manager.h (`consoleListenGrace`), tests/test_firmware_logic.cpp
+  Goal: The panel advertises the telemetry frame for 2000 ms in each cycle of 10 s. A phone or watch scan that starts in the other 8 s finds no frame. On USB power, keep the advertising on between the scans while no BLE console central is connected. Stop it before each scan and before a BLE console start. Keep the frame content and the sequence rules.
+  Test: Add host tests for the start and stop decision: no central, a connected central, a scan due, `ble_broadcast_enabled=0`. Run the host unit tests and `arduino-cli compile rlcd_panel`. Check on hardware that the Wear OS app gets a frame within 3 s of a scan start.
+  Rank: Score 31/40 (Use 8, Setup 4, Harmony 9, Safety 10, Effort M)
+
+- [ ] Event code for a low heap minimum
+  Area: feature, firmware, diagnostics
+  Location: rlcd_panel/sd_logger.h (`EventCode`, `EventRing::MAX_CODE`), rlcd_panel/rlcd_panel.ino (`runPeriodicCycle`), rlcd_panel/power_manager.h (`PersistentState`), tests/test_firmware_logic.cpp
+  Goal: A continuous run can leak heap over days. `STATUS` shows the heap only on request. Record `EventCode::HEAP_LOW` 30 once when `ESP.getMaxAllocHeap()` drops below 16384 bytes, and once again when it rises above 24576 bytes. Put the detail as the largest block in KB. Keep the latch bit in `PersistentState`. Use the limit of `MemoryMetrics.lowLargestBytes`.
+  Test: Add host tests for the set edge, the hold band, the release edge, a power-on and the RTC restore of a bad latch byte. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 30/40 (Use 3, Setup 8, Harmony 9, Safety 10, Effort S)
+
+- [ ] Config warnings for keys without effect on the USB-only firmware
+  Area: feature, firmware, config
+  Location: rlcd_panel/device_config.h (`DeviceConfigWarnings::collect`), tools/check_config.cpp, docs/config.example.ini, tests/test_firmware_logic.cpp, tests/test_scripts.sh
+  Goal: The keys `wake_interval_s`, `night_wake_interval_s` and `battery_offset_mv` have no effect after the removal of the deep sleep and the panel battery checks. A user who changes them sees no result. Add the warning `NO_EFFECT` for each of these keys with a value that differs from the default. Mark the three keys in the template comments.
+  Test: Add host tests for each key with the default (no warning) and with another value (one `WARN` line). `scripts/check-config.sh` prints the line and keeps exit code 0. Run the host unit tests and `tests/test_scripts.sh`.
+  Rank: Score 30/40 (Use 3, Setup 9, Harmony 8, Safety 10, Effort S)
+
+- [ ] Loop cycle metrics in the three apps
+  Area: macos, android, wearos, diagnostics
+  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Diagnostics.swift, macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/DiagnosticsReport.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/StatusReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/StatusReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt
+  Goal: This entry needs the `STATUS` line `LOOP`. Parse it with `LoopMetrics`. Show the uptime, the last and the maximum cycle duration and the scan interval in the diagnostics view and in the sensor health screens. Hide the `AWAKE` and `WAKE` groups when the `LOOP` line exists. Add the line to the diagnostics report.
+  Test: Add unit tests in the three apps for a full line, `--` fields, a missing line and a bad number. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
+  Rank: Score 29/40 (Use 3, Setup 8, Harmony 8, Safety 10, Effort M)
+
+- [ ] Calibration due line in the macOS and Android widgets
+  Area: feature, macos, android
+  Location: macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, macos/RlcdCompanion/Sources/RlcdProtocol/WidgetSnapshot.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/WidgetSnapshotStore.kt
+  Goal: The Wear OS tile shows a calibration due line, but the desktop and home screen widgets do not. Store the oldest due sensor and its age from the last `CALIB AGE` reply in the widget snapshot. Show `Calibrate: <name>` in both widgets when the age is above `calib_max_age_d`. Use the rules of the Wear OS tile for a missing reply and for limit 0.
+  Test: Add unit tests for a due sensor, no due sensor, limit 0, an old snapshot without the field and the snapshot round trip. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
+  Rank: Score 29/40 (Use 5, Setup 7, Harmony 7, Safety 10, Effort M)
+
+- [ ] Hide the panel cell battery in the three apps for an unknown cell
+  Area: feature, macos, android, wearos
+  Location: macos/RlcdCompanion/Sources/RlcdCompanion/Views.swift, macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/PhoneDashboardScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/WatchDashboardScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/tile/ClimateTileModel.kt
+  Goal: The USB-only firmware sends the cell percentage 255 (`CELL_UNKNOWN`) in each frame. The apps show `--` in the cell field, which looks like a fault. Hide the cell field and the cell chart when each frame of the last 24 hours has 255. Show the field again on the first known value.
+  Test: Add unit tests in the three apps for frames with 255 only, a mixed series and a known value. Run `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch`.
+  Rank: Score 28/40 (Use 6, Setup 3, Harmony 9, Safety 10, Effort S)
 
 ## Priority 3: (Score 22–27)
 
@@ -46,12 +130,68 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add tests in both apps for 16383, 16384 and a missing line. Run `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch` and `scripts/check-protocol-sync.sh`.
   Rank: Score 26/40 (Use 2, Setup 7, Harmony 7, Safety 10, Effort S)
 
+- [ ] Event code for a slow loop cycle
+  Area: feature, firmware, diagnostics
+  Location: rlcd_panel/sd_logger.h (`EventCode`, `EventRing::MAX_CODE`), rlcd_panel/rlcd_panel.ino (`runPeriodicCycle`), tests/test_firmware_logic.cpp
+  Goal: A slow SD card or a long BLE scan can delay the next cycle without a reset. Record `EventCode::CYCLE_SLOW` once when a cycle takes more than 30 s. Put the duration in seconds in the detail, saturated at 65535. Do not record a cycle that runs `SELFTEST`, `NTP SYNC` or the microphone calibration.
+  Test: Add host tests for 29 s, 31 s, a saturated value and an excluded cycle. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 26/40 (Use 2, Setup 7, Harmony 7, Safety 10, Effort S)
+
+- [ ] Scan interval in the Android and Wear OS config editors
+  Area: feature, android, wearos, config
+  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigSchema.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/PanelConfig.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ConfigSchema.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/PanelConfig.kt, scripts/check-protocol-sync.sh
+  Goal: This entry needs the config key `scan_interval_s`. Add the key to both `ConfigSchema` files with the range, the default and the unit. Show it in the Android config editor and in the Wear OS changed settings list.
+  Test: Extend the schema tests of both apps against `docs/config.example.ini`. Run `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch` and `scripts/check-protocol-sync.sh`.
+  Rank: Score 26/40 (Use 3, Setup 8, Harmony 5, Safety 10, Effort M)
+
 - [ ] CRC32 check of the console reply fixtures
   Area: tests, tech-debt, console
   Location: tests/test_scripts.sh, scripts/check-fixtures.sh, tests/fixtures/, .github/workflows/ci.yml
   Goal: The three app suites read the reply samples in `tests/fixtures/`, but no check proves that the `CRC32` line of each sample matches its bytes. A hand edit of a sample can make the apps accept a reply that the firmware never sends. Add `scripts/check-fixtures.sh`. Calculate the CRC-32 (IEEE) of the bytes after the first line up to the `CRC32` line of each `*_reply*_sample.txt` file. Print `BAD <file>` for each mismatch and exit 1. Add `--self-test` with a good and a bad sample. Run it in the CI job `Host tests`.
   Test: `tests/test_scripts.sh` runs the self-test and the check on the real fixtures. A changed byte in a copy of a sample gives exit 1. Run `tests/test_scripts.sh`.
   Rank: Score 25/40 (Use 1, Setup 5, Harmony 9, Safety 10, Effort S)
+
+- [ ] Lost sensor marker in the macOS and Android widgets
+  Area: feature, macos, android
+  Location: macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, macos/RlcdCompanion/Sources/RlcdProtocol/WidgetSnapshot.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetReceiver.kt
+  Goal: A room without a valid tile in the telemetry frame shows `--` in the widgets. The user cannot tell a lost sensor from a missing frame. Show `LOST` for a room whose tile bit is clear in a fresh frame. Keep `--` for a stale frame.
+  Test: Add unit tests for a fresh frame with a clear bit, a stale frame and a set bit. Run `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest` in `android/RlcdPhone`.
+  Rank: Score 25/40 (Use 6, Setup 3, Harmony 6, Safety 10, Effort M)
+
+- [ ] Remove the deep sleep and panel battery code paths
+  Area: tech-debt, firmware, tests
+  Location: rlcd_panel/power_manager.h (`WakeupCause`, `stateSurvives`, `needsConfigLoad`, `PowerConfig`), rlcd_panel/battery_monitor.h (`BatteryHistory`, `AwakeTimeStats`, `CycleTracker`), rlcd_panel/rlcd_panel.ino, rlcd_panel/dashboard_view.h, tests/test_firmware_logic.cpp, AGENTS.md
+  Goal: The firmware runs on USB power only, but the wake cycle state machine, the battery runtime estimator, the charge cycle counter and the empty battery screen remain. They use RTC bytes and test code, and they make the `STATUS` lines misleading. Remove the dead paths in several small pull requests. Keep each console reply line that an app parses, with `--` values. Update `AGENTS.md` in each pull request.
+  Test: The host test count drops only by the tests of removed code. Each pull request keeps the host unit tests, `arduino-cli compile rlcd_panel`, the DRAM check of `scripts/flash-firmware.sh` and the app suites green.
+  Rank: Score 25/40 (Use 1, Setup 5, Harmony 9, Safety 10, Effort L)
+
+- [ ] Remove the battery runtime preview from the macOS and Android config editors
+  Area: tech-debt, macos, android
+  Location: macos/RlcdCompanion/Sources/RlcdCompanion/ConfigEditorView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/
+  Goal: The config editors show a battery runtime preview for `wake_interval_s`. The panel has no battery operation now, so the preview gives a false figure. Remove the preview and its tests. Keep the key in the editor.
+  Test: Remove the preview tests. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
+  Rank: Score 24/40 (Use 2, Setup 5, Harmony 7, Safety 10, Effort S)
+
+- [ ] Checkpoint state in the three app diagnostics
+  Area: macos, android, wearos, diagnostics
+  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Diagnostics.swift, macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/StatusReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/StatusReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt
+  Goal: This entry needs the `STATUS` line `CHECKPOINT`. Parse it in the three apps. Show the age of the last checkpoint. Show a warning when `ok=0` or the age is above 2 hours.
+  Test: Add unit tests in the three apps for a good line, `ok=0`, an age of 3 hours, `--` fields and a missing line. Run `swift test` in `macos/RlcdCompanion`, `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
+  Rank: Score 24/40 (Use 2, Setup 7, Harmony 5, Safety 10, Effort M)
+
+- [ ] Config key display_cycle_s to rotate the views
+  Area: feature, firmware, display, config
+  Location: rlcd_panel/device_config.h (`DeviceConfigParser::KEYS`, `KEY_COUNT`), rlcd_panel/button_handler.h (`DisplayModeController`), rlcd_panel/rlcd_panel.ino (`loop`), docs/config.example.ini, macos/RlcdCompanion/Sources/RlcdProtocol/ConfigSchema.swift, tests/test_firmware_logic.cpp
+  Goal: The continuous loop can change the view without a `KEY` press. Add the key `display_cycle_s` (0 is off, else 30 to 600 s, default 0). Show the dashboard and the stats view in turn at this interval. Skip the spectrum view, because it needs the microphone. A `KEY` press stops the rotation until the next power-on.
+  Test: Add host tests for the range, the default, the rotation order, the skip of the spectrum view and the stop after a press. Run the host unit tests, `testConfigExampleTemplateInSync`, `swift test` in `macos/RlcdCompanion` and `arduino-cli compile rlcd_panel`.
+  Rank: Score 23/40 (Use 6, Setup 2, Harmony 5, Safety 10, Effort M)
+
+- [ ] Describe the USB-only loop in AGENTS.md and README.md
+  Area: docs, tech-debt, firmware
+  Location: AGENTS.md, README.md
+  Goal: `AGENTS.md` invariant 7 and many module lines still describe the deep sleep cycle, `loop()` that never runs and the battery wake intervals. A new contributor reads wrong rules. Rewrite invariant 7 for the continuous `loop()`, the 10 s scan gate and `consoleListenGrace`. Mark the battery and wake cycle lines as inactive.
+  Test: `rg -n 'esp_deep_sleep_start' AGENTS.md README.md` finds no rule that the code breaks. Run the host unit tests to confirm that no test reads the changed text.
+  Rank: Score 22/40 (Use 0, Setup 5, Harmony 7, Safety 10, Effort S)
 
 - [ ] Split the host test suite into topic files
   Area: tests, tech-debt, firmware
