@@ -100,6 +100,13 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests for each key with the default (no warning) and with another value (one `WARN` line). `scripts/check-config.sh` prints the line and keeps exit code 0. Run the host unit tests and `tests/test_scripts.sh`.
   Rank: Score 30/40 (Use 3, Setup 9, Harmony 8, Safety 10, Effort S)
 
+- [ ] Sectioned PersistentState layout with a version for each section
+  Area: tech-debt, firmware, persistence
+  Location: rlcd_panel/power_manager.h (`PersistentState`, `PowerManager::serialize`, `PowerManager::restore`, `STATE_VERSION`), rlcd_panel/*_latch.h, tests/test_firmware_logic.cpp, AGENTS.md
+  Goal: Each new latch adds bytes just before the checksum and increments `STATE_VERSION` (now 96). A firmware update with a new version rejects the full state, so the histories, the latches and the event ring are lost after each flash. Change the layout to a header and a list of sections. Each section has an ID, a version, a length and its own CRC-8. The restore takes each known section with a known version and a good CRC, and starts each other section empty. Keep one global checksum over the full block. Keep the restore checks of each section. Remove the global `STATE_VERSION` gate.
+  Test: Add host tests for a round trip of each section, an unknown section ID (skipped), a new section version (that section empty, the other sections kept), a bad section CRC, a truncated block and a bad global checksum. Add a test that a block of the old layout starts empty. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 29/40 (Use 5, Setup 6, Harmony 9, Safety 9, Effort L)
+
 - [ ] Loop cycle metrics in the three apps
   Area: macos, android, wearos, diagnostics
   Location: macos/RlcdCompanion/Sources/RlcdProtocol/Diagnostics.swift, macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/DiagnosticsReport.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/StatusReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/StatusReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt
@@ -137,6 +144,13 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests for 29 s, 31 s, a saturated value and an excluded cycle. Run the host unit tests and `arduino-cli compile rlcd_panel`.
   Rank: Score 26/40 (Use 2, Setup 7, Harmony 7, Safety 10, Effort S)
 
+- [ ] Contract check of the STATUS lines in the three apps
+  Area: tests, console, macos, android
+  Location: scripts/check-status-contract.sh, tests/fixtures/status_reply_sample.txt, tests/fixtures/status_contract.txt, macos/RlcdCompanion/Sources/RlcdProtocol/Diagnostics.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/StatusReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/StatusReply.kt, tests/test_scripts.sh, .github/workflows/ci.yml
+  Goal: The firmware adds `STATUS` lines often, and each app parses a different subset. No check shows which line an app parses and which line it ignores by intent. Add `tests/fixtures/status_contract.txt` with one row for each line prefix of the `STATUS` sample: `<prefix>,<macos>,<android>,<wearos>` with `parse` or `ignore`. Add `scripts/check-status-contract.sh`. It fails for a prefix in the sample without a row, a row without a prefix in the sample, and a `parse` row whose prefix string the app source does not contain. Add `--self-test`. Run it in the CI job `Host tests`.
+  Test: `tests/test_scripts.sh` runs the self-test and the check on the real files. A new line in a copy of the sample without a row gives exit 1. Run `tests/test_scripts.sh`.
+  Rank: Score 26/40 (Use 1, Setup 6, Harmony 9, Safety 10, Effort S)
+
 - [ ] Scan interval in the Android and Wear OS config editors
   Area: feature, android, wearos, config
   Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigSchema.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/PanelConfig.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ConfigSchema.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/PanelConfig.kt, scripts/check-protocol-sync.sh
@@ -165,6 +179,13 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: The host test count drops only by the tests of removed code. Each pull request keeps the host unit tests, `arduino-cli compile rlcd_panel`, the DRAM check of `scripts/flash-firmware.sh` and the app suites green.
   Rank: Score 25/40 (Use 1, Setup 5, Harmony 9, Safety 10, Effort L)
 
+- [ ] Split serial_console.h into command family headers
+  Area: tech-debt, firmware, console
+  Location: rlcd_panel/serial_console.h, rlcd_panel/console/ (new), rlcd_panel/rlcd_panel.ino, tests/test_firmware_logic.cpp, AGENTS.md
+  Goal: `serial_console.h` has more than 5,200 lines with the parser, the rules table, the runner and each command reply. Each new command changes this file. Move the code into headers for each command family under `rlcd_panel/console/`: `parser.h`, `rules.h`, `status.h`, `config.h`, `slot.h`, `calib.h`, `logs.h`, `diagnostics.h`. Keep `serial_console.h` as the one include that the sketch and the tests use. Keep `SerialConsoleBuffers` in one header, because the DRAM limit needs one copy. Do not change a reply byte. Do this work in several pull requests, one family for each pull request.
+  Test: The host test count does not change. Each moved header compiles alone with `-Wall -Wextra -Werror`. The DRAM check of `scripts/flash-firmware.sh` gives the same free DRAM or more. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 25/40 (Use 1, Setup 5, Harmony 9, Safety 10, Effort L)
+
 - [ ] Remove the battery runtime preview from the macOS and Android config editors
   Area: tech-debt, macos, android
   Location: macos/RlcdCompanion/Sources/RlcdCompanion/ConfigEditorView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/
@@ -179,6 +200,13 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests in the three apps for a good line, `ok=0`, an age of 3 hours, `--` fields and a missing line. Run `swift test` in `macos/RlcdCompanion`, `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
   Rank: Score 24/40 (Use 2, Setup 7, Harmony 5, Safety 10, Effort M)
 
+- [ ] Shared Kotlin protocol module for the phone and the watch
+  Area: tech-debt, android, wearos
+  Location: shared/protocol/ (new Gradle module), android/RlcdPhone/settings.gradle.kts, android/RlcdPhone/app/build.gradle.kts, wearos/RlcdWatch/settings.gradle.kts, wearos/RlcdWatch/app/build.gradle.kts, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/, scripts/check-protocol-sync.sh, .github/workflows/ci.yml
+  Goal: 71 protocol files are equal copies in the phone and the watch app, except the `package` line. `scripts/check-protocol-sync.sh` finds a difference, but each change must still be written two times. Move the shared files into one Kotlin JVM module `shared/protocol` with the package `com.rlcdpanel.protocol`. Include it in both builds with `includeBuild` or a source set. Move the shared tests with the files. Keep each app-specific file in its app. Remove `check-protocol-sync.sh` when no copy remains, or reduce it to the remaining pairs. Do this work in several pull requests.
+  Test: The sum of the unit tests of both apps does not drop. Run `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone` and `wearos/RlcdWatch`, and the CI jobs of both apps.
+  Rank: Score 24/40 (Use 1, Setup 4, Harmony 9, Safety 10, Effort L)
+
 - [ ] Config key display_cycle_s to rotate the views
   Area: feature, firmware, display, config
   Location: rlcd_panel/device_config.h (`DeviceConfigParser::KEYS`, `KEY_COUNT`), rlcd_panel/button_handler.h (`DisplayModeController`), rlcd_panel/rlcd_panel.ino (`loop`), docs/config.example.ini, macos/RlcdCompanion/Sources/RlcdProtocol/ConfigSchema.swift, tests/test_firmware_logic.cpp
@@ -186,12 +214,47 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests for the range, the default, the rotation order, the skip of the spectrum view and the stop after a press. Run the host unit tests, `testConfigExampleTemplateInSync`, `swift test` in `macos/RlcdCompanion` and `arduino-cli compile rlcd_panel`.
   Rank: Score 23/40 (Use 6, Setup 2, Harmony 5, Safety 10, Effort M)
 
+- [ ] Shared TileLatch base and latch registry
+  Area: tech-debt, firmware, persistence, display
+  Location: rlcd_panel/dry_latch.h, rlcd_panel/heat_latch.h, rlcd_panel/wall_latch.h, rlcd_panel/window_latch.h, rlcd_panel/stuck_latch.h, rlcd_panel/drift_latch.h, rlcd_panel/calib_due.h, rlcd_panel/ventilate_latch.h, rlcd_panel/power_manager.h (`resetSlot`, `swapSlotsByUser`), rlcd_panel/dashboard_view.h, tests/test_firmware_logic.cpp
+  Goal: Eight latches repeat the same rules: a tile mask with bit 0 onboard and bits 1 to 10 slots, a restore check for a bit above bit 10 or of an empty slot, a clear in `resetSlot`, a swap in `swapSlotsByUser`, one event for each changed bit and one badge letter. Each new latch edits each of these places. Add a `TileLatchMask` type with these common operations and one table of the latches with the badge letter, the event code and the badge order. Make `resetSlot`, `swapSlotsByUser`, the event loop and the badge draw read the table. Keep the set and release rules in each latch. Keep the RTC bytes and the badge pixels equal.
+  Test: The host test count does not drop. Add host tests for the common operations and for the table order. The preview images of `scripts/generate-display-preview.sh` do not change. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 23/40 (Use 1, Setup 4, Harmony 9, Safety 9, Effort M)
+
 - [ ] Describe the USB-only loop in AGENTS.md and README.md
   Area: docs, tech-debt, firmware
   Location: AGENTS.md, README.md
   Goal: `AGENTS.md` invariant 7 and many module lines still describe the deep sleep cycle, `loop()` that never runs and the battery wake intervals. A new contributor reads wrong rules. Rewrite invariant 7 for the continuous `loop()`, the 10 s scan gate and `consoleListenGrace`. Mark the battery and wake cycle lines as inactive.
   Test: `rg -n 'esp_deep_sleep_start' AGENTS.md README.md` finds no rule that the code breaks. Run the host unit tests to confirm that no test reads the changed text.
   Rank: Score 22/40 (Use 0, Setup 5, Harmony 7, Safety 10, Effort S)
+
+- [ ] Move the module details from AGENTS.md to FEATURES.md
+  Area: docs, tech-debt
+  Location: AGENTS.md, FEATURES.md
+  Goal: This entry needs the entry that describes the USB-only loop. `AGENTS.md` has about 139 KB. Most lines record each reply field, each RTC byte and each old `STATE_VERSION` value, and some values are out of date (for example `KEY_COUNT 57`). An agent reads this file in each session. Keep one line for each module with its purpose, the invariants and the verification commands. Move the details to the matching `FEATURES.md` section. Remove version numbers that the code holds (`STATE_VERSION`, `KEY_COUNT`).
+  Test: `AGENTS.md` is below 20 KB. Each header in `rlcd_panel/` has one line in `AGENTS.md`. `rg -n 'STATE_VERSION\` is [0-9]' AGENTS.md` finds no match. Run the host unit tests to confirm that no test reads the changed text.
+  Rank: Score 22/40 (Use 0, Setup 5, Harmony 7, Safety 10, Effort S)
+
+- [ ] Split dashboard_view.h into view renderers
+  Area: tech-debt, firmware, display
+  Location: rlcd_panel/dashboard_view.h, rlcd_panel/view/ (new), tools/render_display_preview.cpp, tests/test_firmware_logic.cpp
+  Goal: `dashboard_view.h` has more than 2,400 lines and includes 25 headers, also the BLE, audio and NTP modules. Each view change compiles each module. Move the tile, stats, chart, week chart, spectrum and diagnostics renderers into headers under `rlcd_panel/view/`. Give each renderer a small input struct instead of the full `SystemInfo`. Keep `DashboardView::render` as the entry point.
+  Test: The preview images of `scripts/generate-display-preview.sh` are bit-identical before and after the move. Each view header includes only the modules that it reads. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 22/40 (Use 0, Setup 4, Harmony 8, Safety 10, Effort M)
+
+- [ ] Move the globals of rlcd_panel.ino into service modules
+  Area: tech-debt, firmware
+  Location: rlcd_panel/rlcd_panel.ino, rlcd_panel/app_services.h (new), tests/test_firmware_logic.cpp
+  Goal: `rlcd_panel.ino` has more than 2,000 lines and 46 `g_*` globals. The sensor read, the BLE scan, the console service, the SD log and the render share these globals without a clear owner. Group them into services with one owner each: `SensorService`, `BleService`, `ConsoleService`, `LogService`, `DisplayService`. Give each service an explicit interface. Make the decision code of each service host-testable with fakes. Keep the order of the steps in `runPeriodicCycle`.
+  Test: Add host tests for the decision code of each service with fakes. The behaviour on hardware does not change: `STATUS`, `SELFTEST` and one hourly write give the same replies and files. Run the host unit tests and `arduino-cli compile rlcd_panel`.
+  Rank: Score 22/40 (Use 0, Setup 5, Harmony 8, Safety 9, Effort M)
+
+- [ ] Split AppModel.swift of the macOS app into feature stores
+  Area: tech-debt, macos
+  Location: macos/RlcdCompanion/Sources/RlcdCompanion/AppModel.swift, macos/RlcdCompanion/Sources/RlcdCompanion/Stores/ (new), macos/RlcdCompanion/Sources/RlcdCompanion/*View.swift
+  Goal: `AppModel.swift` holds the link, the command queue and the state of each feature (config, calibration, scan, archive, alerts, diagnostics) in one class. Move the feature state into stores (`ConfigStore`, `CalibrationStore`, `ScanStore`, `ArchiveStore`, `DiagnosticsStore`). Keep one `ConsoleLink` for the transport and the command queue. Each view reads only its store.
+  Test: The macOS test count does not drop. Add tests for one store with a fake `ConsoleLink`. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`.
+  Rank: Score 22/40 (Use 0, Setup 4, Harmony 8, Safety 10, Effort M)
 
 - [ ] Split the host test suite into topic files
   Area: tests, tech-debt, firmware
