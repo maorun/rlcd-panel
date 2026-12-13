@@ -99,6 +99,12 @@ struct MainView: View {
                 HStack {
                     Text("Alerts: " + (frame.alerts.names.isEmpty ? "none" : frame.alerts.names.joined(separator: ", ")))
                     Spacer()
+                    Toggle("Quiet hours (\(model.quietHoursWindow.summaryText))", isOn: Binding(
+                        get: { model.quietHoursEnabled },
+                        set: { model.setQuietHoursEnabled($0) }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                     Toggle("Notifications", isOn: Binding(
                         get: { model.notificationsEnabled },
                         set: { model.toggleNotifications($0) }

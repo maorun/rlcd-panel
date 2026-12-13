@@ -308,6 +308,7 @@ class BleScanService : Service() {
     }
 
     private fun postAlertNotification(rising: AlertMask) {
+        if (NotificationPolicy.shouldSuppressNotification(this)) return
         val ackBits = AckCommand.actionBits(rising)
         val otherText = AlertMask(rising.rawValue and AckCommand.REPEATABLE.rawValue.inv()).names.joinToString(", ")
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -380,6 +381,7 @@ class BleScanService : Service() {
     }
 
     private fun postSilenceNotification(lastFrameMillis: Long?) {
+        if (NotificationPolicy.shouldSuppressNotification(this)) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -422,6 +424,7 @@ class BleScanService : Service() {
     }
 
     private fun postStaleNotification(tile: Int, name: String): Boolean {
+        if (NotificationPolicy.shouldSuppressNotification(this)) return false
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -471,12 +474,14 @@ class BleScanService : Service() {
     }
 
     private fun vibrateAlert(alerts: AlertMask) {
+        if (NotificationPolicy.shouldSuppressVibration(this)) return
         val timings = AlertVibration.pattern(alerts)
         if (timings.isEmpty()) return
         getVibrator()?.vibrate(VibrationEffect.createWaveform(timings, -1))
     }
 
     private fun vibrateNotice() {
+        if (NotificationPolicy.shouldSuppressVibration(this)) return
         getVibrator()?.vibrate(VibrationEffect.createOneShot(120L, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 

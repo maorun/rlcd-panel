@@ -3026,6 +3026,7 @@ onApply = { applySpread(it) }
     }
 
     private fun vibrateAlert(alerts: AlertMask) {
+        if (NotificationPolicy.shouldSuppressVibration(this, panelConfig)) return
         val timings = AlertVibration.pattern(alerts)
         if (timings.isEmpty()) return
         getVibrator()?.vibrate(VibrationEffect.createWaveform(timings, -1))
@@ -3036,6 +3037,7 @@ onApply = { applySpread(it) }
     }
 
     private fun vibrateNotice() {
+        if (NotificationPolicy.shouldSuppressVibration(this, panelConfig)) return
         getVibrator()?.vibrate(
             VibrationEffect.createWaveform(longArrayOf(0L, 150L, 100L, 150L), -1)
         )
@@ -3227,6 +3229,7 @@ onApply = { applySpread(it) }
     }
 
     private fun postVentilationNotification(title: String, message: String, notificationId: Int): Boolean {
+        if (NotificationPolicy.shouldSuppressNotification(this, panelConfig)) return false
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)

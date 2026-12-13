@@ -420,6 +420,7 @@ class BleScanService : Service() {
             return
         }
         val panelConfig = PanelConfig.load(this)
+        if (NotificationPolicy.shouldSuppressNotification(this, panelConfig)) return
         val canWrite = dispatches.any { !it.alerts.isEmpty } && panelConfig.canWrite
         val openApp = PendingIntent.getActivity(
             this,
@@ -476,6 +477,7 @@ class BleScanService : Service() {
     }
 
     private fun postSilenceNotification(lastFrameMillis: Long?) {
+        if (NotificationPolicy.shouldSuppressNotification(this)) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -516,6 +518,7 @@ class BleScanService : Service() {
     }
 
     private fun postStaleNotification(tile: Int, name: String) {
+        if (NotificationPolicy.shouldSuppressNotification(this)) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -563,6 +566,7 @@ class BleScanService : Service() {
     }
 
     private fun vibrateAlert() {
+        if (NotificationPolicy.shouldSuppressVibration(this)) return
         getVibrator()?.vibrate(
             VibrationEffect.createWaveform(
                 longArrayOf(0L, 200L, 100L, 200L, 100L, 400L),

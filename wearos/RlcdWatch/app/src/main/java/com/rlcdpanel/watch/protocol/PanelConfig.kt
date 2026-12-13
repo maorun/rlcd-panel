@@ -54,6 +54,16 @@ data class PanelConfig(
     /** True only when `ble_console` is 2: the panel accepts `SET` over BLE. */
     val canWrite: Boolean get() = bleConsole == 2
 
+    /** First hour of the quiet hours window (`quiet_hours_start_hour`, 0..23, default 22). */
+    val quietHoursStartHour: Int
+        get() = values["quiet_hours_start_hour"]?.trim()?.toIntOrNull()?.takeIf { it in 0..23 }
+            ?: QuietHours.DEFAULT_START_HOUR
+
+    /** End hour (exclusive) of the quiet hours window (`quiet_hours_end_hour`, 0..23, default 7). */
+    val quietHoursEndHour: Int
+        get() = values["quiet_hours_end_hour"]?.trim()?.toIntOrNull()?.takeIf { it in 0..23 }
+            ?: QuietHours.DEFAULT_END_HOUR
+
     /**
      * Display name that is bound to the sensor [mac]: the slotN_name of the slot whose fixed MAC (slotN_mac)
      * equals [mac], whatever slot the sensor sits in. Null for an unknown MAC or a fixed MAC without a name.

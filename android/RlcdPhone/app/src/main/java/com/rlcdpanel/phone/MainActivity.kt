@@ -2852,12 +2852,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun vibrateAlert() {
+        if (NotificationPolicy.shouldSuppressVibration(this, panelConfig)) return
         getVibrator()?.vibrate(
             VibrationEffect.createWaveform(longArrayOf(0L, 250L, 120L, 250L, 120L, 250L), -1)
         )
     }
 
     private fun vibrateNotice() {
+        if (NotificationPolicy.shouldSuppressVibration(this, panelConfig)) return
         getVibrator()?.vibrate(
             VibrationEffect.createWaveform(longArrayOf(0L, 150L, 100L, 150L), -1)
         )
@@ -2994,6 +2996,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun postVentilationNotification(title: String, message: String, notificationId: Int, openCalibration: Boolean = false): Boolean {
+        if (NotificationPolicy.shouldSuppressNotification(this, panelConfig)) return false
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

@@ -157,6 +157,12 @@ final class AppModel: ConsoleLinkDelegate {
     var message: String?
     /// User notifications for active alerts.
     var notificationsEnabled = false
+    /// Suppresses notifications during `quietHoursWindow` (synced from `lastConfig?.quietHours`, default 22:00–07:00).
+    var quietHoursEnabled: Bool = UserDefaults.standard.object(forKey: AppModel.quietHoursEnabledKey) as? Bool ?? true
+    private static let quietHoursEnabledKey = "rlcd_quiet_hours_enabled"
+    var quietHoursWindow: QuietHoursWindow { lastConfig?.quietHours ?? QuietHoursWindow() }
+    var isQuietHoursActive: Bool { quietHoursEnabled && quietHoursWindow.isActive(at: Date()) }
+    private var canPostNotifications: Bool { notificationsEnabled && Bundle.main.bundleIdentifier != nil && !isQuietHoursActive }
     /// Detects a panel that stopped to send frames; checked at the 30 s tick.
     private var silenceWatch = SilenceWatch()
     private var wallWatch = WallWatch()
@@ -341,7 +347,7 @@ final class AppModel: ConsoleLinkDelegate {
     }
 
     private func checkSilence() {
-        guard silenceWatch.check() == .silent, notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard silenceWatch.check() == .silent, canPostNotifications else { return }
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
         let since = silenceWatch.lastFrameAt.map { formatter.string(from: $0) } ?? "--:--"
@@ -386,6 +392,12 @@ final class AppModel: ConsoleLinkDelegate {
         }
     }
 
+    /// Enables or disables quiet hours suppression for macOS alert notifications.
+    func setQuietHoursEnabled(_ enabled: Bool) {
+        quietHoursEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.quietHoursEnabledKey)
+    }
+
     /// Enables or disables macOS alert notifications.
     func toggleNotifications(_ enabled: Bool) {
         if enabled {
@@ -409,7 +421,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// Feeds `WallWatch` with the wall humidity of each tile and posts one notification for each rise.
     /// Without enabled notifications `WallWatch` stays untouched, so a rise does not use the 6 hour window.
     private func checkWallNotifications() {
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for tile in 0..<WallWatch.tileCount {
             guard case .notify(let t, let value)? = wallWatch.update(tile: tile, rh: wallRh(forTile: tile)) else { continue }
             let name = config?.name(forSlot: t) ?? (t == 0 ? "Onboard" : "Slot \(t)")
@@ -426,7 +438,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// Only the tiles of the incoming page count: the merged frame keeps the tiles of the other page.
     /// Without enabled notifications `StaleWatch` stays untouched.
     private func checkStaleNotifications(incoming: TelemetryFrame) {
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for (i, incomingTile) in incoming.tiles.enumerated() {
             let tile = incoming.page * TelemetryFrame.tileCount + i
             guard tile < StaleWatch.tileCount else { continue }
@@ -453,7 +465,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// so a list read while notifications are off does not repeat later.
     private func checkWindowNotifications(_ rows: [EventRow]) {
         let tiles = windowEventWatch.newOpenTiles(rows)
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for tile in tiles {
             let content = UNMutableNotificationContent()
             content.title = "RLCD Panel Alert"
@@ -468,7 +480,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// The identifier equals the one of `checkWindowNotifications`, so both paths replace each other for one window.
     private func checkWindowLatchNotifications(_ latch: LatchMetrics?) {
         let tiles = windowWatch.update(mask: latch?.window)
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for tile in tiles {
             let content = UNMutableNotificationContent()
             content.title = "RLCD Panel Alert"
@@ -482,7 +494,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// `DryWatch` runs on each reply, so a rise read while notifications are off does not repeat later.
     private func checkDryNotifications(_ latch: LatchMetrics?) {
         let tiles = dryWatch.update(mask: latch?.dry)
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for tile in tiles {
             let content = UNMutableNotificationContent()
             content.title = "RLCD Panel Alert"
@@ -496,7 +508,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// `DriftWatch` runs on each reply, so a rise read while notifications are off does not repeat later.
     private func checkDriftNotifications(_ latch: LatchMetrics?) {
         let tiles = driftWatch.update(mask: latch?.drift)
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for tile in tiles {
             let content = UNMutableNotificationContent()
             content.title = "RLCD Panel Alert"
@@ -509,7 +521,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// Posts one notification for each sensor with a reading and a calibration older than `calib_max_age_d` days (default 365, 0 is off), then none for 30 days.
     /// The watch stores the notice date, so it runs on each reply and a read while notifications are off uses no notice.
     private func checkCalibrationAgeNotifications(_ reply: CalibrationAgeReply) {
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for sensor in calibrationAgeWatch.due(reply: reply, status: status?.sensors, limitDays: lastConfig?.calibMaxAgeDays ?? CalibrationAgeRow.warnAboveDays) {
             let content = UNMutableNotificationContent()
             content.title = "RLCD Panel Calibration"
@@ -523,7 +535,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// `HeatWatch` runs on each reply, so a rise read while notifications are off does not repeat later.
     private func checkHeatNotifications(_ latch: LatchMetrics?) {
         let tiles = heatWatch.update(mask: latch?.heat)
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for tile in tiles {
             let content = UNMutableNotificationContent()
             content.title = "RLCD Panel Alert"
@@ -537,7 +549,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// `ResetWatch` runs on each reply, so a rise read while notifications are off does not repeat later.
     private func checkResetNotification(_ reset: ResetMetrics?) {
         let body = resetWatch.update(reset: reset)
-        guard let body, notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard let body, canPostNotifications else { return }
         let content = UNMutableNotificationContent()
         content.title = "RLCD Panel Alert"
         content.body = body
@@ -548,7 +560,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// Feeds `StuckWatch` with the `stuck=` mask of each `STATUS` reply and posts one notification for each rising bit.
     private func checkStuckNotifications(_ latch: LatchMetrics?) {
         let tiles = stuckWatch.update(mask: latch?.stuck)
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for tile in tiles {
             let content = UNMutableNotificationContent()
             content.title = "RLCD Panel Alert"
@@ -562,7 +574,7 @@ final class AppModel: ConsoleLinkDelegate {
     /// `ReceptionWatch` runs on each reply, so a rise read while notifications are off does not repeat later.
     private func checkReceptionNotifications(_ latch: LatchMetrics?) {
         let slots = receptionWatch.update(mask: latch?.receptionLow)
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         for slot in slots {
             let content = UNMutableNotificationContent()
             content.title = "RLCD Panel Alert"
@@ -573,7 +585,7 @@ final class AppModel: ConsoleLinkDelegate {
     }
 
     private func checkAlertNotifications(previous: TelemetryFrame?, current: TelemetryFrame) {
-        guard notificationsEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        guard canPostNotifications else { return }
         let rising = AlertTransitions.risingAlerts(previous: previous, current: current)
         guard rising.rawValue != 0 else { return }
         let actionBits = AlertNotificationPlan.actionBits(rising: rising)
