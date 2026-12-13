@@ -596,6 +596,19 @@ public struct ConfigReply: Equatable {
         return n
     }
 
+    /// Quiet hours window from `quiet_hours_start_hour` and `quiet_hours_end_hour` (defaults 22..7).
+    public var quietHours: QuietHoursWindow {
+        let start = values["quiet_hours_start_hour"]
+            .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            .flatMap { (0...23).contains($0) ? $0 : nil }
+            ?? QuietHoursWindow.defaultStartHour
+        let end = values["quiet_hours_end_hour"]
+            .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            .flatMap { (0...23).contains($0) ? $0 : nil }
+            ?? QuietHoursWindow.defaultEndHour
+        return QuietHoursWindow(startHour: start, endHour: end)
+    }
+
     public init(values: [String: String], keys: [String] = [], source: String? = nil, rejectedLines: [Int] = [],
                 rejectedReasons: [String?]? = nil, warnings: [ConfigWarning] = []) {
         self.warnings = warnings
