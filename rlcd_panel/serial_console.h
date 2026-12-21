@@ -3798,9 +3798,10 @@ public:
       return;
     }
     {
-      char ok[4] = "--", age[12] = "--";
+      const char* ok = "--";
+      char age[12] = "--";
       if (snap.checkpoint_ok == 0 || snap.checkpoint_ok == 1) {
-        snprintf(ok, sizeof(ok), "%d", static_cast<int>(snap.checkpoint_ok));
+        ok = snap.checkpoint_ok == 1 ? "1" : "0";
         const uint32_t elapsed = static_cast<uint32_t>(snap.now_ms - snap.checkpoint_ms);
         snprintf(age, sizeof(age), "%lu", static_cast<unsigned long>(elapsed / 1000UL));
       }
