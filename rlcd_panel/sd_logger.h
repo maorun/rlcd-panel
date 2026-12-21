@@ -261,6 +261,34 @@ public:
   static constexpr const char* MOUNT_POINT = "/sdcard";
   // "climate_v6_YYYYMM.csv" plus the terminator.
   static constexpr size_t LOG_NAME_SIZE = 22;
+  static constexpr const char* STATE_CHECKPOINT_PATH = "/sdcard/state_v1.bin";
+  static constexpr const char* STATE_CHECKPOINT_FS_PATH = "/state_v1.bin";
+  static constexpr const char* STATE_CHECKPOINT_TMP_FS_PATH = "/state.tmp";
+
+  // Writes a binary checkpoint through a temporary file and rename so a failed write keeps the old file.
+  // Storage interface:
+  //   bool writeTemp(const char* path, const uint8_t* data, size_t len);
+  //   bool exists(const char* path);
+  //   bool remove(const char* path);
+  //   bool rename(const char* from, const char* to);
+  template <typename Storage>
+  static bool writeCheckpointFile(Storage& storage, const uint8_t* data, size_t len) {
+    if (data == nullptr || len == 0) {
+      return false;
+    }
+    if (!storage.writeTemp(STATE_CHECKPOINT_TMP_FS_PATH, data, len)) {
+      storage.remove(STATE_CHECKPOINT_TMP_FS_PATH);
+      return false;
+    }
+    if (storage.exists(STATE_CHECKPOINT_FS_PATH) && !storage.remove(STATE_CHECKPOINT_FS_PATH)) {
+      storage.remove(STATE_CHECKPOINT_TMP_FS_PATH);
+      return false;
+    }
+    if (!storage.rename(STATE_CHECKPOINT_TMP_FS_PATH, STATE_CHECKPOINT_FS_PATH)) {
+      return false; // the old file is gone: state.tmp holds the valid checkpoint and stays
+    }
+    return true;
+  }
   // Upper bound of the shown free space (about 9.5 TB), so the diagnostics line has a fixed width.
   static constexpr uint32_t MAX_FREE_MB = 9999999;
   // Earliest RTC year that the retention accepts. A wrong clock in the future must not delete logs.
@@ -1764,6 +1792,36 @@ public:
       return mounted == SdStatus::NO_CARD ? SdLogResult::NO_CARD : SdLogResult::MOUNT_FAILED;
     }
     const SdLogResult result = writeRecord(path, row, row_len, true);
+    SD_MMC.end();
+    return result;
+  }
+
+  // Writes the serialized state checkpoint atomically via /state.tmp -> /state_v1.bin.
+  static SdLogResult writeCheckpoint(const uint8_t* data, size_t len) {
+    if (data == nullptr || len == 0) {
+      return SdLogResult::WRITE_FAILED;
+    }
+    const SdStatus mounted = tryMount();
+    if (mounted != SdStatus::OK) {
+      return mounted == SdStatus::NO_CARD ? SdLogResult::NO_CARD : SdLogResult::MOUNT_FAILED;
+    }
+    struct SdCheckpointStorage {
+      bool writeTemp(const char* path, const uint8_t* bytes, size_t n) {
+        SD_MMC.remove(path);
+        File file = SD_MMC.open(path, FILE_WRITE);
+        if (!file) {
+          return false;
+        }
+        const size_t written = file.write(bytes, n);
+        file.close();
+        return written == n;
+      }
+      bool exists(const char* path) { return SD_MMC.exists(path); }
+      bool remove(const char* path) { return SD_MMC.remove(path); }
+      bool rename(const char* from, const char* to) { return SD_MMC.rename(from, to); }
+    } storage;
+    const SdLogResult result = SdLogCodec::writeCheckpointFile(storage, data, len) ? SdLogResult::OK
+                                                                                   : SdLogResult::WRITE_FAILED;
     SD_MMC.end();
     return result;
   }

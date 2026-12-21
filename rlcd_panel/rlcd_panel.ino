@@ -71,6 +71,9 @@ DisplayModeController g_mode_controller;
 std::atomic<bool> g_scan_running{false};
 PowerConfig g_power_config;
 int32_t g_sd_free_mb = -1; // free MicroSD space in MB of this wake cycle; -1 = card not read
+int8_t g_checkpoint_ok = -1;     // -1: no write yet, 0: failed, 1: ok
+uint32_t g_checkpoint_ms = 0;    // clock value of the last state checkpoint write attempt
+uint32_t g_checkpoint_bytes = 0; // bytes written in the last state checkpoint
 NoiseReading g_noise; // measured at most once per wake cycle: diagnostics view or hourly SD record
 bool g_noise_attempted = false; // a failed window is not retried in the same wake cycle
 ResetReason g_reset_reason = ResetReason::UNKNOWN; // reason of the last boot
@@ -1200,6 +1203,34 @@ void refreshCalibDue(const RtcTime& now) {
 // alert, and then the noise fields stay empty. Other wake cycles keep the microphones off.
 // The window outlasts the 3 s KEY grace window start: KEY presses during it are not seen. A failed
 // window gives a row with empty noise fields; the record is not repeated.
+// Writes the serialized PersistentState checkpoint to /sdcard/state_v1.bin through state.tmp.
+// Skips the write when serialization fails or the card did not mount in this hourly pass.
+void logStateCheckpoint(uint32_t now, bool card_ok) {
+  static uint8_t buf[PowerManager::SERIALIZED_SIZE];
+  if (!PowerManager::serialize(g_state, buf, sizeof(buf))) {
+    g_checkpoint_ok = 0;
+    g_checkpoint_ms = now;
+    g_checkpoint_bytes = 0;
+    return;
+  }
+  if (!card_ok) {
+    g_checkpoint_ok = 0;
+    g_checkpoint_ms = now;
+    g_checkpoint_bytes = 0;
+    return;
+  }
+  const SdLogResult result = SdLogger::writeCheckpoint(buf, sizeof(buf));
+  g_checkpoint_ms = now;
+  if (result == SdLogResult::OK) {
+    g_checkpoint_ok = 1;
+    g_checkpoint_bytes = static_cast<uint32_t>(sizeof(buf));
+  } else {
+    g_checkpoint_ok = 0;
+    g_checkpoint_bytes = 0;
+    Serial.printf("SD checkpoint failed: %u\n", static_cast<unsigned>(result));
+  }
+}
+
 void logToSdCard() {
   const uint32_t now = nowMs();
   const bool due = SdLogCodec::logDue(g_state.has_logged, g_state.last_log_ms, now);
@@ -1268,6 +1299,7 @@ void logToSdCard() {
   }
   logEvents(card_ok);
   refreshCalibDue(g_rtc_time);
+  logStateCheckpoint(now, card_ok);
 }
 
 // Appends the events of the ring to the yearly events file at the hourly write. The ring is cleared
@@ -1689,6 +1721,9 @@ struct ConsoleDispatcher {
       snap.largest_heap = ESP.getMaxAllocHeap();
       snap.free_psram = ESP.getFreePsram();
       snap.frame = g_state.frame;
+      snap.checkpoint_ok = g_checkpoint_ok;
+      snap.checkpoint_ms = g_checkpoint_ms;
+      snap.checkpoint_bytes = g_checkpoint_bytes;
       snap.wake_cause = g_wake_cause;
       snap.boot_count = g_state.boot_count;
       {
