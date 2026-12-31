@@ -906,7 +906,7 @@ class MainActivity : ComponentActivity() {
 
     /** Sends the diagnostics report as text. Names and MACs stay hidden; the report holds no Wi-Fi data. */
     private fun shareDiagnosticsReport() {
-        val text = DiagnosticsReport.build(versionState.reply, healthState.status, lastRejects, crash = crashState.outcome, selfTest = selfTestState.reply, reception = receptionState.rows.takeIf { receptionState.hasReply }, calibrationAge = calibState.age)
+        val text = DiagnosticsReport.build(versionState.reply, healthState.status, lastRejects, crash = crashState.outcome, showMissingCrash = true, selfTest = selfTestState.reply, reception = receptionState.rows.takeIf { receptionState.hasReply }, calibrationAge = calibState.age)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)

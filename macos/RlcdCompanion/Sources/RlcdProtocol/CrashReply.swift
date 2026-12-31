@@ -15,7 +15,7 @@ public struct CrashRecord: Equatable, Sendable {
     }
 
     /// `<task> pc 400d1234 cause 29`
-    public var summary: String { "\(task) pc \(CrashReply.hex(pc)) cause \(cause)" }
+    public var summary: String { "\(task.isEmpty ? "(unnamed)" : task) pc \(CrashReply.hex(pc)) cause \(cause)" }
 
     /// The backtrace addresses, comma separated; `--` for an empty backtrace.
     public var backtraceText: String {
@@ -63,7 +63,6 @@ public enum CrashReply: Equatable, Sendable {
             return tokens[index].dropFirst(key.count + 1)
         }
         let task = try value(1, "task")
-        guard !task.isEmpty else { throw ParseError.badLine(line) }
         let pc = try hex8(try value(2, "pc"), line: line)
         let causeText = try value(3, "cause")
         guard !causeText.isEmpty, causeText.count <= 10, causeText.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }),

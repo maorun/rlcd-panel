@@ -52,12 +52,18 @@ class CrashReplyTest {
             "CRASH task=loopTask pc=400d1234 cause=29 bt=400d1234,",
             "CRASH task=loopTask pc=400d1234 cause=x bt=",
             "CRASH task=loopTask pc=400d1234 cause=4294967296 bt=",
-            "CRASH task= pc=400d1234 cause=1 bt=",
             "CRASH pc=400d1234 task=loopTask cause=1 bt="
         )) {
             assertThrows(line, ParseException::class.java) { CrashReply.parse(listOf(line)) }
             assertTrue(line, CrashReply.outcome(frame(line + "\n")) is CrashOutcome.Failed)
         }
+    }
+
+    @Test
+    fun emptyTaskNameIsAllowed() {
+        val record = CrashReply.parse(listOf("CRASH task= pc=400d1234 cause=1 bt=400d1234"))!!
+        assertEquals("", record.task)
+        assertEquals("(unnamed) pc 400d1234 cause 1", record.summary)
     }
 
     @Test

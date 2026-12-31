@@ -62,11 +62,16 @@ import Testing
             "CRASH task=loopTask pc=400d1234 cause=29 bt=400d1234,",
             "CRASH task=loopTask pc=400d1234 cause=x bt=",
             "CRASH task=loopTask pc=400d1234 cause=4294967296 bt=",
-            "CRASH task= pc=400d1234 cause=1 bt=",
             "CRASH pc=400d1234 task=loopTask cause=1 bt=",
         ] {
             #expect(throws: ParseError.self, "\(line)") { try CrashReply.parse(lines: [line]) }
         }
+    }
+
+    @Test func emptyTaskNameParses() throws {
+        guard case let .found(record) = try CrashReply.parse(lines: ["CRASH task= pc=400d1234 cause=1 bt=400d1234"]) else { Issue.record("no record"); return }
+        #expect(record.task == "")
+        #expect(record.summary == "(unnamed) pc 400d1234 cause 1")
     }
 
     @Test func backtraceLimitIsSixteen() throws {

@@ -814,6 +814,7 @@ onApply = { applySpread(it) }
                     if (!slotSwapState.isSending) slotSwapState = SlotSwapState()
                     if (!slotReplaceState.isSending) slotReplaceState = SlotReplaceState()
                     showSensorHealth = false
+                    crashState = CrashReadState()
                 }
                 SensorHealthScreen(
                     state = healthState,
@@ -2759,7 +2760,7 @@ onApply = { applySpread(it) }
 
     /** True when no other console command runs, so [readCrash] and [clearCrash] may send. */
     private fun crashCommandAllowed(): Boolean =
-        !crashState.isBusy && !consoleClient.isRunning && !chimeState.isTesting && !healthState.isMuting && !rtcTrimState.isBusy &&
+        !crashState.isBusy && !consoleClient.isRunning && !pendingClockRead && !pendingVersionRead && !pendingHealthRead && !chimeState.isTesting && !healthState.isMuting && !rtcTrimState.isBusy &&
             !versionState.isReading && !clockState.isReadingClock
 
     private fun crashPermissionGranted(): Boolean =
@@ -2799,7 +2800,7 @@ onApply = { applySpread(it) }
         consoleClient.send(CrashReply.CLEAR_COMMAND) { reply ->
             val text = CrashReply.clearText(reply)
             if (CrashReply.cleared(reply)) {
-                crashState = crashState.copy(isBusy = false)
+                crashState = crashState.copy(isBusy = false, outcome = null)
                 readCrash(note = text)
             } else {
                 crashState = crashState.copy(isBusy = false, message = text, isError = true)

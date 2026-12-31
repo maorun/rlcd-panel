@@ -8,7 +8,7 @@ data class CrashRecord(
     val backtrace: List<Long>
 ) {
     /** `<task> pc 400d1234 cause 29` */
-    val summary: String get() = "$task pc ${CrashReply.hex(pc)} cause $cause"
+    val summary: String get() = "${task.ifEmpty { "(unnamed)" }} pc ${CrashReply.hex(pc)} cause $cause"
 
     /** Backtrace addresses, comma separated; `--` for an empty backtrace. */
     val backtraceText: String get() = if (backtrace.isEmpty()) "--" else backtrace.joinToString(", ") { CrashReply.hex(it) }
@@ -55,7 +55,7 @@ object CrashReply {
             if (!token.startsWith("$key=")) throw ParseException(line)
             return token.substring(key.length + 1)
         }
-        val task = value(1, "task").takeIf { it.isNotEmpty() } ?: throw ParseException(line)
+        val task = value(1, "task") // an empty task name is possible: the firmware prints the name as it is
         val pc = value(2, "pc").takeIf { HEX8.matches(it) }?.toLong(16) ?: throw ParseException(line)
         val cause = value(3, "cause").takeIf { DECIMAL.matches(it) }?.toLong()?.takeIf { it <= 0xFFFFFFFFL } ?: throw ParseException(line)
         val bt = value(4, "bt")
