@@ -68,6 +68,7 @@ object ConfigKeys {
         add(int("rssi_low_dbm", -100, -70, "0", off = 0))
         add(int("tz_offset_min", -720, 840, "60"))
         add(int("tz_eu_dst", 0, 1, "1"))
+        add(int("scan_interval_s", 10, 300, "10"))
         add(int("heat_alert_limit_c", 27, 45, "0", off = 0))
         add(int("dry_alert_limit_rh", 20, 45, "0", off = 0))
         add(dec("window_drop_c", 1.0, 5.0, "0", off = 0.0))

@@ -87,6 +87,9 @@ class ConfigSchemaTest {
         for (ok in listOf("0", "1")) assertNull("tz_eu_dst=$ok", ConfigSchema.validate("tz_eu_dst", ok))
         for (bad in listOf("2", "-1", "x", "")) assertNotNull("tz_eu_dst=$bad", ConfigSchema.validate("tz_eu_dst", bad))
         assertEquals("1", ConfigSchema.entry("tz_eu_dst")!!.defaultValue)
+        for (ok in listOf("10", "120", "300")) assertNull("scan_interval_s=$ok", ConfigSchema.validate("scan_interval_s", ok))
+        for (bad in listOf("9", "301", "12.5", "x", "")) assertNotNull("scan_interval_s=$bad", ConfigSchema.validate("scan_interval_s", bad))
+        assertEquals("10", ConfigSchema.entry("scan_interval_s")!!.defaultValue)
     }
 
     @Test

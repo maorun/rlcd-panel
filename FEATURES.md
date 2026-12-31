@@ -5099,3 +5099,13 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - `SerialCommandRules` has the rows `CRASH` (`ble` 1, `write` 0, `card` 0) and `CRASH CLEAR` (`ble` 2, `write` 1, `card` 0), so `CRASH CLEAR` gives `ERR READ_ONLY` on BLE with `ble_console` 1. Both commands read or erase flash only, need no card and change no RTC state. `STATE_VERSION` does not change.
 - `CrashReplyFormat::format` builds the reply text and runs on the host. `tests/fixtures/crash_reply_sample.txt` and `tests/fixtures/help_reply_sample.txt` hold the samples.
 - Tests: `testCrashCommand`.
+
+## Config key scan_interval_s for the continuous USB loop
+
+- The user sets the time between two scans on USB power. Before, the value was fixed at 10 s (`PowerConfig::USB_SLEEP_INTERVAL_S`), and `wake_interval_s` had no effect on USB power.
+- `scan_interval_s` accepts 10 to 300 s. The default is 10, so a config without the key behaves as before. The parser rejects 9, 301, a fraction and text.
+- `PowerManager::powerConfig` uses the key as `sleep_interval_s` on USB power. Battery power keeps `wake_interval_s` and `night_wake_interval_s`.
+- `DeviceConfig::staleTimeoutMs()` uses the largest of `scan_interval_s`, `wake_interval_s` and `night_wake_interval_s` for its floor, so a long USB interval does not mark each sensor stale between two scans.
+- The value sits at the end of the config trailer in RTC memory (`uint16` little-endian), after `tz_eu_dst`. The RTC restore rejects a value outside 10 to 300. `PowerManager::CONFIG_SIZE` grows by 2 bytes. `STATE_VERSION` is 97 and `KEY_COUNT` is 112.
+- The template `docs/config.example.ini` (still below 8192 bytes after two shortened comments), `tests/fixtures/config_backup_sample.ini` and the three `ConfigSchema` files (macOS, Android, Wear OS) list the key. The Android and Wear OS `ConfigBackup.kt` tables list it too.
+- Tests: `testScanIntervalConfig` (default, range, key order, text round trip, RTC byte order, corrupt bytes, `powerConfig` with 10 and 120 s, stale floor), `testConfigExampleTemplateInSync` and the macOS `ConfigSchemaTests`.

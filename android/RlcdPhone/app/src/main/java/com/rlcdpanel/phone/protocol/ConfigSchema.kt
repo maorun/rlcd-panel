@@ -110,6 +110,7 @@ object ConfigSchema {
         add(e("rssi_low_dbm", c, "dBm", "Show the R badge also when the mean RSSI of 12 or more received scans of a slot falls below this value. The badge releases 5 dB above it. 0 is off."))
         add(e("tz_offset_min", c, "min", "Time zone offset to UTC outside of DST in minutes. Use steps of 15. 60 is CET. The NTP sync uses it."))
         add(e("tz_eu_dst", c, "", "1 applies the EU DST rule, 0 means no DST. The NTP sync uses it."))
+        add(e("scan_interval_s", ConfigCategory.POWER, "s", "Set the time between two scans on USB power. 10 is the old fixed value. The stale timeout never falls below the largest of this key, wake_interval_s and night_wake_interval_s."))
         add(e("heat_alert_limit_c", c, "°C", "Start the heat alert at this feels-like temperature. 0 is off."))
         add(e("dry_alert_limit_rh", c, "%RH", "Show the dry air badge at or below this humidity. 0 is off."))
         add(e("window_drop_c", c, "°C", "Show the W badge on a tile that falls by this temperature within 15 minutes. 0 is off. The badge ends when the tile rises by half the limit or after 2 hours."))
