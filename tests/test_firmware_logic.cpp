@@ -34454,6 +34454,145 @@ void testLoopWatchdogResetIsAbnormal() {
   assert(ResetReasonCodec::isAbnormal(ResetReasonCodec::decode(6)));
 }
 
+// Clock wrap: nowMs() wraps after 49.7 days of a continuous USB run. Each time gate must use the unsigned
+// difference, so a stamp just before 0xFFFFFFFF and a clock just after it give the true age.
+void testClockWrapScanGate() {
+  PowerConfig cfg;
+  cfg.sleep_interval_s = 60;
+  const uint32_t last = 0xFFFFFFFFu - 29999u; // 30 s before the wrap
+  assert(!PowerManager::scanDue(cfg, 0xFFFFFFFFu, last, true));
+  assert(!PowerManager::scanDue(cfg, 29999u, last, true));  // 59.999 s after the stamp
+  assert(PowerManager::scanDue(cfg, 30000u, last, true));   // exactly 60 s after the stamp
+  assert(PowerManager::scanDue(cfg, 30001u, last, true));
+  assert(PowerManager::scanDue(cfg, 0, 0, false));
+  // The sleep time and the listen gate use the same difference
+  assert(PowerManager::sleepMicros(cfg, 100u, last) == (60000ULL - 30100ULL) * 1000ULL);
+  assert(PowerManager::continuousListenAllowed(cfg, 100u, last));
+  assert(!PowerManager::continuousListenAllowed(cfg, 31000u, last));
+  // The console grace keeps its 15 s over the wrap
+  uint32_t grace_start = 0;
+  bool grace_active = false;
+  const uint32_t before = 0xFFFFFFFFu - 4999u;
+  assert(PowerManager::consoleListenGrace(false, true, before, grace_start, grace_active));
+  assert(grace_active && grace_start == before);
+  assert(PowerManager::consoleListenGrace(false, true, 9999u, grace_start, grace_active));  // 14.999 s
+  assert(!PowerManager::consoleListenGrace(false, true, 10000u, grace_start, grace_active)); // 15 s
+  // The USB power watch checks every 5 s over the wrap
+  UsbPowerWatch watch(0xFFFFFFFFu - 1999u);
+  assert(!watch.due(2999u) && watch.due(3000u));
+}
+
+void testClockWrapHourlySampleGate() {
+  ClimateHistory history;
+  SwitchBotRegistry registry;
+  const uint32_t first = 0xFFFFFFFFu - 1799999u; // 30 min before the wrap
+  assert(history.record(first, true, 50.0f, registry, 20.0f));
+  assert(!history.sampleDue(0xFFFFFFFFu));
+  assert(!history.sampleDue(1799999u)); // 59 min 59.999 s later
+  assert(history.sampleDue(1799999u + 1u)); // exactly one hour later
+  assert(!history.record(1799999u, true, 50.0f, registry, 20.0f));
+  assert(history.slots[ClimateHistory::ONBOARD].size() == 1);
+  assert(history.record(1800000u, true, 51.0f, registry, 20.5f));
+  assert(history.slots[ClimateHistory::ONBOARD].size() == 2);
+  // The battery sample gate uses the same rule
+  BatteryHistory battery;
+  BatteryReading reading;
+  reading.valid = true;
+  reading.voltage_v = 3.9f;
+  assert(battery.record(0xFFFFFFFFu - 99u, reading)); // stamp 100 ms before the wrap
+  assert(!battery.sampleDue(0xFFFFFFFFu));
+  assert(!battery.sampleDue(3599899u)); // 59 min 59.999 s later
+  assert(battery.sampleDue(3599900u));  // exactly one hour later
+}
+
+void testClockWrapStaleTimeout() {
+  SwitchBotReading r;
+  r.valid = true;
+  r.updated_ms = 0xFFFFFFFFu - 599999u; // 10 min before the wrap
+  const uint32_t timeout = 30UL * 60UL * 1000UL;
+  assert(!r.isStale(0xFFFFFFFFu, timeout));
+  assert(!r.isStale(timeout - 600000u, timeout));        // exactly the timeout: not stale
+  assert(r.isStale(timeout - 600000u + 1u, timeout));    // one ms later: stale
+  assert(!slotExpired(r, timeout - 600000u - 1u, timeout));
+  assert(slotExpired(r, timeout - 600000u, timeout));
+  // The registry reports the lost slot over the wrap
+  SwitchBotRegistry registry;
+  registry.upsert(jumpReading(20.0f, 50, 0xFFFFFFFFu - 599999u));
+  assert(!SwitchBotRegistry::anyStale(&registry.slot(0), 1, 0xFFFFFFFFu, timeout));
+  assert(SwitchBotRegistry::anyStale(&registry.slot(0), 1, timeout - 600000u + 1u, timeout));
+}
+
+void testClockWrapJumpGuardAge() {
+  const uint32_t stored_at = 0xFFFFFFFFu - 299999u; // 5 min before the wrap
+  SwitchBotReading stored = jumpReading(20.0f, 50, stored_at);
+  stored.valid = true;
+  // 9 minutes old over the wrap: the guard still holds a jump of 9 C
+  assert(JumpGuard::isJump(stored, jumpReading(29.0f, 50, 240000u)));
+  // Just under 10 minutes: still a jump; at 10 minutes the guard is off
+  assert(JumpGuard::isJump(stored, jumpReading(29.0f, 50, JumpGuard::MAX_AGE_MS - 300000u - 1u)));
+  assert(!JumpGuard::isJump(stored, jumpReading(29.0f, 50, JumpGuard::MAX_AGE_MS - 300000u)));
+  // The registry holds the packet over the wrap
+  SwitchBotRegistry reg;
+  assert(reg.upsert(jumpReading(20.0f, 50, stored_at)));
+  assert(!reg.upsert(jumpReading(29.0f, 50, 1000u)));
+  assert(reg.hasPending(0) && reg.slot(0).temperature_c == 20.0f);
+}
+
+void testClockWrapWindowLatch() {
+  Shtc3Reading onboard;
+  onboard.valid = true;
+  SwitchBotReading slots[MAX_SWITCHBOT_SENSORS];
+  WindowLatch::Anchors a;
+  uint16_t bits = 0;
+  const uint32_t MIN = 60UL * 1000UL;
+  uint32_t now = 0xFFFFFFFFu - 4 * MIN + 1u; // 4 min before the wrap
+  auto run = [&](float temp_c) {
+    onboard.temperature_c = temp_c;
+    bits = WindowLatch::update(bits, a, onboard, slots, MAX_SWITCHBOT_SENSORS, now, 1.5f, 1u);
+  };
+  run(21.0f);
+  assert(bits == 0);
+  now += 6 * MIN; // 2 min after the wrap, 6 min after the peak
+  run(19.0f);
+  assert(bits == 1u); // a drop of 2.0 C in 6 minutes sets the badge over the wrap
+  // The hold time ends 2 h after the set, also over the wrap
+  a.clear(); bits = 0;
+  now = 0xFFFFFFFFu - 60 * MIN + 1u;
+  run(21.0f);
+  now += 5 * MIN; run(19.0f);
+  assert(bits == 1u);
+  now += 30 * MIN; run(19.0f); // 35 min after the first peak, still before the wrap
+  assert(bits == 1u);
+  now += 89 * MIN; run(19.0f);  // 119 min after the set (the wrap lies inside)
+  assert(bits == 1u);
+  now += MIN - 1u; run(19.0f);  // exactly HOLD_MS minus 1 ms after the set
+  assert(bits == 1u);
+  now += 1u; run(19.0f);        // exactly HOLD_MS after the set
+  assert(bits == 0);
+}
+
+void testClockWrapSnoozeEnd() {
+  const uint32_t MIN = Snooze::MS_PER_MINUTE;
+  Snooze sn;
+  sn.start(0xFFFFFFFFu - 5 * MIN + 1u, 10); // 5 min before the wrap, 10 min long
+  assert(sn.active(0xFFFFFFFFu) && sn.active(5 * MIN - 2u));
+  assert(sn.remainingS(0) == 5 * 60 && sn.remainingS(2 * MIN) == 3 * 60);
+  assert(sn.active(5 * MIN - 1u) && !sn.active(5 * MIN));
+  assert(sn.expired(5 * MIN) && !sn.expired(5 * MIN - 1u));
+  assert(AlertEvaluator::silenced(false, sn, 100u) && !AlertEvaluator::silenced(false, sn, 6 * MIN));
+}
+
+void testClockWrapChimeReminder() {
+  const uint32_t H = AlertEvaluator::REPEAT_MS_PER_H;
+  const uint32_t last = 0xFFFFFFFFu - H / 2 + 1u; // half an hour before the wrap
+  AlertEvaluator::Repeat r = AlertEvaluator::repeat(false, ALERT_HUMIDITY, false, ALERT_MASK_ALL, 1, last, 0xFFFFFFFFu);
+  assert(r.chime == ALERT_NONE && r.stamp == last);
+  r = AlertEvaluator::repeat(false, ALERT_HUMIDITY, false, ALERT_MASK_ALL, 1, last, H / 2 - 1u); // 59 min 59.999 s
+  assert(r.chime == ALERT_NONE && r.stamp == last);
+  r = AlertEvaluator::repeat(false, ALERT_HUMIDITY, false, ALERT_MASK_ALL, 1, last, H / 2); // exactly 1 h
+  assert(r.chime == ALERT_HUMIDITY && r.stamp == H / 2);
+}
+
 int main() {
   testBleTelemetryAdvertiseDuration();
   testTempUnitConfig();
@@ -35172,6 +35311,13 @@ testSerialConfigNegativeSmallOffset();
   testLoopWatchdogFeedAndExpiry();
   testLoopWatchdogFeedPointsInSketch();
   testLoopWatchdogResetIsAbnormal();
+  testClockWrapScanGate();
+  testClockWrapHourlySampleGate();
+  testClockWrapStaleTimeout();
+  testClockWrapJumpGuardAge();
+  testClockWrapWindowLatch();
+  testClockWrapSnoozeEnd();
+  testClockWrapChimeReminder();
   printf("All 253 firmware logic test suites passed.\n");
   return 0;
 }

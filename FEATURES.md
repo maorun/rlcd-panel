@@ -5063,6 +5063,14 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - A watchdog reset shows `RESET reason=TASK_WDT` in `STATUS` and counts as abnormal in `AbnormalResetCounter`. The RTC layout and `STATE_VERSION` do not change.
 - Tests: `testLoopWatchdogTimeout`, `testLoopWatchdogFeedAndExpiry`, `testLoopWatchdogFeedPointsInSketch` and `testLoopWatchdogResetIsAbnormal` cover the timeout constant, a step longer than the timeout, the clock wrap, the feed points in the sketch text and the abnormal reset. Hardware verification (`NTP SYNC` and `SELFTEST` stay below the timeout) is not possible in this environment.
 
+## Clock wrap safety for a long USB run
+
+- **Code:** `tests/test_firmware_logic.cpp`.
+- `nowMs()` wraps after 49.7 days. A continuous USB run reaches the wrap. Each time gate was checked for the unsigned difference rule. All gates already subtract in `uint32_t`, so no production code changed.
+- Seven host tests fix the behavior with `now_ms` values just before and just after `0xFFFFFFFF`: the scan gate (`PowerManager::scanDue`, `sleepMicros`, `continuousListenAllowed`, `consoleListenGrace`, `UsbPowerWatch::due`), the hourly sample gate (`ClimateHistory::sampleDue`, `BatteryHistory::sampleDue`), the stale timeout (`isStale`, `slotExpired`, `anyStale`), the jump guard age (`JumpGuard::isJump`), the window latch hold, the snooze end and the chime reminder (`AlertEvaluator::repeat`).
+- Each test uses the exact limit and the value one millisecond before it. A naive comparison such as `now_ms >= last + interval` in a gate makes the suite fail. The RTC layout and `STATE_VERSION` do not change.
+- Tests: `testClockWrapScanGate`, `testClockWrapHourlySampleGate`, `testClockWrapStaleTimeout`, `testClockWrapJumpGuardAge`, `testClockWrapWindowLatch`, `testClockWrapSnoozeEnd` and `testClockWrapChimeReminder`.
+
 ## Hide the panel cell battery in the three apps for an unknown cell
 
 - The USB-only firmware sends the cell percentage 255 (`CELL_UNKNOWN`) in each telemetry frame. The apps hide the cell field when no frame of the last 24 hours had a known value, and show it again on the first known value. A known value in the last 24 hours keeps the field, so `--` still marks a real gap after a known cell.

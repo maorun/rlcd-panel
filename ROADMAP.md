@@ -21,13 +21,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: (Score 34–40)
 
-- [ ] Clock wrap safety for a long USB run
-  Area: firmware, tests, tech-debt
-  Location: rlcd_panel/rlcd_panel.ino (`nowMs`), rlcd_panel/power_manager.h (`scanDue`, `consoleListenGrace`), rlcd_panel/sparkline.h (`sampleDue`), rlcd_panel/switchbot_ble.h (`isStale`, `JumpGuard`), rlcd_panel/window_latch.h, rlcd_panel/audio_alert.h (`Snooze`), tests/test_firmware_logic.cpp
-  Goal: `nowMs()` wraps after 49.7 days. Before the USB-only change a deep sleep cycle never ran this long, but a continuous run reaches the wrap. Check each time comparison for the unsigned difference rule. Add one host test for each time gate across the wrap. Fix each gate that fails.
-  Test: Add host tests with `now_ms` values just before and just after `0xFFFFFFFF` for the scan gate, the hourly sample gate, the stale timeout, the jump guard age, the window latch, the snooze end and the chime reminder. Each test fails without a fix of its gate. Run the host unit tests.
-  Rank: Score 34/40 (Use 7, Setup 8, Harmony 9, Safety 10, Effort S)
-
 - [ ] Console command CRASH with the core dump summary
   Area: feature, firmware, console, diagnostics
   Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialConsoleRunner`, `SerialCommandRules`), rlcd_panel/rlcd_panel.ino, rlcd_panel/power_manager.h (`ResetReasonCodec`), tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/crash_reply_sample.txt
