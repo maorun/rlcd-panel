@@ -5,11 +5,25 @@ public struct WidgetRoom: Codable, Equatable, Sendable {
     public let name: String
     public let temperatureC: Double?
     public let humidityPct: Double?
+    /// True for a configured room whose tile bit was clear in the frame (a lost sensor). A snapshot of an older
+    /// app version has no such field and decodes to false.
+    public let lost: Bool
 
-    public init(name: String, temperatureC: Double?, humidityPct: Double?) {
+    public init(name: String, temperatureC: Double?, humidityPct: Double?, lost: Bool = false) {
         self.name = name
         self.temperatureC = temperatureC
         self.humidityPct = humidityPct
+        self.lost = lost
+    }
+
+    private enum CodingKeys: String, CodingKey { case name, temperatureC, humidityPct, lost }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        temperatureC = try c.decodeIfPresent(Double.self, forKey: .temperatureC)
+        humidityPct = try c.decodeIfPresent(Double.self, forKey: .humidityPct)
+        lost = try c.decodeIfPresent(Bool.self, forKey: .lost) ?? false
     }
 }
 
@@ -72,6 +86,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// Rooms in a snapshot (the medium widget shows up to six).
     public static let maxRooms = 6
     public static let placeholder = "--"
+    /// Shown for a lost room in a fresh snapshot. A stale snapshot shows `--` instead.
+    public static let lostText = "LOST"
 
     public let frameTime: Date
     public let rooms: [WidgetRoom]
@@ -95,11 +111,19 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
 
     /// Builds the snapshot from the merged telemetry frame: each tile with a valid reading in tile order
-    /// (onboard first), named by the config (`ClimateCompare.name`), at most `maxRooms`.
+    /// (onboard first) plus each configured slot without a valid tile as a lost room, named by the config (`ClimateCompare.name`), at most `maxRooms`.
     public static func build(frame: TelemetryFrame, config: ConfigReply?, at time: Date, forecast: (sensor: Int, date: Date)? = nil, calibrationDue: WidgetCalibrationDue? = nil) -> WidgetSnapshot {
         var rooms: [WidgetRoom] = []
-        for (i, tile) in frame.tiles.enumerated() where tile.isValid {
-            rooms.append(WidgetRoom(name: ClimateCompare.name(sensor: i, config: config), temperatureC: tile.temperatureC, humidityPct: tile.humidityPct))
+        for (i, tile) in frame.tiles.enumerated() {
+            let name = ClimateCompare.name(sensor: i, config: config)
+            if tile.isValid {
+                rooms.append(WidgetRoom(name: name, temperatureC: tile.temperatureC, humidityPct: tile.humidityPct))
+            } else if i > 0, config?.isConfigured(slot: i) == true {
+                // A configured slot without its tile bit in this frame is a lost sensor.
+                rooms.append(WidgetRoom(name: name, temperatureC: nil, humidityPct: nil, lost: true))
+            } else {
+                continue
+            }
             if rooms.count == maxRooms { break }
         }
         let battery = forecast.map { WidgetBatteryForecast(name: ClimateCompare.name(sensor: $0.sensor, config: config), date: $0.date) }
@@ -138,14 +162,16 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// True when the age exceeds `maxAgeSeconds` (exactly 35 minutes is still fresh).
     public func isStale(now: Date) -> Bool { age(now: now) > Self.maxAgeSeconds }
 
-    /// Temperature text of a room: `--` for a stale snapshot or a room without a value.
+    /// Temperature text of a room: `LOST` for a lost room in a fresh snapshot, `--` for a stale snapshot or a room without a value.
     public func temperatureText(_ room: WidgetRoom, now: Date) -> String {
+        if room.lost && !isStale(now: now) { return Self.lostText }
         guard !isStale(now: now), let t = room.temperatureC else { return Self.placeholder }
         return String(format: "%.1f°C", t)
     }
 
     /// Humidity text of a room: `--` for a stale snapshot or a room without a value.
     public func humidityText(_ room: WidgetRoom, now: Date) -> String {
+        if room.lost && !isStale(now: now) { return "" }
         guard !isStale(now: now), let h = room.humidityPct else { return Self.placeholder }
         return String(format: "%.0f%%", h)
     }

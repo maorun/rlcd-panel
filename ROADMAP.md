@@ -102,13 +102,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Extend the schema tests of both apps against `docs/config.example.ini`. Run `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch` and `scripts/check-protocol-sync.sh`.
   Rank: Score 26/40 (Use 3, Setup 8, Harmony 5, Safety 10, Effort M)
 
-- [ ] Lost sensor marker in the macOS and Android widgets
-  Area: feature, macos, android
-  Location: macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, macos/RlcdCompanion/Sources/RlcdProtocol/WidgetSnapshot.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetReceiver.kt
-  Goal: A room without a valid tile in the telemetry frame shows `--` in the widgets. The user cannot tell a lost sensor from a missing frame. Show `LOST` for a room whose tile bit is clear in a fresh frame. Keep `--` for a stale frame.
-  Test: Add unit tests for a fresh frame with a clear bit, a stale frame and a set bit. Run `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest` in `android/RlcdPhone`.
-  Rank: Score 25/40 (Use 6, Setup 3, Harmony 6, Safety 10, Effort M)
-
 - [ ] Remove the deep sleep and panel battery code paths
   Area: tech-debt, firmware, tests
   Location: rlcd_panel/power_manager.h (`WakeupCause`, `stateSurvives`, `needsConfigLoad`, `PowerConfig`), rlcd_panel/battery_monitor.h (`BatteryHistory`, `AwakeTimeStats`, `CycleTracker`), rlcd_panel/rlcd_panel.ino, rlcd_panel/dashboard_view.h, tests/test_firmware_logic.cpp, AGENTS.md

@@ -37,7 +37,8 @@ object ClimateWidgetModel {
     const val MAX_ROWS = 4
     const val EMPTY_VALUE = "--"
     const val OPEN_HINT = "Open the app"
-    const val BADGE_STALE = "STALE"
+    /** Shown for a room whose tile bit is clear in a fresh frame; `--` stays for a stale frame or no frame. */
+    const val LOST_VALUE = "LOST"
     const val BADGE_BAT_LOW = "BAT LOW"
 
     /** The forecast line shows a date at most this many days ahead. */
@@ -89,7 +90,7 @@ object ClimateWidgetModel {
 
     /**
      * Rows for the onboard tile, each tile with a reading and each configured slot (fixed MAC or name), first
-     * four only. A configured tile without its valid bit shows `--` and the `STALE` badge. An empty store
+     * four only. A configured tile without its valid bit in a fresh frame shows `LOST`. An empty store
      * and a frame older than [MAX_AGE_MS] give the empty state.
      */
     fun build(
@@ -115,13 +116,12 @@ object ClimateWidgetModel {
             val configured = index > 0 && (config.slotMac(index) != null || config.slotName(index) != null)
             if (index != 0 && !valid && !configured) continue
             val badges = ArrayList<String>(2)
-            if (!valid) badges.add(BADGE_STALE)
             if (valid && batteryAlert && index != 0) badges.add(BADGE_BAT_LOW)
             rows.add(
                 WidgetRow(
                     name = config.tileName(index),
-                    temperature = if (tempC != null && rhPct != null) String.format(Locale.US, "%.1f°C", tempC) else EMPTY_VALUE,
-                    humidity = if (tempC != null && rhPct != null) String.format(Locale.US, "%.0f%%", rhPct) else EMPTY_VALUE,
+                    temperature = if (tempC != null && rhPct != null) String.format(Locale.US, "%.1f°C", tempC) else if (index > 0) LOST_VALUE else EMPTY_VALUE,
+                    humidity = if (tempC != null && rhPct != null) String.format(Locale.US, "%.0f%%", rhPct) else if (index > 0) "" else EMPTY_VALUE,
                     badges = badges
                 )
             )
