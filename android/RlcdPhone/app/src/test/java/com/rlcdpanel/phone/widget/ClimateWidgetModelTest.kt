@@ -179,4 +179,63 @@ class ClimateWidgetModelTest {
         val forecast = WidgetSnapshotStore.Forecast(3, 1_800_864_000_000L)
         assertEquals(forecast, WidgetSnapshotStore.decodeForecast(WidgetSnapshotStore.encodeForecast(forecast)))
     }
+
+    // Calibration due line (same rules as the Wear OS tile).
+    private fun ageRow(sensor: Int, days: Int?) =
+        com.rlcdpanel.phone.protocol.CalibrationAgeRow(sensor, "", if (days == null) null else "2026-01-01", days)
+
+    @Test
+    fun oldestDueSensorGivesLine() {
+        val rows = listOf(ageRow(0, 400), ageRow(1, 700), ageRow(2, 100))
+        val due = ClimateWidgetModel.oldestCalibrationDue(rows, 365, now)
+        assertEquals(WidgetSnapshotStore.CalibrationDue(1, 700, now), due)
+        assertEquals("Calibrate: Living", ClimateWidgetModel.calibrationLine(due, config, now))
+    }
+
+    @Test
+    fun tieGoesToTheLowestSensor() {
+        val rows = listOf(ageRow(1, 500), ageRow(3, 500))
+        assertEquals(1, ClimateWidgetModel.oldestCalibrationDue(rows, 365, now)!!.sensor)
+    }
+
+    @Test
+    fun noDueSensorGivesNoLine() {
+        val rows = listOf(ageRow(0, 365), ageRow(1, 10), ageRow(2, null))
+        val due = ClimateWidgetModel.oldestCalibrationDue(rows, 365, now)
+        assertNull(due)
+        assertNull(ClimateWidgetModel.calibrationLine(due, config, now))
+    }
+
+    @Test
+    fun limitZeroGivesNoDueEntry() {
+        assertNull(ClimateWidgetModel.oldestCalibrationDue(listOf(ageRow(0, 5000)), 0, now))
+    }
+
+    @Test
+    fun missingAndOldEntryGiveNoLine() {
+        assertNull(ClimateWidgetModel.calibrationLine(null, config, now))
+        val due = WidgetSnapshotStore.CalibrationDue(1, 400, now)
+        assertEquals("Calibrate: Living", ClimateWidgetModel.calibrationLine(due, config, now + 7 * day))
+        assertNull(ClimateWidgetModel.calibrationLine(due, config, now + 7 * day + 1))
+        assertNull(ClimateWidgetModel.calibrationLine(due, config, now - 1))
+        assertNull(ClimateWidgetModel.build(snapshot("five_tiles", at = now), now, config).calibrationLine)
+    }
+
+    @Test
+    fun buildCarriesCalibrationLine() {
+        val due = WidgetSnapshotStore.CalibrationDue(2, 400, now)
+        val state = ClimateWidgetModel.build(snapshot("five_tiles", at = now), now, config, null, due)
+        assertEquals("Calibrate: Cellar", state.calibrationLine)
+    }
+
+    @Test
+    fun calibrationDueRoundTripAndOldStore() {
+        val due = WidgetSnapshotStore.CalibrationDue(3, 500, now)
+        assertEquals(due, WidgetSnapshotStore.decodeCalibrationDue(WidgetSnapshotStore.encodeCalibrationDue(due)))
+        assertNull(WidgetSnapshotStore.decodeCalibrationDue(null))
+        assertNull(WidgetSnapshotStore.decodeCalibrationDue(""))
+        assertNull(WidgetSnapshotStore.decodeCalibrationDue("3;500"))
+        assertNull(WidgetSnapshotStore.decodeCalibrationDue("11;500;1"))
+        assertNull(WidgetSnapshotStore.decodeCalibrationDue("x;500;1"))
+    }
 }

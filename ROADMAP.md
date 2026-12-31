@@ -114,13 +114,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests in the three apps for a full line, `--` fields, a missing line and a bad number. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
   Rank: Score 29/40 (Use 3, Setup 8, Harmony 8, Safety 10, Effort M)
 
-- [ ] Calibration due line in the macOS and Android widgets
-  Area: feature, macos, android
-  Location: macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, macos/RlcdCompanion/Sources/RlcdProtocol/WidgetSnapshot.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/WidgetSnapshotStore.kt
-  Goal: The Wear OS tile shows a calibration due line, but the desktop and home screen widgets do not. Store the oldest due sensor and its age from the last `CALIB AGE` reply in the widget snapshot. Show `Calibrate: <name>` in both widgets when the age is above `calib_max_age_d`. Use the rules of the Wear OS tile for a missing reply and for limit 0.
-  Test: Add unit tests for a due sensor, no due sensor, limit 0, an old snapshot without the field and the snapshot round trip. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
-  Rank: Score 29/40 (Use 5, Setup 7, Harmony 7, Safety 10, Effort M)
-
 - [ ] Hide the panel cell battery in the three apps for an unknown cell
   Area: feature, macos, android, wearos
   Location: macos/RlcdCompanion/Sources/RlcdCompanion/Views.swift, macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/PhoneDashboardScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/WatchDashboardScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/tile/ClimateTileModel.kt

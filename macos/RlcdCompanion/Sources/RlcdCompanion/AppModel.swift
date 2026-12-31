@@ -316,9 +316,11 @@ final class AppModel: ConsoleLinkDelegate {
     /// sandboxed widget cannot read the file and shows `--`.
     private func publishWidgetSnapshot(_ merged: TelemetryFrame) {
         guard let store = widgetStore else { return }
-        var snapshot = WidgetSnapshot.build(frame: merged, config: config, at: Date(), forecast: widgetForecast)
+        var snapshot = WidgetSnapshot.build(frame: merged, config: config, at: Date(), forecast: widgetForecast, calibrationDue: widgetCalibrationDue)
         // Before the first calculation of this run, keep the forecast of the last written snapshot.
         if !widgetForecastCalculated { snapshot = snapshot.replacingForecast(store.read()?.batteryForecast) }
+        // Same for the calibration due line: keep the stored one until a `CALIB AGE` reply of this run.
+        if !widgetCalibrationCalculated { snapshot = snapshot.replacingCalibrationDue(store.read()?.calibrationDue) }
         if snapshot.isRedundant(after: lastWidgetSnapshot) { return }
         let kind = Self.widgetKind
         // The snapshot counts as written only after the write succeeded, so a failed write is tried again with the next frame.
@@ -338,6 +340,16 @@ final class AppModel: ConsoleLinkDelegate {
     /// Earliest battery forecast of the last calculation; the widget snapshot carries it.
     @ObservationIgnored private var widgetForecast: (sensor: Int, date: Date)?
     @ObservationIgnored private var widgetForecastCalculated = false
+    /// Oldest due sensor of the last `CALIB AGE` reply; the widget snapshot carries it.
+    @ObservationIgnored private var widgetCalibrationDue: WidgetCalibrationDue?
+    @ObservationIgnored private var widgetCalibrationCalculated = false
+
+    /// Stores the oldest due sensor of `reply` (none for limit 0) and writes it to the widget snapshot. A failed read keeps the old entry.
+    private func updateWidgetCalibration(_ reply: CalibrationAgeReply) {
+        widgetCalibrationCalculated = true
+        widgetCalibrationDue = WidgetCalibrationDue.oldest(rows: reply.rows, limitDays: lastConfig?.calibMaxAgeDays ?? CalibrationAgeRow.warnAboveDays, config: lastConfig ?? config, at: Date())
+        if let frame { publishWidgetSnapshot(frame) }
+    }
 
     /// Calculates the earliest forecast of `rows` and writes it to the widget snapshot (the line needs a frame to publish).
     private func updateWidgetForecast(rows: [ClimateRow]) {
@@ -2439,7 +2451,7 @@ final class AppModel: ConsoleLinkDelegate {
                 calibAgeResult = nil // a reply that fails to parse must not leave the old rows
                 calibAgeResult = try CalibrationAgeReply.parse(lines: lines)
                 calibrationReadLog.record(.calibAge, at: Date())
-                if let r = calibAgeResult { checkCalibrationAgeNotifications(r) }
+                if let r = calibAgeResult { checkCalibrationAgeNotifications(r); updateWidgetCalibration(r) }
             case (.calibAge, .file): message = "Unexpected file reply"
             case let (.tail, .frame(lines)):
                 tailResult = nil // a reply that fails to parse must not leave the old rows

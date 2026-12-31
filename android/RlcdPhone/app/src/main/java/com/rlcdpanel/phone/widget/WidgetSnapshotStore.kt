@@ -14,6 +14,7 @@ object WidgetSnapshotStore {
     private const val PREFS = "climate_widget"
     private const val KEY = "snapshot"
     private const val KEY_FORECAST = "battery_forecast"
+    private const val KEY_CALIBRATION = "calibration_due"
 
     fun encode(snapshot: TelemetrySnapshot): String {
         val frame = snapshot.frame
@@ -80,6 +81,32 @@ object WidgetSnapshotStore {
 
     fun loadForecast(context: Context): Forecast? =
         decodeForecast(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_FORECAST, null))
+
+    /** Oldest sensor above `calib_max_age_d` days from the last `CALIB AGE` reply: tile index, day count and reply time. */
+    data class CalibrationDue(val sensor: Int, val days: Int, val readAtMillis: Long)
+
+    /** Text `sensor;days;readAtMillis`. */
+    fun encodeCalibrationDue(due: CalibrationDue): String = "${due.sensor};${due.days};${due.readAtMillis}"
+
+    /** Null for a missing or bad text (an old store has no entry). */
+    fun decodeCalibrationDue(text: String?): CalibrationDue? {
+        val parts = text?.split(";") ?: return null
+        if (parts.size != 3) return null
+        val sensor = parts[0].toIntOrNull() ?: return null
+        val days = parts[1].toIntOrNull() ?: return null
+        val readAt = parts[2].toLongOrNull() ?: return null
+        return if (sensor in 0 until TelemetryFrame.TOTAL_TILES && days >= 0) CalibrationDue(sensor, days, readAt) else null
+    }
+
+    /** Stores the entry of a `CALIB AGE` read; null removes it (no due sensor or limit 0). The frame snapshot is not touched. */
+    fun saveCalibrationDue(context: Context, due: CalibrationDue?) {
+        val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (due == null) edit.remove(KEY_CALIBRATION) else edit.putString(KEY_CALIBRATION, encodeCalibrationDue(due))
+        edit.apply()
+    }
+
+    fun loadCalibrationDue(context: Context): CalibrationDue? =
+        decodeCalibrationDue(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CALIBRATION, null))
 
     fun save(context: Context, snapshot: TelemetrySnapshot) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, encode(snapshot)).apply()
