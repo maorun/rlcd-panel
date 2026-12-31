@@ -44,8 +44,6 @@ final class AppModel: ConsoleLinkDelegate {
     /// The last `CONFIG` reply; a link reset keeps it (a panel change clears it), so the menu bar keeps names and `temp_unit`.
     private(set) var lastConfig: ConfigReply?
     var diagnostics: DiagnosticsReply?
-    /// `CONFIG` values that were active when `diagnostics` was read. `RUNTIME h` belongs to this schedule, not to a later `SET`.
-    private(set) var diagnosticsConfig: [String: String]?
     var version: VersionReply?
     /// `Include names and MACs` of the diagnostics report. Off hides each name and MAC value.
     var reportIncludeNames = false
@@ -736,7 +734,6 @@ final class AppModel: ConsoleLinkDelegate {
         help = nil; helpLoaded = false
         lastConfig = nil // names and unit belong to the old panel
         diagnostics = nil
-        diagnosticsConfig = nil
         version = nil
         spread = nil; salt = nil; saltMagnesium = nil; batteryCal = nil // the results belong to the old panel; the report must not mix them
         scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; crashResult = nil; crashError = nil; crashReadPending = false; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
@@ -830,7 +827,7 @@ final class AppModel: ConsoleLinkDelegate {
         guard consoleConnected, pendingCommand == nil, queue.isEmpty else { return }
         message = nil
         recentEvents = .empty // a failed read must not leave the lines of an older reply
-        queue = [.config, .status, .history, .events, .week, .eventsNewest(RecentEvents.count)] // CONFIG first: `diagnosticsConfig` takes the values that the STATUS read ran with
+        queue = [.config, .status, .history, .events, .week, .eventsNewest(RecentEvents.count)]
         sendNext()
     }
 
@@ -862,12 +859,11 @@ final class AppModel: ConsoleLinkDelegate {
         guard consoleConnected, pendingCommand == nil, queue.isEmpty, batch == nil, runningCheck == nil else { return }
         message = nil
         diagnostics = nil // a failed reply must not leave values of an older reply
-        diagnosticsConfig = nil
         version = nil
         panelTime = nil
         panelOffsetSeconds = nil
         recentEvents = .empty // a failed read must not leave the lines of an older reply
-        queue = [.config] + diagnosticsRefreshCommands + [.time, .eventsNewest(RecentEvents.count), .calibAge] // CONFIG first, see `diagnosticsConfig`; CALIB AGE last, older firmware answers ERR UNKNOWN
+        queue = [.config] + diagnosticsRefreshCommands + [.time, .eventsNewest(RecentEvents.count), .calibAge] // CALIB AGE last, older firmware answers ERR UNKNOWN
         sendNext()
     }
 
@@ -2265,7 +2261,6 @@ final class AppModel: ConsoleLinkDelegate {
                 today = nil
                 config = nil // the ble_console level of a lost link must not gate SET on the next link
                 help = nil; helpLoaded = false
-                diagnosticsConfig = nil // the runtime preview needs the schedule of the same link
                 draft = [:]
                 abandonCommands()
             }
@@ -2432,11 +2427,9 @@ final class AppModel: ConsoleLinkDelegate {
                 panelOffsetSeconds = PanelClock.offsetSeconds(panelTime: t, macDate: Date())
             case let (.status, .frame(lines)):
                 diagnostics = nil // a bad reply must not leave the values of an older reply
-                diagnosticsConfig = nil
                 let parsed = try StatusReply.parse(lines: lines)
                 status = parsed
                 diagnostics = try DiagnosticsReply.parse(status: parsed)
-                diagnosticsConfig = config?.values
                 checkWindowLatchNotifications(diagnostics?.latch)
                 checkDryNotifications(diagnostics?.latch)
                 checkDriftNotifications(diagnostics?.latch)
