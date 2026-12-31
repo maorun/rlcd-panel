@@ -37,6 +37,7 @@ import com.rlcdpanel.watch.protocol.LatchState
 import com.rlcdpanel.watch.protocol.MemoryState
 import com.rlcdpanel.watch.protocol.NoiseState
 import com.rlcdpanel.watch.protocol.BleRejectState
+import com.rlcdpanel.watch.protocol.CheckpointState
 import com.rlcdpanel.watch.protocol.NtpState
 import com.rlcdpanel.watch.protocol.DriftWatch
 import com.rlcdpanel.watch.protocol.StuckWatch
@@ -237,6 +238,12 @@ object SensorHealthText {
 
     fun clockOffset(offsetSeconds: Long?): String =
         offsetSeconds?.let { "Clock offset: ${if (it > 0) "+" else ""}$it s" } ?: "Clock offset: --"
+
+    /** `Checkpoint ok, vor <N> min`; null without a `CHECKPOINT` line. */
+    fun checkpoint(c: CheckpointState?): String? = c?.takeUnless { it.ok == null && it.ageSeconds == null }?.let {
+        "Checkpoint ${when (it.ok) { true -> "ok"; false -> "Fehler"; null -> "--" }}" +
+            (it.ageSeconds?.let { age -> ", vor ${age / 60} min" } ?: "")
+    }
 
     fun ntp(ntp: NtpState?): String? = ntp?.let { "Uhr-Sync ${if (it.ok) "ok" else "Fehler"}, ${it.failures} Fehlversuche" }
 
@@ -781,6 +788,17 @@ fun SensorHealthScreen(
                     SensorHealthText.ntp(status.ntp)?.let { text ->
                         item {
                             val warn = status.ntp?.isWarning == true
+                            Text(
+                                text = (if (warn) "${SensorHealthText.WARNING} " else "") + text,
+                                fontSize = 10.sp,
+                                color = if (warn) Color(0xFFFFB74D) else Color(0xFFB0BEC5),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    SensorHealthText.checkpoint(status.checkpoint)?.let { text ->
+                        item {
+                            val warn = status.checkpoint?.isWarning == true
                             Text(
                                 text = (if (warn) "${SensorHealthText.WARNING} " else "") + text,
                                 fontSize = 10.sp,

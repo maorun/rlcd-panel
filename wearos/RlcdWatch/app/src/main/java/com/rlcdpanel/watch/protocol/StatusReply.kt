@@ -67,6 +67,19 @@ data class NtpState(val ok: Boolean, val failures: Int, val ageSeconds: Long?, v
 }
 
 /**
+ * `CHECKPOINT ok=<0|1|--> age_s=<N|--> bytes=<N>`: last state checkpoint write. [ok] is null for `ok=--` (no attempt),
+ * [ageSeconds] is null for `--`.
+ */
+data class CheckpointState(val ok: Boolean?, val ageSeconds: Long?, val bytes: Long) {
+    val isWarning: Boolean get() = ok == false || (ageSeconds ?: 0L) > WARN_AGE_SECONDS
+
+    companion object {
+        /** A checkpoint older than 2 hours shows a warning. */
+        const val WARN_AGE_SECONDS = 7200L
+    }
+}
+
+/**
  * `BLE rejected=<N> last=<MAC|--> ... unassigned=<N> jumps=<N>`: rejected BLE packets of the last scan.
  * [last] is null for `--`; [unassigned] and [jumps] are null for older firmware.
  */
@@ -257,7 +270,9 @@ data class StatusReply(
     /** Null without a `WAKE` line. */
     val wake: WakeState? = null,
     /** Null without a `BLE` line. */
-    val bleRejects: BleRejectState? = null
+    val bleRejects: BleRejectState? = null,
+    /** Null without a `CHECKPOINT` line. */
+    val checkpoint: CheckpointState? = null
 ) {
     val isUsbPower: Boolean get() = powerSource == "USB"
 
@@ -293,6 +308,7 @@ data class StatusReply(
             var reception: List<ReceptionRate?>? = null
             var src: String? = null
             var ntp: NtpState? = null
+            var checkpoint: CheckpointState? = null
             var muted: Boolean? = null
             var alertMask: Int? = null
             var ackedMask: Int? = null
@@ -353,6 +369,7 @@ data class StatusReply(
                     }
                     "RECEPTION" -> reception = parseReception(line)
                     "NTP" -> ntp = parseNtp(line)
+                    "CHECKPOINT" -> checkpoint = parseCheckpoint(line)
                     "RESET" -> reset = parseReset(line)
                     "SHTC3" -> shtc3 = parseShtc3(line)
                     "MEMORY" -> memory = parseMemory(line)
@@ -368,7 +385,7 @@ data class StatusReply(
                 }
             }
             if (sensors.isEmpty()) throw ParseException("SENSOR")
-            return StatusReply(sensors, reception, src, sensorLines, ntp, muted, sdStatus, sdFreeMb, reset, shtc3, memory, rtc, runtime, awake, noise, chime, latch, alertMask, ackedMask, quiet, wake, bleRejects)
+            return StatusReply(sensors, reception, src, sensorLines, ntp, muted, sdStatus, sdFreeMb, reset, shtc3, memory, rtc, runtime, awake, noise, chime, latch, alertMask, ackedMask, quiet, wake, bleRejects, checkpoint)
         }
 
         private fun hexByte(s: String?): Int? =
@@ -537,6 +554,20 @@ data class StatusReply(
             val ageValue = if (age == "--") null else digits(age) ?: throw ParseException(line)
             val nextValue = if (next == "--") null else digits(next) ?: throw ParseException(line)
             return NtpState(ok == "1", failures.toInt(), ageValue, nextValue)
+        }
+
+        /** `CHECKPOINT ok=<0|1|--> age_s=<N|--> bytes=<N>`; `--` gives null fields, a bad or missing field throws. */
+        private fun parseCheckpoint(line: String): CheckpointState {
+            val f = fields(line)
+            val ok = when (f["ok"]) {
+                "1" -> true
+                "0" -> false
+                "--" -> null
+                else -> throw ParseException(line)
+            }
+            val age = f["age_s"] ?: throw ParseException(line)
+            val ageValue = if (age == "--") null else digits(age) ?: throw ParseException(line)
+            return CheckpointState(ok, ageValue, counter(f, "bytes", line))
         }
 
         /** `RECEPTION s1=<N>/<M> ... s5=<N>/<M>` (up to s10); a missing s1 to s5 or a bad number throws. */

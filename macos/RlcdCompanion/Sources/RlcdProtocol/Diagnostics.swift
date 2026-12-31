@@ -204,6 +204,27 @@ public struct NtpMetrics: Equatable {
     }
 }
 
+/// `CHECKPOINT ok=<0|1|--> age_s=<N|--> bytes=<N>`: last state checkpoint write. `parse` gives `nil` for `ok=--`.
+public struct CheckpointMetrics: Equatable {
+    /// A checkpoint older than 2 hours shows a warning.
+    public static let warnAgeSeconds = 7200
+    public let ok: Bool
+    public let ageSeconds: Int?
+    public let bytes: Int
+
+    public var isWarning: Bool { !ok || (ageSeconds ?? 0) > Self.warnAgeSeconds }
+
+    public static func parse(line: String) throws -> CheckpointMetrics? {
+        let f = fieldMap(line)
+        guard let ok = f["ok"] else { throw ParseError.badLine(line) }
+        let age = try counter(f, "age_s", line: line)
+        guard let bytes = try counter(f, "bytes", line: line) else { throw ParseError.badLine(line) }
+        if ok == "--" { return nil }
+        guard ok == "0" || ok == "1" else { throw ParseError.badLine(line) }
+        return CheckpointMetrics(ok: ok == "1", ageSeconds: age, bytes: bytes)
+    }
+}
+
 /// `RUNTIME h=<N|--> samples=<N> cycles=<N.N|--> scan_saved_ms=<N>`.
 public struct RuntimeMetrics: Equatable {
     /// Estimated remaining battery hours.
@@ -556,6 +577,7 @@ public struct DiagnosticsReply: Equatable {
     public let ntp: NtpMetrics?
     public let memory: MemoryMetrics?
     public let frame: FrameMetrics?
+    public let checkpoint: CheckpointMetrics?
     public let wake: WakeMetrics?
     public let latch: LatchMetrics?
     public let noise: NoiseMetrics?
@@ -565,7 +587,7 @@ public struct DiagnosticsReply: Equatable {
     public init(shtc3: Shtc3Stats?, ble: BleRejectMetrics?, reset: ResetMetrics?, runtime: RuntimeMetrics?,
                 awake: AwakeMetrics?, reception: ReceptionMetrics?, rtcTrim: RtcTrimMetrics? = nil,
                 ntp: NtpMetrics? = nil, memory: MemoryMetrics? = nil, frame: FrameMetrics? = nil,
-                wake: WakeMetrics? = nil, latch: LatchMetrics? = nil,
+                checkpoint: CheckpointMetrics? = nil, wake: WakeMetrics? = nil, latch: LatchMetrics? = nil,
                 noise: NoiseMetrics? = nil, chime: ChimeMetrics? = nil, quiet: QuietMetrics? = nil) {
         self.shtc3 = shtc3
         self.ble = ble
@@ -577,6 +599,7 @@ public struct DiagnosticsReply: Equatable {
         self.ntp = ntp
         self.memory = memory
         self.frame = frame
+        self.checkpoint = checkpoint
         self.wake = wake
         self.latch = latch
         self.noise = noise
@@ -597,6 +620,7 @@ public struct DiagnosticsReply: Equatable {
             ntp: try otherLines["NTP"].flatMap(NtpMetrics.parse(line:)),
             memory: try otherLines["MEMORY"].map(MemoryMetrics.parse(line:)),
             frame: try otherLines["FRAME"].flatMap(FrameMetrics.parse(line:)),
+            checkpoint: try otherLines["CHECKPOINT"].flatMap(CheckpointMetrics.parse(line:)),
             wake: try otherLines["WAKE"].map(WakeMetrics.parse(line:)),
             latch: try otherLines["LATCH"].map(LatchMetrics.parse(line:)),
             noise: try otherLines["NOISE"].map(NoiseMetrics.parse(line:)),

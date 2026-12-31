@@ -5084,3 +5084,9 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - `scripts/check-fixtures.sh` checks the `CRC32` line of each `tests/fixtures/*_reply*_sample.txt` file. The CRC-32 (IEEE, same value as `SerialCrc32`) covers all bytes before the `CRC32` line, the `BEGIN` line included. A sample without a `CRC32` line (an `OK` reply) is skipped.
 - The script prints `BAD <file>` for each mismatch and exits 1. It exits 2 for a bad argument or a directory without a sample. An optional directory argument checks another folder.
 - `--self-test` checks a good and a bad sample. The CI job `Host tests` runs the check and the self-test. `tests/test_scripts.sh` runs both and proves that one changed byte in a copy of a sample gives exit 1.
+
+## Checkpoint state in the three app diagnostics
+
+- The macOS, Android and Wear OS apps parse the `STATUS` line `CHECKPOINT ok=<0|1|--> age_s=<N|--> bytes=<N>` (`CheckpointMetrics` in `Diagnostics.swift`, `CheckpointState` in the shared `StatusReply.kt` of the phone and the watch). `ok=--` gives no result on macOS (`nil`) and a state with `ok` null in Kotlin. A missing line gives `nil` or `null`. A bad field throws `ParseError.badLine` or `ParseException`.
+- `isWarning` is true for `ok=0` or an age above 2 hours (7200 s; exactly 2 hours is no warning). The macOS `DiagnosticsView` group `State checkpoint`, the phone `SensorHealthScreen` and the watch `SensorHealthScreen` show the age in minutes with a warning symbol.
+- Tests: `DiagnosticsTests` (macOS) and `StatusReplyTest.checkpointLine` (phone and watch) cover a good line, `ok=0`, an age of 3 hours, `--` fields, a missing line and a bad field. The firmware does not change.

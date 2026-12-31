@@ -43,6 +43,7 @@ struct DiagnosticsView: View {
                         group("Awake time") { awake(d.awake) }
                         group("Memory") { memory(d.memory) }
                         group("Display refresh") { frame(d.frame) }
+                        group("State checkpoint") { checkpoint(d.checkpoint) }
                         group("Wake cycle") { wake(d.wake) }
                         group("Panel badges") { latch(d.latch) }
                         group("Noise") { noise(d.noise) }
@@ -632,6 +633,17 @@ struct DiagnosticsView: View {
     @ViewBuilder private func frame(_ m: FrameMetrics?) -> some View {
         if let m {
             Text("frame CRC \(String(format: "%08x", m.crc))  skipped flushes \(m.skips)")
+        } else { unknown }
+    }
+
+    @ViewBuilder private func checkpoint(_ m: CheckpointMetrics?) -> some View {
+        if let m {
+            HStack {
+                if m.isWarning {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                Text("\(m.ok ? "ok" : "failed")  last write \(m.ageSeconds.map { "\($0 / 60) min ago" } ?? "--")  \(m.bytes) bytes")
+            }
         } else { unknown }
     }
 
