@@ -136,6 +136,70 @@ struct WidgetSnapshotTests {
         #expect(!cell.isRedundant(after: first))
     }
 
+    // MARK: Lost sensor
+
+    private static func lostSnapshot() throws -> WidgetSnapshot {
+        let tiles = [
+            TelemetryTile(temperatureC: 20.0, humidityPct: 45),
+            TelemetryTile(temperatureC: nil, humidityPct: nil),
+            TelemetryTile(temperatureC: nil, humidityPct: nil),
+        ] + Array(repeating: TelemetryTile(temperatureC: nil, humidityPct: nil), count: 8)
+        let frame = TelemetryFrame(sequence: 1, cellPercent: nil, alerts: [], tiles: tiles)
+        let config = try ConfigReply.parse(lines: ["slot1_mac=AA:BB:CC:DD:EE:01", "slot1_name=Bath"])
+        return WidgetSnapshot.build(frame: frame, config: config, at: t0)
+    }
+
+    @Test func freshFrameWithClearBitShowsLostForConfiguredSlot() throws {
+        let s = try Self.lostSnapshot()
+        #expect(s.rooms.count == 2)
+        #expect(s.rooms[1].name == "Bath")
+        #expect(s.rooms[1].lost)
+        #expect(s.temperatureText(s.rooms[1], now: Self.t0) == "LOST")
+        #expect(s.humidityText(s.rooms[1], now: Self.t0) == "")
+    }
+
+    @Test func staleFrameKeepsDashesForLostRoom() throws {
+        let s = try Self.lostSnapshot()
+        let now = Self.t0.addingTimeInterval(36 * 60)
+        #expect(s.temperatureText(s.rooms[1], now: now) == "--")
+        #expect(s.humidityText(s.rooms[1], now: now) == "--")
+    }
+
+    @Test func setBitShowsValuesNotLost() throws {
+        let s = try Self.lostSnapshot()
+        #expect(!s.rooms[0].lost)
+        #expect(s.temperatureText(s.rooms[0], now: Self.t0) == "20.0°C")
+    }
+
+    @Test func unconfiguredSlotWithClearBitGetsNoRoom() throws {
+        let tiles = Array(repeating: TelemetryTile(temperatureC: nil, humidityPct: nil), count: 11)
+        let frame = TelemetryFrame(sequence: 1, cellPercent: nil, alerts: [], tiles: tiles)
+        let config = try ConfigReply.parse(lines: ["slot1_mac=AA:BB:CC:DD:EE:01"])
+        #expect(WidgetSnapshot.build(frame: frame, config: nil, at: Self.t0).rooms.isEmpty)
+        let rooms = WidgetSnapshot.build(frame: frame, config: config, at: Self.t0).rooms
+        #expect(rooms.count == 1 && rooms[0].lost)
+    }
+
+    @Test func lostRoomsCountAgainstTheCap() throws {
+        let lines = (1...10).map { "slot\($0)_mac=AA:BB:CC:DD:EE:\(String(format: "%02X", $0))" }
+        let config = try ConfigReply.parse(lines: lines)
+        let tiles = Array(repeating: TelemetryTile(temperatureC: nil, humidityPct: nil), count: 11)
+        let frame = TelemetryFrame(sequence: 1, cellPercent: nil, alerts: [], tiles: tiles)
+        #expect(WidgetSnapshot.build(frame: frame, config: config, at: Self.t0).rooms.count == WidgetSnapshot.maxRooms)
+    }
+
+    @Test func snapshotsDifferingOnlyInLostAreNotRedundant() {
+        let a = WidgetSnapshot(frameTime: Self.t0, rooms: [WidgetRoom(name: "Bath", temperatureC: nil, humidityPct: nil)], alertNames: [])
+        let b = WidgetSnapshot(frameTime: Self.t0.addingTimeInterval(5), rooms: [WidgetRoom(name: "Bath", temperatureC: nil, humidityPct: nil, lost: true)], alertNames: [])
+        #expect(!b.isRedundant(after: a))
+    }
+
+    @Test func oldSnapshotWithoutLostFieldDecodes() throws {
+        let json = #"{"frameTime":"2027-01-15T08:00:00Z","rooms":[{"name":"Office","temperatureC":21.5,"humidityPct":48}],"alertNames":[]}"#
+        let s = try WidgetSnapshot.decode(Data(json.utf8))
+        #expect(s.rooms[0].lost == false)
+    }
+
     @Test func buildSkipsTileWithoutTemperatureEvenWithHumidity() {
         let tiles = [
             TelemetryTile(temperatureC: nil, humidityPct: 55),

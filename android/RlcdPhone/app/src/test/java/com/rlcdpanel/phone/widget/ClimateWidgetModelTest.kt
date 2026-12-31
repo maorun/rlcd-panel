@@ -58,13 +58,29 @@ class ClimateWidgetModelTest {
     }
 
     @Test
-    fun tileWithoutValidBitShowsStaleBadge() {
+    fun tileWithoutValidBitInFreshFrameShowsLost() {
         val state = ClimateWidgetModel.build(snapshot("one_tile_onboard"), receivedAt, config)
         assertEquals(3, state.rows.size)
         assertTrue(state.rows[0].badges.isEmpty())
         assertEquals("Living", state.rows[1].name)
-        assertEquals("--", state.rows[1].temperature)
-        assertEquals(listOf(ClimateWidgetModel.BADGE_STALE), state.rows[1].badges)
+        assertEquals("LOST", state.rows[1].temperature)
+        assertEquals("", state.rows[1].humidity)
+        assertTrue(state.rows[1].badges.isEmpty())
+    }
+
+    @Test
+    fun tileWithSetBitShowsValuesNotLost() {
+        val state = ClimateWidgetModel.build(snapshot("five_tiles"), receivedAt, config)
+        assertTrue(state.rows.none { it.temperature == "LOST" })
+        assertTrue(state.rows.all { it.temperature.endsWith("°C") && it.humidity.endsWith("%") })
+    }
+
+    @Test
+    fun staleFrameShowsNoLostMarker() {
+        val state = ClimateWidgetModel.build(snapshot("one_tile_onboard"), receivedAt + 36 * 60_000L, config)
+        assertTrue(state.isEmpty)
+        assertTrue(state.rows.isEmpty())
+        assertEquals("--", state.headline)
     }
 
     @Test

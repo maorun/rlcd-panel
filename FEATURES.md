@@ -2093,12 +2093,12 @@ The `BLE` line of `STATUS` gives only counters and the MAC of the last reject. T
 
 ### Android home screen widget
 
-- `android/RlcdPhone/.../widget/ClimateWidgetModel.kt`: `ClimateWidgetModel.build(snapshot, nowMs, config)` gives a `WidgetState` with up to four rows (`PanelConfig.tileName`, temperature, humidity, badges `STALE` and `BAT LOW`), the active alert names and the data age. A tile without its valid bit that has a fixed MAC or a name shows `--` and `STALE`; a slot with the `SENSOR_BATTERY` alert shows `BAT LOW`. An empty store or a frame older than 35 minutes gives `--` and `Open the app`.
+- `android/RlcdPhone/.../widget/ClimateWidgetModel.kt`: `ClimateWidgetModel.build(snapshot, nowMs, config)` gives a `WidgetState` with up to four rows (`PanelConfig.tileName`, temperature, humidity, the badge `BAT LOW`), the active alert names and the data age. A tile without its valid bit that has a fixed MAC or a name shows `LOST` (slots only; the onboard tile keeps `--`); a slot with the `SENSOR_BATTERY` alert shows `BAT LOW`. An empty store or a frame older than 35 minutes gives `--` and `Open the app`.
 - `ClimateWidgetReceiver.kt`: `ClimateWidget` (Jetpack Glance `glance-appwidget:1.1.1`, 4 x 2 cells, `climate_widget_info.xml`) and `ClimateWidgetReceiver` render the rows. A tap opens `MainActivity`. The widget starts no BLE scan and no network request. It reads the last snapshot from `WidgetSnapshotStore` (`SharedPreferences`).
 - `BleScanService` stores the snapshot and updates the widget only when the sequence number changes (`ClimateWidgetModel.shouldRequestUpdate`). The file writes run on a separate single thread.
 - Limit: the widget redraws on a new frame and every 30 minutes (`updatePeriodMillis`, Android minimum). Without a scan the age text and the 35-minute cutoff can lag by up to 30 minutes.
 - A page 1 frame merges into the stored snapshot and sets the receive time, so the age text then describes the newest page (same limit as the dashboard).
-- Tests: `ClimateWidgetModelTest` reads `tests/fixtures/ble_telemetry_vectors.txt` and covers the four rows, the names, the alert names, `--` for an empty store and for a frame of 36 minutes, the `STALE` and `BAT LOW` badges, the same sequence number and the store round trip.
+- Tests: `ClimateWidgetModelTest` reads `tests/fixtures/ble_telemetry_vectors.txt` and covers the four rows, the names, the alert names, `--` for an empty store and for a frame of 36 minutes, `LOST` for a configured slot without a valid bit, the `BAT LOW` badge, the same sequence number and the store round trip.
 - Validation: `check-protocol-sync.sh` passes (the protocol files did not change). The local machine has no Android SDK, so `gradle testDebugUnitTest assembleDebug` did not run locally. CI runs it.
 
 ## Event log screen over the BLE console in the Android app
@@ -5099,3 +5099,9 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - `SerialCommandRules` has the rows `CRASH` (`ble` 1, `write` 0, `card` 0) and `CRASH CLEAR` (`ble` 2, `write` 1, `card` 0), so `CRASH CLEAR` gives `ERR READ_ONLY` on BLE with `ble_console` 1. Both commands read or erase flash only, need no card and change no RTC state. `STATE_VERSION` does not change.
 - `CrashReplyFormat::format` builds the reply text and runs on the host. `tests/fixtures/crash_reply_sample.txt` and `tests/fixtures/help_reply_sample.txt` hold the samples.
 - Tests: `testCrashCommand`.
+
+## Lost sensor marker in the macOS and Android widgets
+- A configured slot whose tile bit is clear in a fresh telemetry frame shows `LOST` in the macOS and Android widgets. A stale frame or no frame keeps `--`.
+- macOS: `WidgetRoom.lost` (optional in the snapshot file, an older file decodes to false). `WidgetSnapshot.build` adds a lost room for each slot that `ConfigReply.isConfigured(slot:)` accepts. `temperatureText` gives `LOST`, `humidityText` gives an empty text, and both give `--` for a stale snapshot.
+- Android: `ClimateWidgetModel.LOST_VALUE` replaces the `STALE` badge for a configured tile without its valid bit. An empty store or a frame older than 35 minutes still gives the empty state.
+- Tests: `WidgetSnapshotTests` (fresh clear bit, stale frame, set bit, old file) and `ClimateWidgetModelTest`.
