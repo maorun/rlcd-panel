@@ -157,4 +157,36 @@ if [[ ${status} -ne 0 ]]; then
 fi
 expect "no static arrays in template classes" "$([[ ${status} -eq 0 ]]; echo $?)"
 
+# check-fixtures.sh: the self-test passes, the real reply samples match their CRC32 line, a changed byte fails.
+FIXTURES_CHECK="${REPO_ROOT}/scripts/check-fixtures.sh"
+status=0
+out="$("${FIXTURES_CHECK}" --self-test 2>&1)" || status=$?
+expect "check-fixtures self-test exit 0" "$([[ ${status} -eq 0 ]]; echo $?)"
+status=0
+out="$("${FIXTURES_CHECK}" 2>&1)" || status=$?
+expect "check-fixtures real samples exit 0" "$([[ ${status} -eq 0 ]]; echo $?)"
+expect "check-fixtures checks the OK-free samples" "$(grep -Eq 'checked 3[0-9] samples, 0 bad' <<<"${out}"; echo $?)"
+mkdir -p "${TMP}/fx_empty"
+status=0
+"${FIXTURES_CHECK}" "${TMP}/fx_empty" >/dev/null 2>&1 || status=$?
+expect "check-fixtures empty directory exit 2" "$([[ ${status} -eq 2 ]]; echo $?)"
+mkdir -p "${TMP}/fx"
+cp "${REPO_ROOT}"/tests/fixtures/*_reply*_sample.txt "${TMP}/fx/"
+status=0
+out="$("${FIXTURES_CHECK}" "${TMP}/fx" 2>&1)" || status=$?
+expect "check-fixtures copy of the samples exit 0" "$([[ ${status} -eq 0 ]]; echo $?)"
+# Change one byte of the body of a copy (first byte of the second line).
+python3 -I - "${TMP}/fx/help_reply_sample.txt" <<'PY'
+import sys
+p = sys.argv[1]
+d = bytearray(open(p, "rb").read())
+i = d.index(b"\n") + 1
+d[i] = d[i] ^ 0x01
+open(p, "wb").write(d)
+PY
+status=0
+out="$("${FIXTURES_CHECK}" "${TMP}/fx" 2>&1)" || status=$?
+expect "check-fixtures changed byte exit 1" "$([[ ${status} -eq 1 ]]; echo $?)"
+expect "check-fixtures names the changed file" "$(grep -qx 'BAD help_reply_sample.txt' <<<"${out}"; echo $?)"
+
 exit "${fail}"

@@ -46,6 +46,11 @@ jobs:
       - name: Test the check-config script
         run: bash tests/test_scripts.sh
 
+      - name: Check the CRC32 line of the console reply samples
+        run: |
+          ./scripts/check-fixtures.sh
+          ./scripts/check-fixtures.sh --self-test
+
       - name: Self-test the dump-logs file name pattern
         run: ./scripts/dump-logs.sh --self-test
 
