@@ -21,20 +21,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: (Score 34–40)
 
-- [ ] State checkpoint file on the MicroSD card
-  Area: feature, firmware, persistence
-  Location: rlcd_panel/power_manager.h (`PersistentState`, `PowerManager::SERIALIZED_SIZE`), rlcd_panel/sd_logger.h, rlcd_panel/rlcd_panel.ino (`logToSdCard`), rlcd_panel/serial_console.h (`SerialStatusSnapshot`), tests/test_firmware_logic.cpp, tests/fixtures/status_reply_sample.txt
-  Goal: The firmware now runs `loop()` without deep sleep. A power cut loses the full `PersistentState` (histories, latches, event ring, reception history), because only a timer or `KEY` wakeup keeps it. Write the serialized state with its checksum to `/sdcard/state_v1.bin` through `state.tmp` and a rename at each hourly write. Write no file when the serialization fails. Add the `STATUS` line `CHECKPOINT ok=<0|1|--> age_s=<N|--> bytes=<N>` after `FRAME`.
-  Test: Add host tests for the file name, the temporary file and rename order, a failed write (old file stays), the `STATUS` line before the first write and after a write, and a `STATE_VERSION` byte in the file header. Run the host unit tests and `arduino-cli compile rlcd_panel`.
-  Rank: Score 37/40 (Use 9, Setup 8, Harmony 10, Safety 10, Effort M)
-
-- [ ] Restore of the state checkpoint after a power-on
-  Area: feature, firmware, persistence
-  Location: rlcd_panel/power_manager.h (`PersistentState`, `stateSurvives`), rlcd_panel/rlcd_panel.ino (`restoreHistoriesFromCard`), rlcd_panel/sd_logger.h, tests/test_firmware_logic.cpp
-  Goal: This entry needs the state checkpoint file. After a power-on, read `state_v1.bin` before `restoreHistoriesFromCard`. Use it only when the checksum and `STATE_VERSION` match and the RTC time is valid. Shift each `nowMs()` stamp by the RTC time that passed since the write, or clear the stamp when the gap is above 24 hours. A software reset (`REBOOT`) also uses the file. Use the CSV restore as before when the file is missing or rejected. Record `EventCode::STATE_RESTORE` with the result in the detail.
-  Test: Add host tests for a good file, a bad checksum, an old `STATE_VERSION`, an invalid RTC time, a gap of 2 hours (stamps shift) and a gap of 30 hours (stamps clear), and the fallback to the CSV restore. Run the host unit tests and `arduino-cli compile rlcd_panel`.
-  Rank: Score 36/40 (Use 9, Setup 8, Harmony 9, Safety 10, Effort M)
-
 - [ ] Task watchdog for the continuous main loop
   Area: feature, firmware, diagnostics
   Location: rlcd_panel/rlcd_panel.ino (`setup`, `loop`, `runPeriodicCycle`), rlcd_panel/power_manager.h, tests/test_firmware_logic.cpp

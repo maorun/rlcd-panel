@@ -140,6 +140,7 @@ enum class EventCode : uint8_t {
   SENSOR_DRIFT = 26,    // the sensor drift latch of a tile changed; detail low byte the tile (0 onboard, 1 to 10 slots), high byte 1 drift, 0 good again
   SENSOR_STUCK = 28,    // the frozen reading latch of a tile changed; detail low byte the tile (0 onboard, 1 to 10 slots), high byte 1 stuck, 0 good
   CONFIG_RESTORE = 29,  // a console CONFIG RESTORE put config.bak back as config.ini; detail high byte transport (0 USB, 1 BLE)
+  STATE_RESTORE = 30,   // the state checkpoint was read after a power-on; detail is the StateCheckpoint::Result (0 shifted, 1 cleared, 2 missing, 3 rejected, 4 no RTC time)
   HEAT_TILE = 27,       // the heat latch of a tile changed; detail low byte the tile (0 onboard, 1 to 10 slots), high byte 1 hot, 0 good
 };
 
@@ -161,7 +162,7 @@ struct LogEvent {
 class EventRing {
 public:
   static constexpr size_t CAPACITY = 32;
-  static constexpr uint8_t MAX_CODE = static_cast<uint8_t>(EventCode::CONFIG_RESTORE);
+  static constexpr uint8_t MAX_CODE = static_cast<uint8_t>(EventCode::STATE_RESTORE);
 
   size_t size() const { return count_; }
   uint16_t dropped() const { return dropped_; }
@@ -185,6 +186,14 @@ public:
       e.hour = now.hour;
       e.minute = now.minute;
       e.second = now.second;
+    }
+    push(e);
+  }
+
+  // Adds a finished event (time already set). A full ring drops the oldest event and counts it.
+  void push(const LogEvent& e) {
+    if (e.code == EventCode::NONE) {
+      return;
     }
     if (count_ == CAPACITY) {
       memmove(&items_[0], &items_[1], sizeof(LogEvent) * (CAPACITY - 1));
@@ -659,6 +668,7 @@ public:
       case EventCode::HEAT_TILE: return "HEAT_TILE";
       case EventCode::SENSOR_STUCK: return "SENSOR_STUCK";
       case EventCode::CONFIG_RESTORE: return "CONFIG_RESTORE";
+      case EventCode::STATE_RESTORE: return "STATE_RESTORE";
       case EventCode::NONE: break;
     }
     return nullptr;
@@ -1822,6 +1832,48 @@ public:
     } storage;
     const SdLogResult result = SdLogCodec::writeCheckpointFile(storage, data, len) ? SdLogResult::OK
                                                                                    : SdLogResult::WRITE_FAILED;
+    SD_MMC.end();
+    return result;
+  }
+
+  // Reads the state checkpoint into `buf` (`cap` bytes) for the restore after a power-on. `len` is the byte count read: 0 for
+  // no file, `cap` for a file that is at least that large (the caller rejects it by its size). A state.tmp that a failed
+  // rename left behind counts when state_v1.bin is missing. Returns OK also for no file; NO_CARD or MOUNT_FAILED without a
+  // card, OPEN_FAILED for a read error.
+  static SdLogResult readCheckpoint(uint8_t* buf, size_t cap, size_t& len) {
+    len = 0;
+    if (buf == nullptr || cap == 0) {
+      return SdLogResult::OPEN_FAILED;
+    }
+    const SdStatus mounted = tryMount();
+    if (mounted != SdStatus::OK) {
+      return mounted == SdStatus::NO_CARD ? SdLogResult::NO_CARD : SdLogResult::MOUNT_FAILED;
+    }
+    SdLogResult result = SdLogResult::OK;
+    const char* paths[] = {SdLogCodec::STATE_CHECKPOINT_FS_PATH, SdLogCodec::STATE_CHECKPOINT_TMP_FS_PATH};
+    for (const char* path : paths) {
+      if (!SD_MMC.exists(path)) {
+        continue;
+      }
+      File file = SD_MMC.open(path, FILE_READ);
+      if (!file || file.isDirectory()) {
+        result = SdLogResult::OPEN_FAILED;
+        break;
+      }
+      const size_t size = file.size();
+      const size_t want = size < cap ? size : cap;
+      if (want == 0) {
+        file.close();
+        continue; // an empty state_v1.bin does not hide a state.tmp
+      }
+      if (file.read(buf, want) != want) {
+        result = SdLogResult::OPEN_FAILED;
+      } else {
+        len = want;
+      }
+      file.close();
+      break;
+    }
     SD_MMC.end();
     return result;
   }
