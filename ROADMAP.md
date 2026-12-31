@@ -137,13 +137,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Remove the preview tests. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
   Rank: Score 24/40 (Use 2, Setup 5, Harmony 7, Safety 10, Effort S)
 
-- [ ] Checkpoint state in the three app diagnostics
-  Area: macos, android, wearos, diagnostics
-  Location: macos/RlcdCompanion/Sources/RlcdProtocol/Diagnostics.swift, macos/RlcdCompanion/Sources/RlcdCompanion/DiagnosticsView.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/StatusReply.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/StatusReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt
-  Goal: This entry needs the `STATUS` line `CHECKPOINT`. Parse it in the three apps. Show the age of the last checkpoint. Show a warning when `ok=0` or the age is above 2 hours.
-  Test: Add unit tests in the three apps for a good line, `ok=0`, an age of 3 hours, `--` fields and a missing line. Run `swift test` in `macos/RlcdCompanion`, `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
-  Rank: Score 24/40 (Use 2, Setup 7, Harmony 5, Safety 10, Effort M)
-
 - [ ] Shared Kotlin protocol module for the phone and the watch
   Area: tech-debt, android, wearos
   Location: shared/protocol/ (new Gradle module), android/RlcdPhone/settings.gradle.kts, android/RlcdPhone/app/build.gradle.kts, wearos/RlcdWatch/settings.gradle.kts, wearos/RlcdWatch/app/build.gradle.kts, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/, scripts/check-protocol-sync.sh, .github/workflows/ci.yml

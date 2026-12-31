@@ -8,6 +8,7 @@ private let fullStatus = statusText.replacingOccurrences(
     + "AWAKE last_ms=850 avg_ms=900 max_ms=1200 samples=24\n"
     + "MEMORY free=212345 min=150000 largest=110592 psram=8300000\n"
     + "FRAME crc=1a2b3c4d skips=12\n"
+    + "CHECKPOINT ok=1 age_s=1800 bytes=6144\n"
     + "WAKE cause=TIMER boots=1234 battery_interval_s=600\n"
 
 private func lines(_ text: String) -> [String] { text.split(separator: "\n").map(String.init) }
@@ -55,6 +56,27 @@ private func lines(_ text: String) -> [String] { text.split(separator: "\n").map
         #expect(try DiagnosticsReply.parse(otherLines: [:]).frame == nil)
         #expect(try FrameMetrics.parse(line: "FRAME crc=-- skips=0") == nil)
         #expect(try DiagnosticsReply.parse(otherLines: ["FRAME": "FRAME crc=-- skips=0"]).frame == nil)
+    }
+
+    @Test func parsesCheckpointLine() throws {
+        let d = try DiagnosticsReply.parse(status: try StatusReply.parse(lines: lines(fullStatus)))
+        #expect(d.checkpoint == CheckpointMetrics(ok: true, ageSeconds: 1800, bytes: 6144))
+        #expect(d.checkpoint?.isWarning == false)
+        let failed = try CheckpointMetrics.parse(line: "CHECKPOINT ok=0 age_s=60 bytes=0")
+        #expect(failed?.isWarning == true)
+        let old = try CheckpointMetrics.parse(line: "CHECKPOINT ok=1 age_s=10800 bytes=6144")
+        #expect(old?.isWarning == true)
+        #expect(try CheckpointMetrics.parse(line: "CHECKPOINT ok=1 age_s=7200 bytes=1")?.isWarning == false)
+        #expect(try CheckpointMetrics.parse(line: "CHECKPOINT ok=1 age_s=7201 bytes=1")?.isWarning == true)
+    }
+
+    @Test func dashAndMissingCheckpointGiveNil() throws {
+        #expect(try CheckpointMetrics.parse(line: "CHECKPOINT ok=-- age_s=-- bytes=0") == nil)
+        #expect(try CheckpointMetrics.parse(line: "CHECKPOINT ok=1 age_s=-- bytes=5") == CheckpointMetrics(ok: true, ageSeconds: nil, bytes: 5))
+        #expect(try DiagnosticsReply.parse(otherLines: [:]).checkpoint == nil)
+        #expect(throws: ParseError.self) { try CheckpointMetrics.parse(line: "CHECKPOINT ok=2 age_s=1 bytes=1") }
+        #expect(throws: ParseError.self) { try CheckpointMetrics.parse(line: "CHECKPOINT ok=1 age_s=x bytes=1") }
+        #expect(throws: ParseError.self) { try CheckpointMetrics.parse(line: "CHECKPOINT ok=1 age_s=1") }
     }
 
     @Test func badFrameFieldThrows() {

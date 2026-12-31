@@ -5085,6 +5085,12 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - The script prints `BAD <file>` for each mismatch and exits 1. It exits 2 for a bad argument or a directory without a sample. An optional directory argument checks another folder.
 - `--self-test` checks a good and a bad sample. The CI job `Host tests` runs the check and the self-test. `tests/test_scripts.sh` runs both and proves that one changed byte in a copy of a sample gives exit 1.
 
+## Checkpoint state in the three app diagnostics
+
+- The macOS, Android and Wear OS apps parse the `STATUS` line `CHECKPOINT ok=<0|1|--> age_s=<N|--> bytes=<N>` (`CheckpointMetrics` in `Diagnostics.swift`, `CheckpointState` in the shared `StatusReply.kt` of the phone and the watch). `ok=--` gives no result on macOS (`nil`) and a state with `ok` null in Kotlin. A missing line gives `nil` or `null`. A bad field throws `ParseError.badLine` or `ParseException`.
+- `isWarning` is true for `ok=0` or an age above 2 hours (7200 s; exactly 2 hours is no warning). The macOS `DiagnosticsView` group `State checkpoint`, the phone `SensorHealthScreen` and the watch `SensorHealthScreen` show the age in minutes with a warning symbol.
+- Tests: `DiagnosticsTests` (macOS) and `StatusReplyTest.checkpointLine` (phone and watch) cover a good line, `ok=0`, an age of 3 hours, `--` fields, a missing line and a bad field. The firmware does not change.
+
 ## Console command CRASH with the core dump summary
 
 - `CRASH` reads the core dump of the last panic from the `coredump` partition (`esp_core_dump_image_check`, `esp_core_dump_get_summary`). The reply is `CRASH task=<name> pc=<8 hex digits> cause=<N> bt=<hex list>` and the `CRC32` line. Without a dump the reply is `CRASH NONE` and the `CRC32` line.

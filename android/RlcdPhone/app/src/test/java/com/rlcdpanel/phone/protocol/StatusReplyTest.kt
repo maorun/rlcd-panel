@@ -104,6 +104,45 @@ class StatusReplyTest {
     }
 
     @Test
+    fun checkpointLine() {
+        val good = StatusReply.parse(fixtureLines()).checkpoint!!
+        assertEquals(true, good.ok)
+        assertEquals(1800L, good.ageSeconds)
+        assertEquals(6144L, good.bytes)
+        assertTrue(!good.isWarning)
+        fun with(line: String) = StatusReply.parse(fixtureLines().map { if (it.startsWith("CHECKPOINT")) line else it }).checkpoint
+        assertTrue(with("CHECKPOINT ok=0 age_s=60 bytes=0")!!.isWarning)
+        assertTrue(with("CHECKPOINT ok=1 age_s=10800 bytes=6144")!!.isWarning)
+        assertTrue(!with("CHECKPOINT ok=1 age_s=7200 bytes=6144")!!.isWarning)
+        assertTrue(with("CHECKPOINT ok=1 age_s=7201 bytes=6144")!!.isWarning)
+        val dashes = with("CHECKPOINT ok=-- age_s=-- bytes=0")!!
+        assertNull(dashes.ok)
+        assertNull(dashes.ageSeconds)
+        assertTrue(!dashes.isWarning)
+        assertNull(StatusReply.parse(fixtureLines().filterNot { it.startsWith("CHECKPOINT") }).checkpoint)
+        try {
+            with("CHECKPOINT ok=1 age_s=x bytes=1")
+            fail("expected ParseException")
+        } catch (e: ParseException) {
+        }
+        try {
+            with("CHECKPOINT ok=1 age_s=1")
+            fail("expected ParseException")
+        } catch (e: ParseException) {
+        }
+        try {
+            with("CHECKPOINT ok=1 bytes=1")
+            fail("expected ParseException")
+        } catch (e: ParseException) {
+        }
+        try {
+            with("CHECKPOINT ok=2 age_s=1 bytes=1")
+            fail("expected ParseException")
+        } catch (e: ParseException) {
+        }
+    }
+
+    @Test
     fun ntpLine() {
         val ntp = StatusReply.parse(fixtureLines()).ntp!!
         assertTrue(ntp.ok)

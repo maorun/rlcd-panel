@@ -36,6 +36,7 @@ import com.rlcdpanel.phone.protocol.WakeState
 import com.rlcdpanel.phone.protocol.MemoryState
 import com.rlcdpanel.phone.protocol.NoiseState
 import com.rlcdpanel.phone.protocol.RuntimeState
+import com.rlcdpanel.phone.protocol.CheckpointState
 import com.rlcdpanel.phone.protocol.NtpState
 import com.rlcdpanel.phone.protocol.RtcState
 import com.rlcdpanel.phone.protocol.StatusReply
@@ -126,6 +127,11 @@ object SensorHealthText {
         else -> "Uhr-Sync ${if (ntp.ok) "ok" else "fehlgeschlagen"}, Fehler ${ntp.failures}" +
             (ntp.ageSeconds?.let { ", vor ${it / 60} min" } ?: "") +
             (ntp.nextSeconds?.let { ", nächster Versuch in ${it / 60} min" } ?: "")
+    }
+    fun checkpoint(c: CheckpointState?): String = when {
+        c == null || (c.ok == null && c.ageSeconds == null) -> "Checkpoint --"
+        else -> "Checkpoint ${when (c.ok) { true -> "ok"; false -> "Fehler"; null -> "--" }}" +
+            (c.ageSeconds?.let { ", vor ${it / 60} min" } ?: "") + ", ${c.bytes} Byte"
     }
     /** Free card space below this value shows a warning. */
     const val SD_LOW_MB = 100
@@ -347,6 +353,15 @@ fun SensorHealthScreen(
                         (if (state.ntp?.isWarning == true) "⚠ " else "") + SensorHealthText.ntp(state.ntp),
                         color = if (state.ntp?.isWarning == true) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onBackground
+                    )
+                }
+            }
+            if (state.rows.isNotEmpty()) {
+                item {
+                    val warn = state.status?.checkpoint?.isWarning == true
+                    Text(
+                        (if (warn) "⚠ " else "") + SensorHealthText.checkpoint(state.status?.checkpoint),
+                        color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground
                     )
                 }
             }
