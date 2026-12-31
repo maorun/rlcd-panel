@@ -94,6 +94,8 @@ uint32_t g_ble_grace_start_ms = 0;
 bool g_ble_grace_active = false;
 // Scan time that the last early stop saved (ms). Only the runtime estimate reads it.
 uint32_t g_scan_saved_ms = 0;
+AwakeTimeStats g_loop_stats;     // duration of each runPeriodicCycle call; RAM only, no RTC state
+uint32_t g_loop_cycles = 0;      // runPeriodicCycle calls since the boot
 ScanCompletion g_scan_completion;
 PersistentState g_state; // registry, battery, and view mode in RAM for continuous USB operation
 portMUX_TYPE g_registry_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -150,6 +152,12 @@ BatteryReading usbOnlyBattery() {
 // System clock in ms; wraps after 49.7 days.
 uint32_t nowMs() {
   return PowerPlatform::clockMs();
+}
+
+// Monotonic time since the boot in ms (64-bit, no wrap after 49.7 days). esp_timer ignores settimeofday(),
+// so an NTP sync inside a cycle changes neither the cycle duration nor the uptime of the STATUS line LOOP.
+uint64_t uptimeMs64() {
+  return static_cast<uint64_t>(esp_timer_get_time() / 1000);
 }
 
 // Mute flag or a running snooze: the chime logic and the header treat both alike.
@@ -1535,7 +1543,7 @@ void applySdConfig(const RtcTime& at, const char* text, size_t len) {
 }
 
 // Runs one BLE scan, sensor refresh, render, chime, telemetry broadcast, SD log, and NTP sync cycle.
-void runPeriodicCycle(bool initial_boot) {
+void runPeriodicCycleBody(bool initial_boot) {
   feedWatchdog(FeedPoint::CYCLE_START);
   g_ble_console.stop(); // BLE scan and telemetry broadcast re-init the BLE stack
   if (g_state.snooze.expired(nowMs())) {
@@ -1806,6 +1814,10 @@ struct ConsoleDispatcher {
         on_battery.usb_powered = false;
         snap.battery_interval_s = PowerManager::powerConfig(config(), on_battery, quietHours(), g_rtc_time).sleep_interval_s;
       }
+      snap.loop_stats = &g_loop_stats;
+      snap.loop_cycles = g_loop_cycles;
+      snap.loop_interval_s = g_power_config.sleep_interval_s;
+      snap.uptime_ms = uptimeMs64();
       snap.reception = &g_state.reception;
       snap.reset_reason = ResetReasonCodec::text(g_reset_reason);
       snap.rtc_trim_valid = g_rtc.readOffset(snap.rtc_trim);
@@ -2085,6 +2097,18 @@ struct ConsoleDispatcher {
 constexpr ConsoleDispatcher g_run_console{};
 
 } // namespace
+
+// Runs one cycle and records its duration for the STATUS line LOOP. The 64-bit clock keeps the
+// difference exact and monotonic; AwakeTimeStats saturates it at 65535 ms.
+void runPeriodicCycle(bool initial_boot) {
+  const uint64_t start_ms = uptimeMs64();
+  runPeriodicCycleBody(initial_boot);
+  const uint64_t elapsed_ms = uptimeMs64() - start_ms;
+  g_loop_stats.record(elapsed_ms > 0xFFFFFFFFULL ? 0xFFFFFFFFu : static_cast<uint32_t>(elapsed_ms));
+  if (g_loop_cycles < 0xFFFFFFFFu) {
+    ++g_loop_cycles;
+  }
+}
 
 void setup() {
   Serial.begin(115200);

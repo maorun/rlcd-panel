@@ -13586,8 +13586,8 @@ void testBleReceptionHistory() {
   }
   w.snap.reception = &full;
   const std::vector<std::string> wl = statusLines(w.run());
-  assert(wl.size() == 30 && wl[17] == "RECEPTION s1=24/24 s2=24/24 s3=24/24 s4=24/24 s5=24/24 s6=-- s7=-- s8=-- s9=-- s10=--");
-  assert(wl[29].rfind("CRC32 ", 0) == 0);
+  assert(wl.size() == 31 && wl[17] == "RECEPTION s1=24/24 s2=24/24 s3=24/24 s4=24/24 s5=24/24 s6=-- s7=-- s8=-- s9=-- s10=--");
+  assert(wl[30].rfind("CRC32 ", 0) == 0);
 
   // An RTC image of the old STATE_VERSION is rejected, also with a valid checksum.
   uint8_t old[PowerManager::SERIALIZED_SIZE];
@@ -13622,13 +13622,13 @@ void testBleReceptionHistory() {
 void testSerialStatusEmptyAndMissingValues() {
   StatusFixture f;
   const std::vector<std::string> lines = statusLines(f.run());
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[0] == "SENSOR 0 onboard temp=-- rh=-- bat=-- rssi=-- age=-- state=EMPTY format=SHTC3 mac=-- mold_h=-- temp_trend=-- rh_trend=-- dry_h=-- heat_h=--");
   assert(lines[1] == "SENSOR 1 slot1 temp=-- rh=-- bat=-- rssi=-- age=-- state=EMPTY format=-- mac=-- mold_h=-- temp_trend=-- rh_trend=-- dry_h=-- heat_h=--");
   assert(lines[3] == "SENSOR 3 slot3 temp=-- rh=-- bat=-- rssi=-- age=-- state=EMPTY format=-- mac=-- mold_h=-- temp_trend=-- rh_trend=-- dry_h=-- heat_h=--");
   assert(lines[12] == "RESET reason=UNKNOWN abnormal=--");
   assert(lines[18] == "POWER src=USB v=4.10 pct=90 alerts=00 muted=0 acked=00");
-  assert(lines[29].rfind("CRC32 ", 0) == 0);
+  assert(lines[30].rfind("CRC32 ", 0) == 0);
 }
 
 void testSerialStatusStates() {
@@ -14105,18 +14105,24 @@ void testSerialStatusWorstCaseLineLength() {
   f.snap.free_heap = f.snap.min_free_heap = f.snap.largest_heap = f.snap.free_psram = 0xFFFFFFFFu;
   f.snap.wake_cause = WakeupCause::KEY_BUTTON;
   f.snap.boot_count = f.snap.battery_interval_s = 0xFFFFFFFFu;
+  AwakeTimeStats wide_loop;
+  for (int i = 0; i < 30; ++i) wide_loop.record(70000);
+  f.snap.loop_stats = &wide_loop;
+  f.snap.loop_cycles = f.snap.loop_interval_s = 0xFFFFFFFFu;
+  f.snap.uptime_ms = 0xFFFFFFFFFFFFFFFFULL;
   f.snap.noise_history.push(NoiseHistory::MAX_DB);
   f.snap.noise_band = NoiseBand::MODERATE; // the longest band text
   f.snap.daily_noise.add(NoiseHistory::MAX_DB, 23, 65535);
   const std::string worst = f.run();
   assert(!worst.empty() && worst.size() < 3072); // a longer frame is not sent
   const std::vector<std::string> lines = statusLines(worst);
-  assert(lines[26] == "NOISE db=" + std::to_string(NoiseHistory::MAX_DB) + " band=MODERATE peak_db=" +
+  assert(lines[27] == "NOISE db=" + std::to_string(NoiseHistory::MAX_DB) + " band=MODERATE peak_db=" +
                           std::to_string(NoiseHistory::MAX_DB) + " peak_hour=23 events_sum=65535");
   assert(lines[24] == "WAKE cause=KEY boots=4294967295 battery_interval_s=4294967295");
+  assert(lines[25] == "LOOP cycles=4294967295 last_ms=65535 avg_ms=65504 max_ms=65535 interval_s=4294967295 uptime_s=18446744073709551");
   assert(lines[21] == "MEMORY free=4294967295 min=4294967295 largest=4294967295 psram=4294967295");
-  assert(lines.size() == 30 && lines[11].rfind("SD status=", 0) == 0 && lines[12] == "RESET reason=TASK_WDT abnormal=65535" &&
-         lines[15].rfind("SHTC3 ", 0) == 0 && lines[16].rfind("BLE ", 0) == 0 && lines[18].rfind("POWER ", 0) == 0 && lines[19].rfind("RUNTIME ", 0) == 0 && lines[20].rfind("AWAKE ", 0) == 0 && lines[29].size() == 14);
+  assert(lines.size() == 31 && lines[11].rfind("SD status=", 0) == 0 && lines[12] == "RESET reason=TASK_WDT abnormal=65535" &&
+         lines[15].rfind("SHTC3 ", 0) == 0 && lines[16].rfind("BLE ", 0) == 0 && lines[18].rfind("POWER ", 0) == 0 && lines[19].rfind("RUNTIME ", 0) == 0 && lines[20].rfind("AWAKE ", 0) == 0 && lines[30].size() == 14);
   for (size_t i = 0; i < 11; ++i) {
     assert(lines[i].rfind("SENSOR ", 0) == 0 && lines[i].find(" state=") != std::string::npos);
   }
@@ -14214,7 +14220,7 @@ void testBleRejectSaturationAndReset() {
 void testBleRejectStatusLine() {
   StatusFixture f;
   std::vector<std::string> lines = statusLines(f.run());
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[16] == "BLE rejected=0 last=-- woio=0 meter=0 bthome=0 atc=0 thermopro=0 unassigned=0 jumps=0");
   assert(lines[17] == "RECEPTION s1=-- s2=-- s3=-- s4=-- s5=-- s6=-- s7=-- s8=-- s9=-- s10=--");
   assert(lines[18].rfind("POWER ", 0) == 0);
@@ -14224,7 +14230,7 @@ void testBleRejectStatusLine() {
   f.registry.upsert(rejectReading(0xCD), BleFormat::ATC);
   f.registry.upsert(rejectReading(0xEF), BleFormat::THERMOPRO);
   lines = statusLines(f.run());
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[16] == "BLE rejected=4 last=AA:00:00:00:00:EF woio=0 meter=0 bthome=1 atc=2 thermopro=1 unassigned=0 jumps=0");
   assert(lines[18].rfind("POWER ", 0) == 0);
   // The slot lines stay as before.
@@ -14584,7 +14590,7 @@ void testBleRejectStatusWorstCaseLength() {
     f.registry.endScan();
   }
   const std::vector<std::string> lines = statusLines(f.run());
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[16] == "BLE rejected=327675 last=FF:FF:FF:FF:FF:FF woio=65535 meter=65535 bthome=65535 atc=65535 thermopro=65535 unassigned=65535 jumps=65535");
 }
 
@@ -14607,7 +14613,7 @@ void testStatusRuntimeLineValid() {
   f.snap.cycle_tenths = 123;
   f.snap.scan_saved_ms = 0;
   const std::vector<std::string> lines = statusLines(f.run());
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[19] == "RUNTIME h=29 samples=12 cycles=12.3 scan_saved_ms=0");
   // An early scan stop saves awake time and raises the runtime by the same ratio as the diagnostics view.
   f.snap.scan_saved_ms = 4000;
@@ -14666,9 +14672,9 @@ void testStatusRuntimeLineWorstCaseLength() {
   const BatteryRuntime expected = h.estimate(f.snap.battery, f.snap.scan_saved_ms);
   assert(expected.valid && expected.hours == 99u * 24u + 12u);
   const std::vector<std::string> lines = statusLines(f.run());
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[19] == "RUNTIME h=2388 samples=24 cycles=9999.9 scan_saved_ms=4294967295");
-  assert(lines[29].size() == 14);
+  assert(lines[30].size() == 14);
 }
 
 void testStatusRuntimeLinePositionCrcAndNoSideEffect() {
@@ -14686,21 +14692,21 @@ void testStatusRuntimeLinePositionCrcAndNoSideEffect() {
   f.snap.free_psram = 8300000;
   const std::string out = f.run();
   const std::vector<std::string> lines = statusLines(out);
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[18].rfind("POWER ", 0) == 0);
   assert(lines[19].rfind("RUNTIME ", 0) == 0);
   assert(lines[20].rfind("AWAKE ", 0) == 0);
   // MEMORY follows AWAKE.
   assert(lines[21] == "MEMORY free=212345 min=150000 largest=110592 psram=8300000");
   assert(lines[22] == "FRAME crc=-- skips=0");
-  assert(lines[29].rfind("CRC32 ", 0) == 0 && lines[29].size() == 14);
+  assert(lines[30].rfind("CRC32 ", 0) == 0 && lines[30].size() == 14);
   // The CRC-32 covers the RUNTIME line too.
   const size_t crc_at = out.rfind("CRC32 ");
   SerialCrc32 crc;
   crc.update(reinterpret_cast<const uint8_t*>(out.data()), crc_at);
   char expected[24];
   snprintf(expected, sizeof(expected), "CRC32 %08lx", static_cast<unsigned long>(crc.value()));
-  assert(lines[29] == expected);
+  assert(lines[30] == expected);
   assert(out.find("RUNTIME ") < crc_at);
   // The command leaves the history unchanged.
   assert(h.size() == before.size() && h.head() == before.head() && h.last_sample_ms == before.last_sample_ms &&
@@ -14714,16 +14720,16 @@ void testStatusFrameLine() {
   StatusFixture f;
   const std::string empty_out = f.run();
   std::vector<std::string> lines = statusLines(empty_out);
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[21].rfind("MEMORY ", 0) == 0);
   assert(lines[22] == "FRAME crc=-- skips=0");
   assert(lines[24] == "WAKE cause=POWER_ON boots=0 battery_interval_s=0");
-  assert(lines[29].rfind("CRC32 ", 0) == 0);
+  assert(lines[30].rfind("CRC32 ", 0) == 0);
   f.snap.frame.crc = 0x1a2b3c4du;
   f.snap.frame.skips = 12;
   const std::string out = f.run();
   lines = statusLines(out);
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[22] == "FRAME crc=1a2b3c4d skips=12");
   assert(out.find("FRAME ") < out.rfind("CRC32 "));
   f.snap.frame.crc = 0x0000abcdu;
@@ -14734,18 +14740,18 @@ void testStatusFrameLine() {
 void testStatusCheckpointLine() {
   StatusFixture f;
   std::vector<std::string> lines = statusLines(f.run());
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[22].rfind("FRAME ", 0) == 0);
   assert(lines[23] == "CHECKPOINT ok=-- age_s=-- bytes=0");
   assert(lines[24].rfind("WAKE ", 0) == 0);
-  assert(lines[29].rfind("CRC32 ", 0) == 0);
+  assert(lines[30].rfind("CRC32 ", 0) == 0);
 
   f.snap.checkpoint_ok = 1;
   f.snap.checkpoint_ms = f.snap.now_ms - 1800000;
   f.snap.checkpoint_bytes = static_cast<uint32_t>(PowerManager::SERIALIZED_SIZE);
   const std::string ok_out = f.run();
   lines = statusLines(ok_out);
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[23] == "CHECKPOINT ok=1 age_s=1800 bytes=" + std::to_string(PowerManager::SERIALIZED_SIZE));
   assert(ok_out.find("\nFRAME ") < ok_out.find("\nCHECKPOINT ") &&
          ok_out.find("\nCHECKPOINT ") < ok_out.find("\nWAKE "));
@@ -15233,7 +15239,7 @@ void testStateCheckpointAdopt() {
 void testStatusLatchLine() {
   StatusFixture f;
   std::vector<std::string> lines = statusLines(f.run());
-  assert(lines[25] == "LATCH vent=000 dry=000 batlow=000 stale=000 wall=000 window=000 rxlow=000 drift=000 heat=000 stuck=000 cal=000");
+  assert(lines[26] == "LATCH vent=000 dry=000 batlow=000 stale=000 wall=000 window=000 rxlow=000 drift=000 heat=000 stuck=000 cal=000");
   f.snap.ventilate_tiles = 0x002;
   f.snap.dry_tiles = 0x401;
   f.snap.sensor_battery_latch = 0x208;
@@ -15244,10 +15250,10 @@ void testStatusLatchLine() {
   f.snap.drift_tiles = 0x401;
   const std::string out = f.run();
   lines = statusLines(out);
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[24].rfind("WAKE ", 0) == 0);
-  assert(lines[25] == "LATCH vent=002 dry=401 batlow=208 stale=004 wall=403 window=402 rxlow=202 drift=401 heat=000 stuck=000 cal=000");
-  assert(lines[29].rfind("CRC32 ", 0) == 0);
+  assert(lines[26] == "LATCH vent=002 dry=401 batlow=208 stale=004 wall=403 window=402 rxlow=202 drift=401 heat=000 stuck=000 cal=000");
+  assert(lines[30].rfind("CRC32 ", 0) == 0);
   assert(out.find("\nWAKE ") < out.find("\nLATCH ") && out.find("\nLATCH ") < out.rfind("CRC32 "));
   // Slot 10 (bit 9) keeps its BATLOW state.
   StatusFixture g;
@@ -15260,8 +15266,8 @@ void testStatusLatchLine() {
 void testStatusNoiseLine() {
   StatusFixture f;
   std::vector<std::string> lines = statusLines(f.run());
-  assert(lines.size() == 30);
-  assert(lines[26] == "NOISE db=-- band=QUIET peak_db=-- peak_hour=-- events_sum=0");
+  assert(lines.size() == 31);
+  assert(lines[27] == "NOISE db=-- band=QUIET peak_db=-- peak_hour=-- events_sum=0");
   f.snap.noise_history.push(40);
   f.snap.noise_history.push(48);
   f.snap.noise_band = NoiseBand::MODERATE;
@@ -15269,22 +15275,22 @@ void testStatusNoiseLine() {
   f.snap.daily_noise.add(60, 20, 7);
   const std::string out = f.run();
   lines = statusLines(out);
-  assert(lines.size() == 30);
-  assert(lines[25].rfind("LATCH ", 0) == 0);
-  assert(lines[26] == "NOISE db=48 band=MODERATE peak_db=71 peak_hour=19 events_sum=12");
-  assert(lines[29].rfind("CRC32 ", 0) == 0);
+  assert(lines.size() == 31);
+  assert(lines[26].rfind("LATCH ", 0) == 0);
+  assert(lines[27] == "NOISE db=48 band=MODERATE peak_db=71 peak_hour=19 events_sum=12");
+  assert(lines[30].rfind("CRC32 ", 0) == 0);
   assert(out.find("\nLATCH ") < out.find("\nNOISE ") && out.find("\nNOISE ") < out.rfind("CRC32 "));
   // An invalid newest sample shows no level; LOUD has its own text.
   f.snap.noise_history.push(NoiseHistory::INVALID);
   f.snap.noise_band = NoiseBand::LOUD;
   lines = statusLines(f.run());
-  assert(lines[26] == "NOISE db=-- band=LOUD peak_db=71 peak_hour=19 events_sum=12");
+  assert(lines[27] == "NOISE db=-- band=LOUD peak_db=71 peak_hour=19 events_sum=12");
   // Boundary values: peak 0 dB, hour 23 and the saturated event sum.
   StatusFixture g;
   g.snap.daily_noise.add(0, 23, 65535);
   g.snap.daily_noise.add(0, 1, 5);
   lines = statusLines(g.run());
-  assert(lines[26] == "NOISE db=-- band=QUIET peak_db=0 peak_hour=23 events_sum=65535");
+  assert(lines[27] == "NOISE db=-- band=QUIET peak_db=0 peak_hour=23 events_sum=65535");
 }
 
 void testStatusChimeLine() {
@@ -15294,42 +15300,42 @@ void testStatusChimeLine() {
   f.snap.last_chime_ms = f.snap.now_ms - 3600000UL;
   const std::string out = f.run();
   std::vector<std::string> lines = statusLines(out);
-  assert(lines.size() == 30);
-  assert(lines[26].rfind("NOISE ", 0) == 0);
-  assert(lines[27] == "CHIME repeat_h=2 bits=02 last_s=3600 next_s=3600 snooze_s=--");
-  assert(lines[29].rfind("CRC32 ", 0) == 0);
+  assert(lines.size() == 31);
+  assert(lines[27].rfind("NOISE ", 0) == 0);
+  assert(lines[28] == "CHIME repeat_h=2 bits=02 last_s=3600 next_s=3600 snooze_s=--");
+  assert(lines[30].rfind("CRC32 ", 0) == 0);
   assert(out.find("\nNOISE ") < out.find("\nCHIME ") && out.find("\nCHIME ") < out.rfind("CRC32 "));
   // An acknowledged alert never repeats.
   f.snap.alert_ack = 0x02;
-  assert(statusLines(f.run())[27] == "CHIME repeat_h=2 bits=00 last_s=3600 next_s=-- snooze_s=--");
+  assert(statusLines(f.run())[28] == "CHIME repeat_h=2 bits=00 last_s=3600 next_s=-- snooze_s=--");
   // ALERT_CHARGE_FULL never repeats.
   StatusFixture c;
   c.config.chime_repeat_h = 2;
   c.snap.alert_mask = ALERT_CHARGE_FULL;
   c.snap.last_chime_ms = c.snap.now_ms - 60000UL;
-  assert(statusLines(c.run())[27] == "CHIME repeat_h=2 bits=00 last_s=60 next_s=-- snooze_s=--");
+  assert(statusLines(c.run())[28] == "CHIME repeat_h=2 bits=00 last_s=60 next_s=-- snooze_s=--");
   // An overdue reminder shows 0.
   StatusFixture o;
   o.config.chime_repeat_h = 1;
   o.snap.alert_mask = 0x01;
   o.snap.last_chime_ms = o.snap.now_ms - 7200000UL;
-  assert(statusLines(o.run())[27] == "CHIME repeat_h=1 bits=01 last_s=7200 next_s=0 snooze_s=--");
+  assert(statusLines(o.run())[28] == "CHIME repeat_h=1 bits=01 last_s=7200 next_s=0 snooze_s=--");
   // Stamp 0 gives last_s --; repeat_h 0 gives next_s --.
   StatusFixture z;
   z.config.chime_repeat_h = 0;
   z.snap.alert_mask = 0x01;
-  assert(statusLines(z.run())[27] == "CHIME repeat_h=0 bits=01 last_s=-- next_s=-- snooze_s=--");
+  assert(statusLines(z.run())[28] == "CHIME repeat_h=0 bits=01 last_s=-- next_s=-- snooze_s=--");
   z.config.chime_repeat_h = 1;
-  assert(statusLines(z.run())[27].find(" last_s=-- ") != std::string::npos);
+  assert(statusLines(z.run())[28].find(" last_s=-- ") != std::string::npos);
   // Stamp 0 counts from clock zero: next_s uses the elapsed clock while last_s stays --.
   z.snap.now_ms = 7200000UL;
-  assert(statusLines(z.run())[27] == "CHIME repeat_h=1 bits=01 last_s=-- next_s=0 snooze_s=--");
+  assert(statusLines(z.run())[28] == "CHIME repeat_h=1 bits=01 last_s=-- next_s=0 snooze_s=--");
   // A stamp ahead of the clock wraps like AlertEvaluator::repeat: the reminder is due.
   StatusFixture w;
   w.config.chime_repeat_h = 1;
   w.snap.alert_mask = 0x01;
   w.snap.last_chime_ms = w.snap.now_ms + 500;
-  assert(statusLines(w.run())[27] == "CHIME repeat_h=1 bits=01 last_s=4294966 next_s=0 snooze_s=--");
+  assert(statusLines(w.run())[28] == "CHIME repeat_h=1 bits=01 last_s=4294966 next_s=0 snooze_s=--");
 }
 
 void testStatusQuietLine() {
@@ -15338,20 +15344,20 @@ void testStatusQuietLine() {
   f.snap.quiet_active = 1; // 23:30 inside 22..7
   std::string out = f.run();
   std::vector<std::string> lines = statusLines(out);
-  assert(lines.size() == 30);
-  assert(lines[27].rfind("CHIME ", 0) == 0);
-  assert(lines[28] == "QUIET start_h=22 end_h=7 active=1 night_interval_s=900");
-  assert(lines[29].rfind("CRC32 ", 0) == 0);
+  assert(lines.size() == 31);
+  assert(lines[28].rfind("CHIME ", 0) == 0);
+  assert(lines[29] == "QUIET start_h=22 end_h=7 active=1 night_interval_s=900");
+  assert(lines[30].rfind("CRC32 ", 0) == 0);
   assert(out.find("\nCHIME ") < out.find("\nQUIET ") && out.find("\nQUIET ") < out.rfind("CRC32 "));
   f.snap.quiet_active = 0; // 12:00
-  assert(statusLines(f.run())[28] == "QUIET start_h=22 end_h=7 active=0 night_interval_s=900");
+  assert(statusLines(f.run())[29] == "QUIET start_h=22 end_h=7 active=0 night_interval_s=900");
   f.snap.quiet_active = -1; // stopped oscillator
-  assert(statusLines(f.run())[28] == "QUIET start_h=22 end_h=7 active=-- night_interval_s=900");
+  assert(statusLines(f.run())[29] == "QUIET start_h=22 end_h=7 active=-- night_interval_s=900");
   f.config.night_wake_interval_s = 0;
   f.config.quiet_hours_start_hour = 8;
   f.config.quiet_hours_end_hour = 8; // empty window
   f.snap.quiet_active = 0;
-  assert(statusLines(f.run())[28] == "QUIET start_h=8 end_h=8 active=0 night_interval_s=0");
+  assert(statusLines(f.run())[29] == "QUIET start_h=8 end_h=8 active=0 night_interval_s=0");
   // The firmware derives the flag with SerialStatusSnapshot::quietFlag.
   const QuietHoursWindow w = QuietHoursWindow::fromHours(22, 7);
   RtcTime t;
@@ -15373,6 +15379,73 @@ void testStatusQuietLine() {
   assert(SerialStatusSnapshot::quietFlag(true, t, QuietHoursWindow::fromHours(8, 8)) == 0);
 }
 
+void testStatusLoopLine() {
+  // Before the first cycle: counters 0, durations "--", with and without a stats pointer.
+  {
+    StatusFixture f;
+    f.snap.loop_interval_s = 10;
+    const std::vector<std::string> none = statusLines(f.run());
+    assert(none.size() == 31);
+    assert(none[25] == "LOOP cycles=0 last_ms=-- avg_ms=-- max_ms=-- interval_s=10 uptime_s=0");
+    AwakeTimeStats empty;
+    f.snap.loop_stats = &empty;
+    assert(statusLines(f.run())[25] == none[25]);
+  }
+  // After one cycle: the mean takes the first value in 32 ms steps.
+  {
+    StatusFixture f;
+    AwakeTimeStats stats;
+    stats.record(312);
+    f.snap.loop_stats = &stats;
+    f.snap.loop_cycles = 1;
+    f.snap.loop_interval_s = 10;
+    f.snap.uptime_ms = 12345;
+    const std::string out = f.run();
+    const std::vector<std::string> lines = statusLines(out);
+    assert(lines[24].rfind("WAKE ", 0) == 0); // the old line stays
+    assert(lines[25] == "LOOP cycles=1 last_ms=312 avg_ms=320 max_ms=312 interval_s=10 uptime_s=12");
+    assert(out.find("\nWAKE ") < out.find("\nLOOP ") && out.find("\nLOOP ") < out.find("\nLATCH "));
+    assert(lines[30].rfind("CRC32 ", 0) == 0);
+  }
+  // Running mean over 24 cycles: 24 cycles of 100 ms give 96 ms (32 ms steps). Then 24 cycles of 2000 ms
+  // move it by 1/24 of the difference per cycle, so the 100 ms start fades out (hand calculated: 1248 ms).
+  {
+    StatusFixture f;
+    AwakeTimeStats stats;
+    for (int i = 0; i < 24; ++i) stats.record(100);
+    f.snap.loop_stats = &stats;
+    f.snap.loop_cycles = 24;
+    assert(statusLines(f.run())[25].find("last_ms=100 avg_ms=96 max_ms=100 ") != std::string::npos);
+    for (int i = 0; i < 24; ++i) stats.record(2000);
+    f.snap.loop_cycles = 48;
+    const std::string line = statusLines(f.run())[25];
+    assert(stats.samples() == AwakeTimeStats::WINDOW);
+    assert(line == "LOOP cycles=48 last_ms=2000 avg_ms=1248 max_ms=2000 interval_s=0 uptime_s=0");
+  }
+  // A saturated duration stops at 65535 ms; the mean stops at its 11 bit limit.
+  {
+    StatusFixture f;
+    AwakeTimeStats stats;
+    stats.record(4000000000u);
+    f.snap.loop_stats = &stats;
+    f.snap.loop_cycles = 1;
+    assert(statusLines(f.run())[25] == "LOOP cycles=1 last_ms=65535 avg_ms=65504 max_ms=65535 interval_s=0 uptime_s=0");
+  }
+  // Uptime above 49.7 days comes from the 64-bit clock, with the 32-bit now_ms wrapped.
+  {
+    StatusFixture f;
+    f.snap.now_ms = 5000; // wrapped 32-bit clock
+    f.snap.uptime_ms = 4320000000ULL + 5000ULL; // 50 days
+    f.snap.loop_cycles = 0xFFFFFFFFu;
+    f.snap.loop_interval_s = 0xFFFFFFFFu;
+    assert(statusLines(f.run())[25] ==
+           "LOOP cycles=4294967295 last_ms=-- avg_ms=-- max_ms=-- interval_s=4294967295 uptime_s=4320005");
+    f.snap.uptime_ms = 0xFFFFFFFFFFFFFFFFULL;
+    assert(statusLines(f.run())[25] ==
+           "LOOP cycles=4294967295 last_ms=-- avg_ms=-- max_ms=-- interval_s=4294967295 uptime_s=18446744073709551");
+  }
+}
+
 void testStatusWakeLine() {
   StatusFixture f;
   f.snap.wake_cause = WakeupCause::TIMER;
@@ -15380,10 +15453,10 @@ void testStatusWakeLine() {
   f.snap.battery_interval_s = 600;
   const std::string out = f.run();
   const std::vector<std::string> lines = statusLines(out);
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[22].rfind("FRAME ", 0) == 0);
   assert(lines[24] == "WAKE cause=TIMER boots=1234 battery_interval_s=600");
-  assert(lines[29].rfind("CRC32 ", 0) == 0);
+  assert(lines[30].rfind("CRC32 ", 0) == 0);
   assert(out.find("\nFRAME ") < out.find("\nWAKE ") && out.find("\nWAKE ") < out.rfind("CRC32 "));
   assert(std::string(WakeupCauseCodec::text(WakeupCause::POWER_ON)) == "POWER_ON");
   assert(std::string(WakeupCauseCodec::text(WakeupCause::TIMER)) == "TIMER");
@@ -15687,7 +15760,7 @@ void testShtc3StatusLine() {
   f.snap.shtc3.run = 4;
   f.snap.shtc3.retried = 7;
   const std::vector<std::string> lines = statusLines(f.run());
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[12].rfind("RESET ", 0) == 0);
   assert(lines[15] == "SHTC3 nack=1 short=22 crc=65535 run=4 retried=7 usb_offset=0.0"); // fixture runs on USB power
   assert(lines[18].rfind("POWER ", 0) == 0);
@@ -15819,10 +15892,10 @@ void testAwakeStatsRuntimeEstimate() {
 void testAwakeStatsStatusLine() {
   StatusFixture f;
   std::vector<std::string> lines = statusLines(f.run());
-  assert(lines.size() == 30);
+  assert(lines.size() == 31);
   assert(lines[19].rfind("RUNTIME ", 0) == 0);
   assert(lines[20] == "AWAKE last_ms=-- avg_ms=-- max_ms=-- samples=0");
-  assert(lines[29].rfind("CRC32 ", 0) == 0);
+  assert(lines[30].rfind("CRC32 ", 0) == 0);
   AwakeTimeStats a;
   a.record(6400);
   a.record(3200);
@@ -15836,7 +15909,7 @@ void testAwakeStatsStatusLine() {
   crc.update(reinterpret_cast<const uint8_t*>(out.data()), crc_at);
   char expected[24];
   snprintf(expected, sizeof(expected), "CRC32 %08lx", static_cast<unsigned long>(crc.value()));
-  assert(lines[29] == expected && out.find("AWAKE ") < crc_at && out.find("RUNTIME ") < out.find("AWAKE "));
+  assert(lines[30] == expected && out.find("AWAKE ") < crc_at && out.find("RUNTIME ") < out.find("AWAKE "));
   // The widest values fit the line.
   AwakeTimeStats wide;
   for (int i = 0; i < 30; ++i) wide.record(65535);
@@ -25605,7 +25678,7 @@ void testSdCardStatus() {
     f.snap.sd_status = n.status;
     f.snap.sd_status_ms = f.snap.now_ms - 125000;
     const std::vector<std::string> lines = statusLines(f.run());
-    assert(lines.size() == 30);
+    assert(lines.size() == 31);
     assert(lines[11] == std::string("SD status=") + n.name + " age=125 free_mb=--");
     f.snap.sd_free_mb = 14820;
     assert(statusLines(f.run())[11] == std::string("SD status=") + n.name + " age=125 free_mb=14820");
@@ -27045,13 +27118,13 @@ void testHeatLatch() {
   // STATUS: the LATCH line ends with heat=<3 hex digits>
   StatusFixture f;
   std::vector<std::string> lines = statusLines(f.run());
-  assert(lines[25].find(" drift=000 heat=000 stuck=000 cal=000") == lines[25].size() - 37);
+  assert(lines[26].find(" drift=000 heat=000 stuck=000 cal=000") == lines[26].size() - 37);
   f.snap.heat_tiles = 0x405;
   lines = statusLines(f.run());
-  assert(lines[25].rfind("LATCH ", 0) == 0 && lines[25].find(" drift=000 heat=405 stuck=000 cal=000") == lines[25].size() - 37);
+  assert(lines[26].rfind("LATCH ", 0) == 0 && lines[26].find(" drift=000 heat=405 stuck=000 cal=000") == lines[26].size() - 37);
   f.snap.heat_tiles = 0xFFFF; // only the 11 tile bits show
   lines = statusLines(f.run());
-  assert(lines[25].find(" heat=7ff stuck=000 cal=000") == lines[25].size() - 27);
+  assert(lines[26].find(" heat=7ff stuck=000 cal=000") == lines[26].size() - 27);
 }
 
 void testWindowLatchRtcRoundTrip() {
@@ -28209,13 +28282,13 @@ void testStuckLatch() {
   // STATUS: the LATCH line ends with stuck=<3 hex digits>
   StatusFixture f;
   std::vector<std::string> lines = statusLines(f.run());
-  assert(lines[25].find(" heat=000 stuck=000 cal=000") == lines[25].size() - 27);
+  assert(lines[26].find(" heat=000 stuck=000 cal=000") == lines[26].size() - 27);
   f.snap.stuck_tiles = 0x405;
   lines = statusLines(f.run());
-  assert(lines[25].find(" heat=000 stuck=405 cal=000") == lines[25].size() - 27);
+  assert(lines[26].find(" heat=000 stuck=405 cal=000") == lines[26].size() - 27);
   f.snap.stuck_tiles = 0xFFFF; // only the 11 tile bits show
   lines = statusLines(f.run());
-  assert(lines[25].find(" stuck=7ff cal=000") == lines[25].size() - 18);
+  assert(lines[26].find(" stuck=7ff cal=000") == lines[26].size() - 18);
 }
 
 // --- Calibration due badge (CalibrationAge::dueMask, PersistentState::calib_due, A badge, STATUS cal=) ---
@@ -28353,13 +28426,13 @@ void testCalibDueBadge() {
   // STATUS: the LATCH line ends with cal=<3 hex digits>
   StatusFixture f;
   std::vector<std::string> lines = statusLines(f.run());
-  assert(lines[25].find(" stuck=000 cal=000") == lines[25].size() - 18);
+  assert(lines[26].find(" stuck=000 cal=000") == lines[26].size() - 18);
   f.snap.calib_due = 0x405;
   lines = statusLines(f.run());
-  assert(lines[25].find(" stuck=000 cal=405") == lines[25].size() - 18);
+  assert(lines[26].find(" stuck=000 cal=405") == lines[26].size() - 18);
   f.snap.calib_due = 0xFFFF; // only the 11 tile bits show
   lines = statusLines(f.run());
-  assert(lines[25].find(" cal=7ff") == lines[25].size() - 8);
+  assert(lines[26].find(" cal=7ff") == lines[26].size() - 8);
 }
 
 void testStuckBadge() {
@@ -30602,12 +30675,12 @@ void testStatusChimeSnoozeLine() {
   f.config.chime_repeat_h = 2;
   f.snap.alert_mask = 0x02;
   f.snap.last_chime_ms = f.snap.now_ms - 3600000UL;
-  assert(statusLines(f.run())[27] == "CHIME repeat_h=2 bits=02 last_s=3600 next_s=3600 snooze_s=--");
+  assert(statusLines(f.run())[28] == "CHIME repeat_h=2 bits=02 last_s=3600 next_s=3600 snooze_s=--");
   f.snap.snooze.start(f.snap.now_ms - 60000UL, 60); // 1 minute in, 59 minutes left
-  assert(statusLines(f.run())[27] == "CHIME repeat_h=2 bits=02 last_s=3600 next_s=3600 snooze_s=3540");
-  assert(statusLines(f.run()).size() == 30);
+  assert(statusLines(f.run())[28] == "CHIME repeat_h=2 bits=02 last_s=3600 next_s=3600 snooze_s=3540");
+  assert(statusLines(f.run()).size() == 31);
   f.snap.snooze.start(f.snap.now_ms - 61 * 60000UL, 60); // finished
-  assert(statusLines(f.run())[27].find("snooze_s=--") != std::string::npos);
+  assert(statusLines(f.run())[28].find("snooze_s=--") != std::string::npos);
 }
 
 void testSnoozeRtcRoundTrip() {
@@ -34617,13 +34690,39 @@ void testLoopWatchdogFeedAndExpiry() {
   assert(bad.feedCount(static_cast<FeedPoint>(200)) == 0);
 }
 
+void testStatusLoopLineInSketchAndSample() {
+  // The sketch measures each cycle with the monotonic 64-bit clock and fills the snapshot.
+  const std::string sketch = stripCommentsAndLiterals(readRepoFile("rlcd_panel/rlcd_panel.ino"));
+  const std::string wrap = sketchFunctionBody(sketch, "void runPeriodicCycle(bool initial_boot)");
+  assert(countOccurrences(wrap, "uptimeMs64()") == 2);
+  assert(wrap.find("uptimeMs64()") < wrap.find("runPeriodicCycleBody(initial_boot)"));
+  assert(wrap.find("runPeriodicCycleBody(initial_boot)") < wrap.rfind("uptimeMs64()"));
+  assert(wrap.rfind("uptimeMs64()") < wrap.find("g_loop_stats.record("));
+  assert(wrap.find("uptimeMs64() - start_ms") != std::string::npos); // end minus start, not the reverse
+  assert(wrap.find("++g_loop_cycles") != std::string::npos && wrap.find("g_loop_cycles < 0xFFFFFFFFu") != std::string::npos);
+  assert(sketchFunctionBody(sketch, "void loop()").find("runPeriodicCycle(false)") != std::string::npos);
+  assert(sketchFunctionBody(sketch, "void setup()").find("runPeriodicCycle(true)") != std::string::npos);
+  // The monotonic clock ignores settimeofday() of the NTP sync.
+  assert(sketchFunctionBody(sketch, "uint64_t uptimeMs64()").find("esp_timer_get_time()") != std::string::npos);
+  // The STATUS snapshot gets all four fields in the console dispatcher.
+  const std::string dispatcher = sketch.substr(sketch.find("struct ConsoleDispatcher"));
+  const size_t status_at = dispatcher.find("snap.loop_stats = &g_loop_stats");
+  assert(status_at != std::string::npos);
+  assert(dispatcher.find("snap.loop_cycles = g_loop_cycles", status_at) != std::string::npos);
+  assert(dispatcher.find("snap.loop_interval_s = g_power_config.sleep_interval_s", status_at) != std::string::npos);
+  assert(dispatcher.find("snap.uptime_ms = uptimeMs64()", status_at) != std::string::npos);
+  // The status sample holds the line after WAKE.
+  const std::string sample = readRepoFile("tests/fixtures/status_reply_sample.txt");
+  assert(sample.find("\nWAKE cause=TIMER boots=1234 battery_interval_s=600\nLOOP cycles=42 last_ms=312 avg_ms=320 max_ms=1504 interval_s=10 uptime_s=3600\nLATCH ") != std::string::npos);
+}
+
 void testLoopWatchdogFeedPointsInSketch() {
   // The sketch feeds the watchdog in each long step, at the right place. Comments and literals do not count.
   const std::string sketch = stripCommentsAndLiterals(readRepoFile("rlcd_panel/rlcd_panel.ino"));
   const std::string feed = "feedWatchdog(FeedPoint::";
   const size_t npos = std::string::npos;
   assert(sketchFunctionBody(sketch, "void loop()").find(feed + "LOOP_PASS") != npos);
-  const std::string cycle = sketchFunctionBody(sketch, "void runPeriodicCycle(bool initial_boot)");
+  const std::string cycle = sketchFunctionBody(sketch, "void runPeriodicCycleBody(bool initial_boot)");
   assert(cycle.find(feed + "CYCLE_START") != npos);
   assert(cycle.find(feed + "CYCLE_START") < cycle.find("scanOnce("));
   assert(countOccurrences(cycle, feed + "SENSORS") == 2);
@@ -35333,6 +35432,8 @@ testStateCheckpointAdopt();
 testStatusChimeLine();
 testStatusQuietLine();
 testStatusWakeLine();
+testStatusLoopLine();
+testStatusLoopLineInSketchAndSample();
 testStatusLatchLine();
 testStatusNoiseLine();
 testWakeBatteryInterval();

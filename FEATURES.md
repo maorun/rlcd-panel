@@ -5138,3 +5138,11 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - The `CONFIG` reply and `scripts/check-config.sh` send one line `WARN key=<key> reason=NO_EFFECT` for each such key. The exit code of the script stays 0. The RTC layout and `STATE_VERSION` do not change.
 - The template marks the three comments with `No effect.`; the file has 8156 bytes.
 - Tests: host tests for the default (no warning) and another value (one `WARN` line) of each key, the rule order, the CRC32 of the `CONFIG` reply and `tests/test_scripts.sh`.
+
+## Loop cycle line in STATUS
+- `STATUS` shows `LOOP cycles=<N> last_ms=<N|--> avg_ms=<N|--> max_ms=<N|--> interval_s=<N> uptime_s=<N>` after `WAKE` and before `LATCH`. The `WAKE` and `AWAKE` lines stay for the app parsers.
+- `runPeriodicCycle` is now a wrapper. It measures `runPeriodicCycleBody` with `uptimeMs64()` (`esp_timer`, monotonic, not changed by an NTP `settimeofday`) and records the duration in `g_loop_stats` (an `AwakeTimeStats`: last, maximum, running mean over 24 cycles in 32 ms steps, each value saturates at 65535 ms). `g_loop_cycles` counts the calls and saturates at 4294967295.
+- `interval_s` is `PowerConfig::sleep_interval_s` (the `scan_interval_s` key on USB power). `uptime_s` is the 64-bit `uptimeMs64()` time since the boot, so it does not wrap after 49.7 days. All three durations show `--` before the first cycle.
+- The diagnostics view still uses `PowerPlatform::clockMs64()` (`gettimeofday`) for its uptime. A `TIME SET` or an NTP sync moves that value, so it can differ from `uptime_s`.
+- RAM only: no RTC layout change, `STATE_VERSION` does not change. `SerialStatusSnapshot` has the new fields `loop_stats`, `loop_cycles`, `loop_interval_s` and `uptime_ms`. The `STATUS` line count is now 31.
+- Tests: `testStatusLoopLine` (before the first cycle, after one cycle, mean over 24 cycles, saturated duration, uptime above 49.7 days), `testStatusLoopLineInSketchAndSample`.

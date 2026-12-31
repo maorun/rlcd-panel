@@ -23,13 +23,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: (Score 28–33)
 
-- [ ] Loop cycle line in STATUS
-  Area: feature, firmware, console, diagnostics
-  Location: rlcd_panel/serial_console.h (`SerialStatusSnapshot`), rlcd_panel/battery_monitor.h (`AwakeTimeStats`), rlcd_panel/rlcd_panel.ino (`runPeriodicCycle`), tests/test_firmware_logic.cpp, tests/fixtures/status_reply_sample.txt
-  Goal: The `WAKE` and `AWAKE` lines describe deep sleep wake cycles. On the USB-only firmware `cause` is always `POWER_ON`, and `AwakeTimeStats` gets no sample. Measure the duration of each `runPeriodicCycle` call. Add the line `LOOP cycles=<N> last_ms=<N|--> avg_ms=<N|--> max_ms=<N|--> interval_s=<N> uptime_s=<N>` after `WAKE`. Use the 64-bit clock for `uptime_s`. Keep the old lines for the app parsers.
-  Test: Add host tests for the line before the first cycle, after one cycle, the running mean over 24 cycles, a saturated duration and an uptime above 49.7 days. Run the host unit tests and `arduino-cli compile rlcd_panel`.
-  Rank: Score 32/40 (Use 4, Setup 9, Harmony 9, Safety 10, Effort S)
-
 - [ ] Telemetry advertising between the scans
   Area: feature, firmware, wearos, android
   Location: rlcd_panel/rlcd_panel.ino (`broadcastTelemetry`, `loop`), rlcd_panel/ble_telemetry.h (`BleTelemetryCodec::advertiseMs`), rlcd_panel/power_manager.h (`consoleListenGrace`), tests/test_firmware_logic.cpp
