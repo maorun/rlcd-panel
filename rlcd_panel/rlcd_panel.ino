@@ -11,6 +11,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/portmacro.h>
 #include <esp_mac.h>
+#include <esp_task_wdt.h>
 
 #include "audio_alert.h"
 #include "audio_loopback.h"
@@ -22,6 +23,7 @@
 #include "dashboard_view.h"
 #include "device_config.h"
 #include "es7210_mic.h"
+#include "loop_watchdog.h"
 #include "firmware_version.h"
 #include "ntp_sync.h"
 #include "pcf85063_rtc.h"
@@ -43,9 +45,40 @@ using namespace rlcd_panel;
 
 namespace {
 
+LoopWatchdog g_loop_watchdog; // timeout and feed bookkeeping of the loop task watchdog (loop_watchdog.h)
+
+// Resets the ESP-IDF task watchdog of the loop task. Call it between the long steps and inside their wait loops.
+void feedWatchdog(FeedPoint point) {
+  esp_task_wdt_reset();
+  g_loop_watchdog.feed(point, millis());
+}
+
+// Subscribes the loop task to the task watchdog with LoopWatchdog::TIMEOUT_S. A timeout panics the chip, so the next
+// boot shows RESET reason=TASK_WDT (abnormal). Only the loop task is watched: idle_core_mask 0 drops the watch of the
+// idle tasks, because a busy BLE or Wi-Fi stack can starve them without a hang of the loop.
+void startLoopWatchdog() {
+  esp_task_wdt_config_t config = {};
+  config.timeout_ms = LoopWatchdog::TIMEOUT_MS;
+  config.idle_core_mask = 0;
+  config.trigger_panic = true;
+  esp_err_t err = esp_task_wdt_reconfigure(&config);
+  if (err == ESP_ERR_INVALID_STATE) {
+    err = esp_task_wdt_init(&config); // the watchdog was not initialised yet
+  }
+  if (err != ESP_OK) {
+    Serial.printf("Task watchdog config failed: %d\n", static_cast<int>(err));
+  }
+  err = esp_task_wdt_add(nullptr);
+  if (err != ESP_OK && err != ESP_ERR_INVALID_ARG) { // INVALID_ARG: the task is already subscribed
+    Serial.printf("Task watchdog add failed: %d\n", static_cast<int>(err));
+  }
+  feedWatchdog(FeedPoint::LOOP_PASS);
+}
+
 // Writes console replies to the USB serial port.
 struct SerialSink {
   size_t write(const uint8_t* data, size_t len) {
+    feedWatchdog(FeedPoint::CONSOLE_OUTPUT); // a long DUMP at 115200 baud runs for minutes
     return Serial.write(data, len);
   }
 };
@@ -381,7 +414,9 @@ bool syncNtpTime(bool key_wakeup) {
       NtpDecision::ATTEMPT) {
     return false;
   }
+  feedWatchdog(FeedPoint::NTP_SYNC);
   const NtpResult result = NtpClient::sync(g_rtc, RLCD_WIFI_SSID, RLCD_WIFI_PASSWORD, tz, g_state.rtc_drift);
+  feedWatchdog(FeedPoint::NTP_SYNC);
   NtpSchedule::record(g_state.ntp, nowMs(), result == NtpResult::OK);
   if (result == NtpResult::OK) {
     updateRtc(); // the event takes the new time
@@ -399,8 +434,10 @@ void measureNoiseOnce() {
     return;
   }
   g_noise_attempted = true;
+  feedWatchdog(FeedPoint::NOISE_WINDOW);
   Es7210Hal hal;
   g_noise = NoiseSampler::measure(hal, g_state.noise_band, NoiseSampler::WINDOW_MS, activeMicCal());
+  feedWatchdog(FeedPoint::NOISE_WINDOW);
   if (g_noise.valid) {
     g_state.noise_band = g_noise.band;
     Serial.printf("Noise window: %u loud events\n", static_cast<unsigned>(g_noise.events));
@@ -572,8 +609,10 @@ void captureSpectrumAndRedraw(bool capture, bool force = false) {
     return;
   }
   g_spectrum_attempted = true;
+  feedWatchdog(FeedPoint::NOISE_WINDOW);
   Es7210Hal hal;
   g_spectrum = SpectrumCapture::measure(hal, g_spectrum_analyzer);
+  feedWatchdog(FeedPoint::NOISE_WINDOW);
   if (!g_spectrum.valid) {
     Serial.println("Spectrum capture failed");
   }
@@ -593,9 +632,11 @@ void calibrateMicrophone() {
   g_mic_cal_failed = false;
   g_mic_cal_busy = true;
   renderDashboard(); // shows "MIC CAL: MEASURING"
+  feedWatchdog(FeedPoint::NOISE_WINDOW);
   Es7210Hal hal;
   const NoiseReading floor = NoiseSampler::measure(
       hal, NoiseBand::QUIET, MicCalibration::CALIBRATION_WINDOW_MS, MicCalibration{});
+  feedWatchdog(FeedPoint::NOISE_WINDOW);
   g_mic_cal_busy = false;
   if (applyCalibrationWindow(floor, g_mic_cal, g_noise, g_state.noise_band, MicCalibrationStore::save)) {
     g_noise_attempted = true;
@@ -673,6 +714,7 @@ void scanOnce(bool full_scan) {
   const uint32_t started = millis();
   while (g_scan_running && millis() - started < duration_s * 1000 + SCAN_WATCHDOG_MARGIN_MS) {
     delay(10);
+    feedWatchdog(FeedPoint::SCAN);
     portENTER_CRITICAL(&g_registry_mux);
     const bool stop = g_scan_completion.canStop(g_state.registry, millis() - started);
     portEXIT_CRITICAL(&g_registry_mux);
@@ -867,6 +909,7 @@ public:
   // False when no central is connected. The stack gives no per-notification result: a drop inside
   // the stack shows only in the CRC32 line, which the central checks.
   bool notify(const uint8_t* data, size_t len) {
+    feedWatchdog(FeedPoint::CONSOLE_OUTPUT); // a long reply over BLE keeps the watchdog alive; serve() runs in the loop task only
     if (tx_ == nullptr || !bridge_.connected()) {
       return false;
     }
@@ -957,6 +1000,7 @@ bool scanForSeconds(ScanCollector& collector, uint32_t scan_s) {
   const uint32_t begin = millis();
   while (g_scan_running && millis() - begin < scan_s * 1000 + SCAN_WATCHDOG_MARGIN_MS) {
     delay(10);
+    feedWatchdog(FeedPoint::CONSOLE_SCAN);
   }
   if (g_scan_running) {
     g_ble_scan->stop();
@@ -1491,6 +1535,7 @@ void applySdConfig(const RtcTime& at, const char* text, size_t len) {
 
 // Runs one BLE scan, sensor refresh, render, chime, telemetry broadcast, SD log, and NTP sync cycle.
 void runPeriodicCycle(bool initial_boot) {
+  feedWatchdog(FeedPoint::CYCLE_START);
   g_ble_console.stop(); // BLE scan and telemetry broadcast re-init the BLE stack
   if (g_state.snooze.expired(nowMs())) {
     g_state.snooze.clear(); // prevent 32-bit clock wrap from reviving an expired snooze
@@ -1510,6 +1555,7 @@ void runPeriodicCycle(bool initial_boot) {
       WakeupCause::POWER_ON, g_state.battery, g_state.registry, nowMs(), g_state.history.sampleDue(nowMs()),
       config().staleTimeoutMs()));
   BLEDevice::deinit(false);
+  feedWatchdog(FeedPoint::SENSORS);
   portENTER_CRITICAL(&g_registry_mux);
   g_state.reception.recordScan(g_state.registry, packets_before);
   for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
@@ -1527,8 +1573,11 @@ void runPeriodicCycle(bool initial_boot) {
   chimeOnAlerts();
   chimeOnSensorBattery();
   chimeRepeat();
+  feedWatchdog(FeedPoint::SENSORS);
   broadcastTelemetry();
+  feedWatchdog(FeedPoint::LOG_WRITE);
   logToSdCard(); // after the render: the display shows fresh data even if the card is slow
+  feedWatchdog(FeedPoint::LOG_WRITE);
   if (syncNtpTime(false)) {
     renderDashboard();
   }
@@ -1807,12 +1856,14 @@ struct ConsoleDispatcher {
       Runner::selfTest(
           g_console_storage, sink, over_ble, effectiveMuted(), quietHours().isActive(g_rtc_time),
           [&]() {
+            feedWatchdog(FeedPoint::SELFTEST);
             Shtc3Health health; // local copy: the RTC counters stay as they are
             Shtc3Reading reading;
             const Shtc3Result result = readOnboardShtc3(reading, g_state.battery.usb_powered, health);
             return SelfTestChecks::shtc3(result, health.retried > 0);
           },
           [&]() {
+            feedWatchdog(FeedPoint::SELFTEST);
             if (!g_rtc.present()) {
               g_rtc.begin(Wire); // retry a failed boot probe, like updateRtc()
             }
@@ -1824,10 +1875,12 @@ struct ConsoleDispatcher {
             return SelfTestOutcome::of(SelfTestOutcome::Status::SKIP, "USB_ONLY");
           },
           []() {
+            feedWatchdog(FeedPoint::SELFTEST);
             Es7210Hal hal;
             return SelfTestChecks::microphoneWindow(hal); // powers the ADC and the bus down on each path
           },
           []() {
+            feedWatchdog(FeedPoint::SELFTEST);
             ScanCollector collector;
             return SelfTestChecks::bleScan(scanForSeconds(collector, 1));
           },
@@ -1858,8 +1911,10 @@ struct ConsoleDispatcher {
       g_ble_console.stop(); // the radio is Wi-Fi only inside the call
       Runner::ntpSync(sink, g_state.ntp, NtpSchedule::hasCredentials(RLCD_WIFI_SSID, RLCD_WIFI_PASSWORD),
                       &g_state.events, &ntp_now, [&]() {
+                        feedWatchdog(FeedPoint::NTP_SYNC);
                         const NtpResult ntp_result =
                             NtpClient::sync(g_rtc, RLCD_WIFI_SSID, RLCD_WIFI_PASSWORD, ntp_tz, g_state.rtc_drift);
+                        feedWatchdog(FeedPoint::NTP_SYNC);
                         if (ntp_result == NtpResult::OK) {
                           updateRtc(); // the event and the header clock take the new time
                           ntp_now = g_rtc_time;
@@ -2001,6 +2056,7 @@ constexpr ConsoleDispatcher g_run_console{};
 void setup() {
   Serial.begin(115200);
   Serial.setTxTimeoutMs(1000); // a slow host reader must not shorten a DUMP frame
+  startLoopWatchdog(); // first: a hung card or I2C bus in the boot steps resets the chip too
 
   pinMode(PIN_BTN_KEY, INPUT_PULLUP);
   pinMode(PIN_BTN_BOOT, INPUT_PULLUP);
@@ -2036,6 +2092,7 @@ void setup() {
 }
 
 void loop() {
+  feedWatchdog(FeedPoint::LOOP_PASS);
   const uint8_t ble_level =
       PowerManager::bleConsoleAllowed(g_state.battery, config().ble_console) ? config().ble_console : 0;
   g_ble_console.setLevel(ble_level);

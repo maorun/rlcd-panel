@@ -28,6 +28,7 @@
 #include "../rlcd_panel/device_config.h"
 #include "../rlcd_panel/es7210_mic.h"
 #include "../rlcd_panel/firmware_version.h"
+#include "../rlcd_panel/loop_watchdog.h"
 #include "../rlcd_panel/ntp_sync.h"
 #include "../rlcd_panel/pcf85063_rtc.h"
 #include "../rlcd_panel/power_manager.h"
@@ -34266,6 +34267,193 @@ void testScanDue() {
   printf("testScanDue passed\n");
 }
 
+namespace {
+// Removes comments and the content of string and char literals, so braces and names in text do not count.
+std::string stripCommentsAndLiterals(const std::string& in) {
+  std::string out;
+  for (size_t i = 0; i < in.size(); ++i) {
+    if (in.compare(i, 2, "//") == 0) {
+      while (i < in.size() && in[i] != '\n') {
+        ++i;
+      }
+      out += '\n';
+    } else if (in.compare(i, 2, "/*") == 0) {
+      const size_t end = in.find("*/", i + 2);
+      i = end == std::string::npos ? in.size() : end + 1;
+    } else if (in[i] == '"' || in[i] == '\'') {
+      const char quote = in[i];
+      out += quote;
+      for (++i; i < in.size() && in[i] != quote; ++i) {
+        if (in[i] == '\\') {
+          ++i;
+        }
+      }
+      out += quote;
+    } else {
+      out += in[i];
+    }
+  }
+  return out;
+}
+
+// Body of the first function of the stripped sketch whose header starts with `signature` (brace matching).
+std::string sketchFunctionBody(const std::string& sketch, const std::string& signature) {
+  const size_t start = sketch.find(signature);
+  assert(start != std::string::npos);
+  const size_t open = sketch.find('{', start);
+  assert(open != std::string::npos);
+  assert(sketch.find(';', start) > open); // a definition, not a prototype or a call
+  int depth = 0;
+  for (size_t i = open; i < sketch.size(); ++i) {
+    if (sketch[i] == '{') {
+      ++depth;
+    } else if (sketch[i] == '}' && --depth == 0) {
+      return sketch.substr(open, i - open + 1);
+    }
+  }
+  assert(false);
+  return std::string();
+}
+
+size_t countOccurrences(const std::string& text, const std::string& needle) {
+  size_t count = 0;
+  for (size_t pos = text.find(needle); pos != std::string::npos; pos = text.find(needle, pos + needle.size())) {
+    ++count;
+  }
+  return count;
+}
+} // namespace
+
+void testLoopWatchdogTimeout() {
+  // The timeout is 60 s and the two constants agree.
+  static_assert(LoopWatchdog::TIMEOUT_S == 60, "loop watchdog timeout");
+  static_assert(LoopWatchdog::TIMEOUT_MS == 60000u, "loop watchdog timeout in ms");
+  assert(LoopWatchdog::stepFits(59999));
+  assert(!LoopWatchdog::stepFits(60000));
+  // The longest known steps stay below the timeout: NTP SYNC (about 14 s), the wake cycle scan, the noise window.
+  assert(LoopWatchdog::stepFits(14000));
+  assert(LoopWatchdog::stepFits(NoiseSampler::WINDOW_MS));
+}
+
+void testLoopWatchdogFeedAndExpiry() {
+  LoopWatchdog dog;
+  assert(!dog.fed());
+  dog.feed(FeedPoint::LOOP_PASS, 1000);
+  assert(dog.fed());
+  assert(dog.feedCount(FeedPoint::LOOP_PASS) == 1);
+  assert(dog.feedCount(FeedPoint::NTP_SYNC) == 0);
+  assert(!dog.expired(1000));
+  assert(!dog.expired(1000 + LoopWatchdog::TIMEOUT_MS - 1));
+  assert(dog.expired(1000 + LoopWatchdog::TIMEOUT_MS));
+  // A step longer than the timeout without a feed inside expires; a feed in the middle keeps it alive.
+  LoopWatchdog hung;
+  hung.feed(FeedPoint::CYCLE_START, 5000);
+  assert(hung.expired(5000 + 61000));
+  LoopWatchdog alive;
+  alive.feed(FeedPoint::CYCLE_START, 5000);
+  alive.feed(FeedPoint::SCAN, 5000 + 40000);
+  assert(!alive.expired(5000 + 61000));
+  assert(alive.expired(5000 + 40000 + LoopWatchdog::TIMEOUT_MS));
+  // The unsigned difference rule holds across the 32-bit clock wrap.
+  LoopWatchdog wrap;
+  wrap.feed(FeedPoint::LOOP_PASS, 0xFFFFFF00u);
+  assert(!wrap.expired(0x00000100u));
+  assert(wrap.expired(0xFFFFFF00u + LoopWatchdog::TIMEOUT_MS));
+  // A feed point out of range changes nothing.
+  LoopWatchdog bad;
+  bad.feed(static_cast<FeedPoint>(200), 10);
+  assert(!bad.fed());
+  assert(bad.feedCount(static_cast<FeedPoint>(200)) == 0);
+}
+
+void testLoopWatchdogFeedPointsInSketch() {
+  // The sketch feeds the watchdog in each long step, at the right place. Comments and literals do not count.
+  const std::string sketch = stripCommentsAndLiterals(readRepoFile("rlcd_panel/rlcd_panel.ino"));
+  const std::string feed = "feedWatchdog(FeedPoint::";
+  const size_t npos = std::string::npos;
+  assert(sketchFunctionBody(sketch, "void loop()").find(feed + "LOOP_PASS") != npos);
+  const std::string cycle = sketchFunctionBody(sketch, "void runPeriodicCycle(bool initial_boot)");
+  assert(cycle.find(feed + "CYCLE_START") != npos);
+  assert(cycle.find(feed + "CYCLE_START") < cycle.find("scanOnce("));
+  assert(countOccurrences(cycle, feed + "SENSORS") == 2);
+  assert(cycle.find(feed + "SENSORS") > cycle.find("scanOnce("));
+  assert(cycle.find(feed + "SENSORS") < cycle.find("refreshSensors()"));
+  assert(cycle.rfind(feed + "SENSORS") > cycle.find("chimeRepeat()"));
+  assert(cycle.rfind(feed + "SENSORS") < cycle.find("broadcastTelemetry()"));
+  // The SD write is fed before and after.
+  assert(countOccurrences(cycle, feed + "LOG_WRITE") == 2);
+  assert(cycle.find(feed + "LOG_WRITE") < cycle.find("logToSdCard()"));
+  assert(cycle.rfind(feed + "LOG_WRITE") > cycle.find("logToSdCard()"));
+  // The scan wait loops feed inside the loop body.
+  const std::string scan = sketchFunctionBody(sketch, "void scanOnce(bool full_scan)");
+  assert(scan.find(feed + "SCAN") > scan.find("while (g_scan_running"));
+  assert(scan.find(feed + "SCAN") < scan.find("g_scan_completion.canStop"));
+  const std::string console_scan = sketchFunctionBody(sketch, "bool scanForSeconds(");
+  assert(console_scan.find(feed + "CONSOLE_SCAN") > console_scan.find("while (g_scan_running"));
+  // The feed sits inside the loop body: after the loop head and before the stop of a hung scan after the loop.
+  assert(console_scan.find(feed + "CONSOLE_SCAN") < console_scan.find("if (g_scan_running)"));
+  assert(countOccurrences(console_scan, feed + "CONSOLE_SCAN") == 1);
+  // The noise window, the calibration window and the spectrum capture feed before and after the measurement.
+  const std::string noise = sketchFunctionBody(sketch, "void measureNoiseOnce()");
+  assert(countOccurrences(noise, feed + "NOISE_WINDOW") == 2);
+  assert(noise.find(feed + "NOISE_WINDOW") < noise.find("NoiseSampler::measure("));
+  assert(noise.rfind(feed + "NOISE_WINDOW") > noise.find("NoiseSampler::measure("));
+  assert(countOccurrences(sketchFunctionBody(sketch, "void calibrateMicrophone()"), feed + "NOISE_WINDOW") == 2);
+  assert(countOccurrences(sketchFunctionBody(sketch, "void captureSpectrumAndRedraw("), feed + "NOISE_WINDOW") == 2);
+  // NTP SYNC: the wake cycle sync and the console command feed before and after the Wi-Fi call.
+  const std::string ntp = sketchFunctionBody(sketch, "bool syncNtpTime(");
+  assert(countOccurrences(ntp, feed + "NTP_SYNC") == 2);
+  assert(ntp.find(feed + "NTP_SYNC") < ntp.find("NtpClient::sync("));
+  assert(ntp.rfind(feed + "NTP_SYNC") > ntp.find("NtpClient::sync("));
+  assert(countOccurrences(sketch, feed + "NTP_SYNC") == 4);
+  // SELFTEST feeds before each check that reads hardware (shtc3, rtc, mic, ble).
+  assert(countOccurrences(sketch, feed + "SELFTEST") == 4);
+  {
+    const size_t selftest = sketch.find("Runner::selfTest(");
+    assert(selftest != npos);
+    const char* const checks[] = {"readOnboardShtc3(", "g_rtc.present()", "Es7210Hal hal;", "scanForSeconds(collector, 1)"};
+    size_t from = selftest;
+    for (const char* check : checks) {
+      const size_t feed_at = sketch.find(feed + "SELFTEST", from);
+      const size_t check_at = sketch.find(check, from);
+      assert(feed_at != npos && check_at != npos);
+      assert(feed_at < check_at); // the feed of a check sits before the hardware call of that check
+      from = check_at;
+    }
+  }
+  {
+    // The console NTP SYNC lambda feeds before and after its Wi-Fi call.
+    const size_t command = sketch.find("Runner::ntpSync(");
+    assert(command != npos);
+    const size_t call = sketch.find("NtpClient::sync(", command);
+    assert(call != npos);
+    assert(sketch.rfind(feed + "NTP_SYNC", call) > command);
+    assert(sketch.find(feed + "NTP_SYNC", call) != npos);
+  }
+  // The console output of both transports feeds, so a long DUMP does not run into the timeout.
+  assert(sketchFunctionBody(sketch, "size_t write(const uint8_t* data, size_t len)").find(feed + "CONSOLE_OUTPUT") != npos);
+  assert(sketchFunctionBody(sketch, "bool notify(const uint8_t* data, size_t len)").find(feed + "CONSOLE_OUTPUT") != npos);
+  // The loop task subscribes first in setup() with the helper timeout and a panic on expiry.
+  const std::string setup = sketchFunctionBody(sketch, "void setup()");
+  const size_t start_call = setup.find("startLoopWatchdog()");
+  assert(start_call != npos);
+  assert(setup.find("g_reset_reason") != npos);
+  assert(start_call < setup.find("g_reset_reason"));
+  assert(start_call < setup.find("loadConfigFromCard("));
+  const std::string start = sketchFunctionBody(sketch, "void startLoopWatchdog()");
+  assert(start.find("LoopWatchdog::TIMEOUT_MS") != npos);
+  assert(start.find("trigger_panic = true") != npos);
+  assert(start.find("idle_core_mask = 0;") != npos);
+  assert(start.find("esp_task_wdt_add(nullptr)") != npos);
+}
+
+void testLoopWatchdogResetIsAbnormal() {
+  // A task watchdog reset shows RESET reason=TASK_WDT and counts as abnormal.
+  assert(std::string(ResetReasonCodec::text(ResetReason::TASK_WDT)) == "TASK_WDT");
+  assert(ResetReasonCodec::isAbnormal(ResetReason::TASK_WDT));
+  assert(ResetReasonCodec::isAbnormal(ResetReasonCodec::decode(6)));
+}
+
 int main() {
   testBleTelemetryAdvertiseDuration();
   testTempUnitConfig();
@@ -34980,6 +35168,10 @@ testSerialConfigNegativeSmallOffset();
   testFreezeAlertDelay();
   testFreezeAlertDelayConfig();
   testScanDue();
-  printf("All 249 firmware logic test suites passed.\n");
+  testLoopWatchdogTimeout();
+  testLoopWatchdogFeedAndExpiry();
+  testLoopWatchdogFeedPointsInSketch();
+  testLoopWatchdogResetIsAbnormal();
+  printf("All 253 firmware logic test suites passed.\n");
   return 0;
 }

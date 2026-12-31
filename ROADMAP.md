@@ -21,13 +21,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: (Score 34–40)
 
-- [ ] Task watchdog for the continuous main loop
-  Area: feature, firmware, diagnostics
-  Location: rlcd_panel/rlcd_panel.ino (`setup`, `loop`, `runPeriodicCycle`), rlcd_panel/power_manager.h, tests/test_firmware_logic.cpp
-  Goal: The loop runs without a stop now. A hung BLE stack, I²C bus or SD card stops the panel until a power cycle. Subscribe the loop task to the ESP-IDF task watchdog with a timeout of 60 s. Reset the watchdog in each `loop()` pass and between the long steps of `runPeriodicCycle` (scan, noise window, `SCAN`, `SELFTEST`, `NTP SYNC`). Put the timeout and the feed points in a host-testable `LoopWatchdog` helper. A watchdog reset shows `RESET reason=TASK_WDT` and counts as abnormal.
-  Test: Add host tests for the timeout constant, a feed in each long step and a step that is longer than the timeout. Run the host unit tests and `arduino-cli compile rlcd_panel`. Check on hardware that `NTP SYNC` and `SELFTEST` do not trigger the watchdog.
-  Rank: Score 35/40 (Use 7, Setup 9, Harmony 9, Safety 10, Effort M)
-
 - [ ] Clock wrap safety for a long USB run
   Area: firmware, tests, tech-debt
   Location: rlcd_panel/rlcd_panel.ino (`nowMs`), rlcd_panel/power_manager.h (`scanDue`, `consoleListenGrace`), rlcd_panel/sparkline.h (`sampleDue`), rlcd_panel/switchbot_ble.h (`isStale`, `JumpGuard`), rlcd_panel/window_latch.h, rlcd_panel/audio_alert.h (`Snooze`), tests/test_firmware_logic.cpp
