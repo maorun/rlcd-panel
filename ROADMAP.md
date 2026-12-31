@@ -116,13 +116,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Extend the schema tests of both apps against `docs/config.example.ini`. Run `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch` and `scripts/check-protocol-sync.sh`.
   Rank: Score 26/40 (Use 3, Setup 8, Harmony 5, Safety 10, Effort M)
 
-- [ ] CRC32 check of the console reply fixtures
-  Area: tests, tech-debt, console
-  Location: tests/test_scripts.sh, scripts/check-fixtures.sh, tests/fixtures/, .github/workflows/ci.yml
-  Goal: The three app suites read the reply samples in `tests/fixtures/`, but no check proves that the `CRC32` line of each sample matches its bytes. A hand edit of a sample can make the apps accept a reply that the firmware never sends. Add `scripts/check-fixtures.sh`. Calculate the CRC-32 (IEEE) of the bytes after the first line up to the `CRC32` line of each `*_reply*_sample.txt` file. Print `BAD <file>` for each mismatch and exit 1. Add `--self-test` with a good and a bad sample. Run it in the CI job `Host tests`.
-  Test: `tests/test_scripts.sh` runs the self-test and the check on the real fixtures. A changed byte in a copy of a sample gives exit 1. Run `tests/test_scripts.sh`.
-  Rank: Score 25/40 (Use 1, Setup 5, Harmony 9, Safety 10, Effort S)
-
 - [ ] Lost sensor marker in the macOS and Android widgets
   Area: feature, macos, android
   Location: macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, macos/RlcdCompanion/Sources/RlcdProtocol/WidgetSnapshot.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetReceiver.kt

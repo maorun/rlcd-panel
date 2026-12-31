@@ -5078,3 +5078,9 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - Hidden fields: `Cell:` in the macOS telemetry view, `Akku` in the phone status header and in the watch header, `Panel` line of the Wear OS tile (`ClimateTileModel.cell` is empty). The widgets show no cell field. The apps have no chart of the cell percentage (the macOS `Panel cell` chart shows the logged voltage), so no chart changes.
 - The watch has no cell history before this version, so the first unknown frame after an update hides the field until a known value arrives (one-time effect).
 - Tests: `CellVisibilityTests` (macOS), `CellVisibilityTest` (phone and watch) cover frames with 255 only, a mixed series (including the 24 hour limit) and a known value.
+
+## CRC32 check of the console reply samples
+
+- `scripts/check-fixtures.sh` checks the `CRC32` line of each `tests/fixtures/*_reply*_sample.txt` file. The CRC-32 (IEEE, same value as `SerialCrc32`) covers all bytes before the `CRC32` line, the `BEGIN` line included. A sample without a `CRC32` line (an `OK` reply) is skipped.
+- The script prints `BAD <file>` for each mismatch and exits 1. It exits 2 for a bad argument or a directory without a sample. An optional directory argument checks another folder.
+- `--self-test` checks a good and a bad sample. The CI job `Host tests` runs the check and the self-test. `tests/test_scripts.sh` runs both and proves that one changed byte in a copy of a sample gives exit 1.
