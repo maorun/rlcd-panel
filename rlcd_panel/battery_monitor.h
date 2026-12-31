@@ -284,6 +284,19 @@ public:
     }
   }
 
+  // Maps each used sample stamp and `last_sample_ms` through `f` (state checkpoint restore).
+  template <typename F>
+  void remapStamps(F f) {
+    for (size_t k = 0; k < CAPACITY; ++k) {
+      if (times_[k] != 0) {
+        times_[k] = f(times_[k]);
+      }
+    }
+    if (last_sample_ms != 0) {
+      last_sample_ms = f(last_sample_ms);
+    }
+  }
+
   bool sampleDue(uint32_t now_ms) const {
     return !has_sampled || static_cast<uint32_t>(now_ms - last_sample_ms) >= SAMPLE_INTERVAL_MS;
   }

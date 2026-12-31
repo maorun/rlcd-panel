@@ -74,6 +74,9 @@ int32_t g_sd_free_mb = -1; // free MicroSD space in MB of this wake cycle; -1 = 
 int8_t g_checkpoint_ok = -1;     // -1: no write yet, 0: failed, 1: ok
 uint32_t g_checkpoint_ms = 0;    // clock value of the last state checkpoint write attempt
 uint32_t g_checkpoint_bytes = 0; // bytes written in the last state checkpoint
+// One buffer for the checkpoint write (hourly) and the restore (boot): the two never overlap. One byte more than the file
+// lets the restore see a file that is too large.
+uint8_t g_checkpoint_buf[StateCheckpoint::FILE_SIZE + 1];
 NoiseReading g_noise; // measured at most once per wake cycle: diagnostics view or hourly SD record
 bool g_noise_attempted = false; // a failed window is not retried in the same wake cycle
 ResetReason g_reset_reason = ResetReason::UNKNOWN; // reason of the last boot
@@ -1206,8 +1209,10 @@ void refreshCalibDue(const RtcTime& now) {
 // Writes the serialized PersistentState checkpoint to /sdcard/state_v1.bin through state.tmp.
 // Skips the write when serialization fails or the card did not mount in this hourly pass.
 void logStateCheckpoint(uint32_t now, bool card_ok) {
-  static uint8_t buf[PowerManager::SERIALIZED_SIZE];
-  if (!PowerManager::serialize(g_state, buf, sizeof(buf))) {
+  // g_rtc_time comes from the start of this wake cycle, now from this call: the pair is skewed by the seconds that the cycle
+  // took (scan, noise window, card write). A restore shifts the stamps by up to that skew; no limit is that exact.
+  uint8_t* const buf = g_checkpoint_buf;
+  if (!StateCheckpoint::encode(g_state, g_rtc_time, now, buf, StateCheckpoint::FILE_SIZE)) {
     g_checkpoint_ok = 0;
     g_checkpoint_ms = now;
     g_checkpoint_bytes = 0;
@@ -1219,11 +1224,11 @@ void logStateCheckpoint(uint32_t now, bool card_ok) {
     g_checkpoint_bytes = 0;
     return;
   }
-  const SdLogResult result = SdLogger::writeCheckpoint(buf, sizeof(buf));
+  const SdLogResult result = SdLogger::writeCheckpoint(buf, StateCheckpoint::FILE_SIZE);
   g_checkpoint_ms = now;
   if (result == SdLogResult::OK) {
     g_checkpoint_ok = 1;
-    g_checkpoint_bytes = static_cast<uint32_t>(sizeof(buf));
+    g_checkpoint_bytes = static_cast<uint32_t>(StateCheckpoint::FILE_SIZE);
   } else {
     g_checkpoint_ok = 0;
     g_checkpoint_bytes = 0;
@@ -1408,6 +1413,26 @@ void restoreHistoriesFromCard(WakeupCause cause) {
   }
   SdLogger::restoreHistories(g_state.history, g_rtc_time, nowMs(), fixed_slots);
   SdLogger::restoreWeek(g_state.week, g_rtc_time);
+}
+
+// Restores the whole state from /sdcard/state_v1.bin after a power-on or a software reset (each start counts as a power-on,
+// because the RTC memory is lost). A missing or rejected file, or an invalid RTC time, falls back to the CSV restore. Each
+// attempt with a card records EventCode::STATE_RESTORE. Needs the RTC time and the card status of this boot.
+void restoreStateFromCard(WakeupCause cause) {
+  if (cause != WakeupCause::POWER_ON || g_state.sd_status == SdStatus::NO_CARD ||
+      g_state.sd_status == SdStatus::MOUNT_FAILED) {
+    return;
+  }
+  size_t len = 0;
+  uint32_t trusted_s = 0;
+  if (StateCheckpoint::rtcSeconds(g_rtc_time, trusted_s) && SdLogger::readCheckpoint(g_checkpoint_buf, sizeof(g_checkpoint_buf), len) != SdLogResult::OK) {
+    // A read fault is no missing file: a one byte stub gives REJECTED (detail 3), so the event shows the fault.
+    g_checkpoint_buf[0] = 0;
+    len = 1;
+  }
+  const StateCheckpoint::Result result = StateCheckpoint::restoreOrFallback(
+      g_checkpoint_buf, len, g_rtc_time, nowMs(), g_state, [cause]() { restoreHistoriesFromCard(cause); });
+  Serial.printf("State restore: %u\n", static_cast<unsigned>(result));
 }
 
 // Evaluates the climate thresholds and the sensor dropout, and sounds a chime for each alert that
@@ -2001,7 +2026,7 @@ void setup() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   g_rtc.begin(Wire);
   updateRtc();
-  restoreHistoriesFromCard(WakeupCause::POWER_ON);
+  restoreStateFromCard(WakeupCause::POWER_ON);
 
   g_power_config = PowerManager::powerConfig(config(), g_state.battery, quietHours(), g_rtc_time);
   g_ble_console.setLevel(

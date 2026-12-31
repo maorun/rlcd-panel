@@ -643,6 +643,16 @@ public:
     return true;
   }
 
+  // Maps the `updated_ms` stamp of each valid slot through `f` (state checkpoint restore).
+  template <typename F>
+  void remapStamps(F f) {
+    for (size_t i = 0; i < MAX_SWITCHBOT_SENSORS; ++i) {
+      if (slots_[i].valid) {
+        slots_[i].updated_ms = f(slots_[i].updated_ms);
+      }
+    }
+  }
+
   // True when one valid slot of `slots` is stale. An empty slot never counts: a sensor that was
   // never seen cannot drop out.
   static bool anyStale(const SwitchBotReading* slots, size_t count, uint32_t now_ms,

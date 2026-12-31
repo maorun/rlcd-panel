@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <memory>
+#include <new>
 #include <utility>
 
 #include "audio_alert.h"
@@ -1894,6 +1896,173 @@ private:
     float f;
     memcpy(&f, &bits, sizeof(f));
     return f;
+  }
+};
+
+// Checkpoint file /sdcard/state_v1.bin: the serialized PersistentState (PowerManager::SERIALIZED_SIZE bytes with its own
+// magic, STATE_VERSION and CRC-32) followed by a 12 byte trailer: the RTC time of the write in seconds since 2000-01-01,
+// the nowMs() value of the write, and the CRC-32 of those 8 bytes (all little-endian). The trailer lets a restore shift
+// each nowMs() stamp by the RTC time that passed, because the clock restarts after a power cut or a software reset.
+// The shift keeps the age of each stamp and adds the gap. A gap above 24 hours (or an RTC time that ran back) counts as
+// 24 hours and 1 ms: each stamp is then older than every limit, so a stale reading stays stale and each hourly job is
+// due. A literal stamp 0 would look fresh just after the boot, so no stamp is set to 0. A stamp of 0 means "not set"
+// and stays 0.
+class StateCheckpoint {
+public:
+  static constexpr size_t TRAILER_SIZE = 12;
+  static constexpr size_t FILE_SIZE = PowerManager::SERIALIZED_SIZE + TRAILER_SIZE;
+  static constexpr uint32_t MAX_GAP_S = 24UL * 3600UL;
+
+  // The value is the detail of EventCode::STATE_RESTORE.
+  enum class Result : uint8_t {
+    SHIFTED = 0,  // the file was used, the stamps moved by the gap
+    CLEARED = 1,  // the file was used, the gap is above 24 hours: the stamps are older than every limit
+    MISSING = 2,  // no file (or no readable card): the CSV restore runs
+    REJECTED = 3, // size, checksum, STATE_VERSION or trailer is bad: the CSV restore runs
+    NO_TIME = 4,  // the RTC time is not valid: the CSV restore runs
+  };
+
+  static bool used(Result r) { return r == Result::SHIFTED || r == Result::CLEARED; }
+
+  // Seconds since 2000-01-01 00:00:00 of a trusted RTC time. False for an invalid, stopped or untrusted (before 2025) time.
+  static bool rtcSeconds(const RtcTime& t, uint32_t& out) {
+    if (!t.valid || t.oscillator_stopped || t.year < 2025 || t.year > 2099 || !NtpTime::isValidDate(t.year, t.month, t.day) ||
+        t.hour > 23 || t.minute > 59 || t.second > 59) {
+      return false;
+    }
+    const int64_t days = NtpTime::daysFromCivil(t.year, t.month, t.day) - NtpTime::daysFromCivil(2000, 1, 1);
+    out = static_cast<uint32_t>(days * 86400 + t.hour * 3600 + t.minute * 60 + t.second);
+    return true;
+  }
+
+  // Serializes `state` and appends the trailer. `cap` must hold FILE_SIZE bytes. An unknown RTC time writes 0 seconds, which
+  // a restore rejects.
+  static bool encode(const PersistentState& state, const RtcTime& now, uint32_t clock_ms, uint8_t* out, size_t cap) {
+    if (out == nullptr || cap < FILE_SIZE || !PowerManager::serialize(state, out, PowerManager::SERIALIZED_SIZE)) {
+      return false;
+    }
+    uint32_t rtc_s = 0;
+    if (!rtcSeconds(now, rtc_s)) {
+      rtc_s = 0;
+    }
+    size_t pos = PowerManager::SERIALIZED_SIZE;
+    put32(out, pos, rtc_s);
+    put32(out, pos, clock_ms);
+    put32(out, pos, PowerManager::crc32(out + PowerManager::SERIALIZED_SIZE, 8));
+    return true;
+  }
+
+  // Reads a checkpoint file. `now` and `now_clock_ms` describe this boot. `out` is the restored state with shifted stamps
+  // for SHIFTED and CLEARED; for each other result it is the default state. Length 0 is a missing file.
+  static Result restore(const uint8_t* data, size_t len, const RtcTime& now, uint32_t now_clock_ms, PersistentState& out) {
+    out = PersistentState{};
+    uint32_t now_s = 0;
+    if (!rtcSeconds(now, now_s)) {
+      return Result::NO_TIME; // first: the firmware skips the card read without a trusted RTC time
+    }
+    if (data == nullptr || len == 0) {
+      return Result::MISSING;
+    }
+    if (len != FILE_SIZE || PowerManager::crc32(data + PowerManager::SERIALIZED_SIZE, 8) != get32(data, FILE_SIZE - 4)) {
+      return Result::REJECTED;
+    }
+    const uint32_t written_s = get32(data, PowerManager::SERIALIZED_SIZE);
+    const uint32_t written_clock = get32(data, PowerManager::SERIALIZED_SIZE + 4);
+    if (written_s == 0 || !PowerManager::deserialize(data, PowerManager::SERIALIZED_SIZE, out)) {
+      out = PersistentState{};
+      return Result::REJECTED;
+    }
+    const bool in_range = now_s >= written_s && now_s - written_s <= MAX_GAP_S;
+    const uint32_t gap_ms = in_range ? (now_s - written_s) * 1000UL : MAX_GAP_S * 1000UL + 1UL;
+    // new stamp = now - (age at the write + gap) = stamp + (now - written_clock - gap)
+    const uint32_t delta = static_cast<uint32_t>(now_clock_ms - written_clock - gap_ms);
+    shiftStamps(out, delta);
+    return in_range ? Result::SHIFTED : Result::CLEARED;
+  }
+
+  // Moves a restored state into `current` (the fresh state of this boot, config and card status already loaded). It runs in
+  // setup() before the BLE scan starts, so no other task reads the registry and the registry mux stays unused.
+  // The board keeps its own config, card status, battery reading, view and mute state; the file supplies the rest. The
+  // events of this boot follow the events of the file.
+  static void adopt(PersistentState& current, PersistentState& restored) {
+    restored.battery = current.battery;
+    restored.mode = current.mode;
+    restored.boot_count = current.boot_count;
+    restored.muted = current.muted;
+    restored.snooze = current.snooze;
+    restored.sd_status = current.sd_status;
+    restored.sd_status_ms = current.sd_status_ms;
+    restored.sd_free_mb = current.sd_free_mb;
+    // A power-on starts these fields at 0 (see their comments): the panel image, the awake time and the sensor health
+    // describe the old run, not this boot.
+    restored.shtc3 = current.shtc3;
+    restored.scan_fault = current.scan_fault;
+    restored.awake = current.awake;
+    restored.frame = current.frame;
+    // The config of the card wins: applyConfig clears a slot whose fixed MAC or enable flag changed since the write.
+    restored.applyConfig(current.config, current.config_from_sd, current.config_rejects);
+    for (size_t i = 0; i < current.events.size(); ++i) {
+      restored.events.push(current.events.at(i));
+    }
+    current = restored;
+  }
+
+  // Restore flow of one boot. `csv_restore` runs when the file is missing or rejected, or the RTC time is invalid. The
+  // result is recorded as EventCode::STATE_RESTORE in `current` in each case. `bytes` and `len` are the file content (len 0 for
+  // none).
+  template <typename CsvRestore>
+  static Result restoreOrFallback(const uint8_t* bytes, size_t len, const RtcTime& now, uint32_t now_clock_ms,
+                                  PersistentState& current, CsvRestore csv_restore) {
+    // The state is large: the copy lives on the heap, never on the 8 KB loop task stack.
+    std::unique_ptr<PersistentState> restored(new (std::nothrow) PersistentState());
+    Result result = restored ? restore(bytes, len, now, now_clock_ms, *restored) : Result::REJECTED;
+    if (used(result)) {
+      adopt(current, *restored);
+    } else {
+      csv_restore();
+    }
+    current.events.record(now, EventCode::STATE_RESTORE, static_cast<uint16_t>(result));
+    return result;
+  }
+
+private:
+  static uint32_t shift(uint32_t stamp, uint32_t delta) {
+    if (stamp == 0) {
+      return 0;
+    }
+    const uint32_t moved = stamp + delta;
+    return moved == 0 ? 1 : moved;
+  }
+
+  static void shiftStamps(PersistentState& s, uint32_t delta) {
+    auto f = [delta](uint32_t v) { return shift(v, delta); };
+    s.last_scan_ms = f(s.last_scan_ms);
+    s.last_log_ms = f(s.last_log_ms);
+    s.last_chime_ms = f(s.last_chime_ms);
+    s.sd_status_ms = f(s.sd_status_ms);
+    s.history.last_sample_ms = f(s.history.last_sample_ms);
+    s.ntp.last_attempt_ms = f(s.ntp.last_attempt_ms);
+    s.snooze.start_ms = f(s.snooze.start_ms);
+    s.quick_spread.window_start_ms = f(s.quick_spread.window_start_ms);
+    for (size_t i = 0; i < WindowLatch::TILE_COUNT; ++i) {
+      s.window_anchors.stamp_ms[i] = f(s.window_anchors.stamp_ms[i]);
+    }
+    s.registry.remapStamps(f);
+    s.battery_history.remapStamps(f);
+  }
+
+  static void put32(uint8_t* buf, size_t& pos, uint32_t v) {
+    for (int i = 0; i < 4; ++i) {
+      buf[pos++] = static_cast<uint8_t>(v >> (8 * i));
+    }
+  }
+
+  static uint32_t get32(const uint8_t* buf, size_t pos) {
+    uint32_t v = 0;
+    for (int i = 0; i < 4; ++i) {
+      v |= static_cast<uint32_t>(buf[pos + i]) << (8 * i);
+    }
+    return v;
   }
 };
 

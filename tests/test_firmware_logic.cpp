@@ -12349,7 +12349,7 @@ void testSerialSetBatch() {
 // ---- config.bak backup and console command CONFIG RESTORE ----
 void testConfigBackupAndRestore() {
   static_assert(static_cast<uint8_t>(EventCode::CONFIG_RESTORE) == 29, "CONFIG_RESTORE is event 29");
-  assert(EventRing::MAX_CODE == 29);
+  assert(EventRing::MAX_CODE == 30);
   assert(std::string(SdLogCodec::eventName(EventCode::CONFIG_RESTORE)) == "CONFIG_RESTORE");
   // parser and rules
   SerialCommand cmd;
@@ -14863,6 +14863,339 @@ void testStateCheckpoint() {
   assert(PowerManager::deserialize(storage.files.at("/state.tmp").data(),
                                    storage.files.at("/state.tmp").size(), restored));
   assert(restored.boot_count == 99);
+}
+
+// ---- restore of the state checkpoint after a power-on ----
+namespace {
+RtcTime checkpointTime(uint8_t day, uint8_t hour, uint8_t minute = 0) {
+  RtcTime t;
+  t.valid = true;
+  t.oscillator_stopped = false;
+  t.year = 2026;
+  t.month = 12;
+  t.day = day;
+  t.hour = hour;
+  t.minute = minute;
+  return t;
+}
+
+// A state with one stamp of each kind, written at RTC time `at` and clock value `clock`.
+std::vector<uint8_t> checkpointFile(const RtcTime& at, uint32_t clock) {
+  PersistentState st;
+  st.boot_count = 41;
+  st.last_scan_ms = clock - 5000;
+  st.has_logged = true;
+  st.last_log_ms = clock - 600000;
+  st.last_chime_ms = clock - 120000;
+  st.history.has_sampled = true;
+  st.history.last_sample_ms = clock - 900000;
+  st.snooze.start(clock - 60000, 30);
+  st.quick_spread.has_window = true;
+  st.quick_spread.window_start_ms = clock - 120000;
+  st.battery_history.push(3.9f, clock - 7200000);
+  st.battery_history.push(3.85f, clock - 3600000);
+  st.battery_history.last_sample_ms = clock - 3600000;
+  st.battery_history.has_sampled = true;
+  st.sd_status = SdStatus::OK;
+  st.sd_status_ms = clock - 40000;
+  st.shtc3.nack = 7;
+  st.shtc3.run = 2;
+  st.scan_fault = 1;
+  st.frame.crc = 0xDEADBEEFu;
+  st.frame.skips = 5;
+  st.ntp.has_attempted = true;
+  st.ntp.last_attempt_ms = clock - 50000;
+  st.window_anchors.ref[1] = 2150;
+  st.window_anchors.stamp_ms[1] = clock - 30000;
+  SwitchBotReading r;
+  r.valid = true;
+  const uint8_t mac[6] = {1, 2, 3, 4, 5, 6};
+  memcpy(r.mac, mac, 6);
+  r.temperature_c = 21.5f;
+  r.humidity_pct = 45;
+  r.battery_pct = 80;
+  r.updated_ms = clock - 10000;
+  r.packet_count = 3;
+  assert(st.registry.restoreSlot(0, r));
+  st.events.record(at, EventCode::CONFIG_LOAD, 0);
+  std::vector<uint8_t> file(StateCheckpoint::FILE_SIZE);
+  assert(StateCheckpoint::encode(st, at, clock, file.data(), file.size()));
+  return file;
+}
+
+void fixCrc(std::vector<uint8_t>& file) {
+  const uint32_t crc = PowerManager::crc32(file.data(), PowerManager::SERIALIZED_SIZE - 4);
+  for (int i = 0; i < 4; ++i) {
+    file[PowerManager::SERIALIZED_SIZE - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+  }
+}
+} // namespace
+
+void testStateCheckpointRestore() {
+  static_assert(static_cast<uint8_t>(EventCode::STATE_RESTORE) == 30, "STATE_RESTORE is event 30");
+  assert(EventRing::MAX_CODE == 30);
+  assert(std::string(SdLogCodec::eventName(EventCode::STATE_RESTORE)) == "STATE_RESTORE");
+  assert(StateCheckpoint::FILE_SIZE == PowerManager::SERIALIZED_SIZE + StateCheckpoint::TRAILER_SIZE);
+
+  const RtcTime written = checkpointTime(20, 10);
+  const uint32_t clock_at_write = 5000000; // old boot: the clock restarts after the power cut
+  const uint32_t clock_now = 8000;
+  const std::vector<uint8_t> good = checkpointFile(written, clock_at_write);
+
+  // good file, gap of 2 hours: each stamp keeps its age and gains the gap
+  {
+    PersistentState out;
+    const RtcTime now = checkpointTime(20, 12);
+    assert(StateCheckpoint::restore(good.data(), good.size(), now, clock_now, out) == StateCheckpoint::Result::SHIFTED);
+    const uint32_t gap_ms = 2u * 3600u * 1000u;
+    assert(out.boot_count == 41);
+    assert(static_cast<uint32_t>(clock_now - out.last_scan_ms) == 5000 + gap_ms);
+    assert(static_cast<uint32_t>(clock_now - out.last_log_ms) == 600000 + gap_ms);
+    assert(static_cast<uint32_t>(clock_now - out.last_chime_ms) == 120000 + gap_ms);
+    assert(static_cast<uint32_t>(clock_now - out.history.last_sample_ms) == 900000 + gap_ms);
+    assert(static_cast<uint32_t>(clock_now - out.quick_spread.window_start_ms) == 120000 + gap_ms);
+    assert(static_cast<uint32_t>(clock_now - out.window_anchors.stamp_ms[1]) == 30000 + gap_ms);
+    assert(static_cast<uint32_t>(clock_now - out.snooze.start_ms) == 60000 + gap_ms);
+    assert(static_cast<uint32_t>(clock_now - out.sd_status_ms) == 40000 + gap_ms);
+    assert(out.ntp.has_attempted && static_cast<uint32_t>(clock_now - out.ntp.last_attempt_ms) == 50000 + gap_ms);
+    assert(out.battery_history.size() == 2);
+    assert(static_cast<uint32_t>(clock_now - out.battery_history.timeAt(0)) == 7200000 + gap_ms);
+    assert(static_cast<uint32_t>(clock_now - out.battery_history.timeAt(1)) == 3600000 + gap_ms);
+    assert(static_cast<uint32_t>(clock_now - out.battery_history.last_sample_ms) == 3600000 + gap_ms);
+    assert(out.registry.slot(0).valid && out.registry.slot(0).humidity_pct == 45);
+    assert(static_cast<uint32_t>(clock_now - out.registry.slot(0).updated_ms) == 10000 + gap_ms);
+    assert(out.registry.slot(0).packet_count == 3);
+    assert(out.window_anchors.stamp_ms[0] == 0 && out.window_anchors.stamp_ms[2] == 0); // an unset stamp stays unset
+    assert(out.events.size() == 1);
+  }
+
+  // gap of 0: stamps keep their age
+  {
+    PersistentState out;
+    assert(StateCheckpoint::restore(good.data(), good.size(), written, clock_now, out) == StateCheckpoint::Result::SHIFTED);
+    assert(static_cast<uint32_t>(clock_now - out.last_log_ms) == 600000);
+  }
+
+  // gap of 30 hours: stamps get an age above 24 hours, so every limit has run out and nothing looks fresh
+  {
+    PersistentState out;
+    const RtcTime now = checkpointTime(21, 16);
+    assert(StateCheckpoint::restore(good.data(), good.size(), now, clock_now, out) == StateCheckpoint::Result::CLEARED);
+    assert(out.boot_count == 41);
+    const uint32_t age = static_cast<uint32_t>(clock_now - out.last_log_ms);
+    assert(age > 24u * 3600u * 1000u && age < 25u * 3600u * 1000u);
+    assert(SdLogCodec::logDue(out.has_logged, out.last_log_ms, clock_now));
+    assert(out.history.sampleDue(clock_now));
+    assert(out.registry.slot(0).isStale(clock_now, 4u * 3600u * 1000u));
+    assert(!out.snooze.active(clock_now));
+    assert(!out.history.freshWithin24h(clock_now));
+    assert(out.registry.slot(0).valid); // the data stays, only the clock basis goes
+    const uint32_t capped_ms = 24u * 3600u * 1000u + 1u;
+    assert(static_cast<uint32_t>(clock_now - out.sd_status_ms) == 40000 + capped_ms);
+    assert(static_cast<uint32_t>(clock_now - out.ntp.last_attempt_ms) == 50000 + capped_ms);
+    assert(static_cast<uint32_t>(clock_now - out.battery_history.timeAt(0)) == 7200000 + capped_ms);
+    assert(static_cast<uint32_t>(clock_now - out.battery_history.timeAt(1)) == 3600000 + capped_ms);
+    assert(static_cast<uint32_t>(clock_now - out.battery_history.last_sample_ms) == 3600000 + capped_ms);
+    assert(out.battery_history.timeAt(1) - out.battery_history.timeAt(0) == 3600000); // the spacing stays
+  }
+
+  // a stamp that would shift to exactly 0 becomes 1: 0 means "not set" and must not appear
+  {
+    PersistentState st;
+    st.last_chime_ms = clock_at_write - clock_now; // the new value is clock_now - age = 0 without a gap
+    std::vector<uint8_t> file(StateCheckpoint::FILE_SIZE);
+    assert(StateCheckpoint::encode(st, written, clock_at_write, file.data(), file.size()));
+    PersistentState out;
+    assert(StateCheckpoint::restore(file.data(), file.size(), written, clock_now, out) == StateCheckpoint::Result::SHIFTED);
+    assert(out.last_chime_ms == 1);
+  }
+
+  // exactly 24 hours still shifts; 24 hours and 1 s clears
+  {
+    PersistentState out;
+    assert(StateCheckpoint::restore(good.data(), good.size(), checkpointTime(21, 10), clock_now, out) ==
+           StateCheckpoint::Result::SHIFTED);
+    RtcTime later = checkpointTime(21, 10);
+    later.second = 1;
+    assert(StateCheckpoint::restore(good.data(), good.size(), later, clock_now, out) == StateCheckpoint::Result::CLEARED);
+  }
+
+  // an RTC time that ran back clears the stamps
+  {
+    PersistentState out;
+    assert(StateCheckpoint::restore(good.data(), good.size(), checkpointTime(19, 10), clock_now, out) ==
+           StateCheckpoint::Result::CLEARED);
+  }
+
+  // invalid RTC time
+  {
+    PersistentState out;
+    RtcTime bad = checkpointTime(20, 12);
+    bad.valid = false;
+    assert(StateCheckpoint::restore(good.data(), good.size(), bad, clock_now, out) == StateCheckpoint::Result::NO_TIME);
+    assert(out.boot_count == 0);
+    bad.valid = true;
+    bad.oscillator_stopped = true;
+    assert(StateCheckpoint::restore(good.data(), good.size(), bad, clock_now, out) == StateCheckpoint::Result::NO_TIME);
+    bad.oscillator_stopped = false;
+    bad.year = 2024;
+    assert(StateCheckpoint::restore(good.data(), good.size(), bad, clock_now, out) == StateCheckpoint::Result::NO_TIME);
+  }
+
+  // missing file
+  {
+    PersistentState out;
+    assert(StateCheckpoint::restore(nullptr, 0, written, clock_now, out) == StateCheckpoint::Result::MISSING);
+    assert(StateCheckpoint::restore(good.data(), 0, written, clock_now, out) == StateCheckpoint::Result::MISSING);
+    RtcTime no_clock = written;
+    no_clock.valid = false;
+    assert(StateCheckpoint::restore(nullptr, 0, no_clock, clock_now, out) == StateCheckpoint::Result::NO_TIME); // no file read without a time
+  }
+
+  // bad checksum of the state, bad checksum of the trailer, wrong size, unknown write time
+  {
+    PersistentState out;
+    std::vector<uint8_t> bad = good;
+    bad[100] ^= 0x5A;
+    assert(StateCheckpoint::restore(bad.data(), bad.size(), written, clock_now, out) == StateCheckpoint::Result::REJECTED);
+    assert(out.boot_count == 0);
+    bad = good;
+    bad[PowerManager::SERIALIZED_SIZE + 1] ^= 0x01;
+    assert(StateCheckpoint::restore(bad.data(), bad.size(), written, clock_now, out) == StateCheckpoint::Result::REJECTED);
+    bad = good;
+    bad.pop_back();
+    assert(StateCheckpoint::restore(bad.data(), bad.size(), written, clock_now, out) == StateCheckpoint::Result::REJECTED);
+    bad = good;
+    bad.push_back(0);
+    assert(StateCheckpoint::restore(bad.data(), bad.size(), written, clock_now, out) == StateCheckpoint::Result::REJECTED);
+    // a file that holds only the state (no trailer) is rejected too
+    assert(StateCheckpoint::restore(good.data(), PowerManager::SERIALIZED_SIZE, written, clock_now, out) ==
+           StateCheckpoint::Result::REJECTED);
+    RtcTime unknown = written;
+    unknown.valid = false;
+    PersistentState st;
+    std::vector<uint8_t> no_time(StateCheckpoint::FILE_SIZE);
+    assert(StateCheckpoint::encode(st, unknown, 1000, no_time.data(), no_time.size()));
+    assert(StateCheckpoint::restore(no_time.data(), no_time.size(), written, clock_now, out) ==
+           StateCheckpoint::Result::REJECTED);
+  }
+
+  // old STATE_VERSION with a correct checksum
+  {
+    PersistentState out;
+    std::vector<uint8_t> old = good;
+    old[4] = static_cast<uint8_t>(PowerManager::STATE_VERSION - 1);
+    fixCrc(old);
+    assert(StateCheckpoint::restore(old.data(), old.size(), written, clock_now, out) == StateCheckpoint::Result::REJECTED);
+    assert(out.boot_count == 0);
+  }
+
+  // encode needs room and a serializable state
+  {
+    PersistentState st;
+    std::vector<uint8_t> small(StateCheckpoint::FILE_SIZE - 1);
+    assert(!StateCheckpoint::encode(st, written, 1, small.data(), small.size()));
+    assert(!StateCheckpoint::encode(st, written, 1, nullptr, 0));
+  }
+
+  // the write time of the trailer survives 32-bit clock wrap
+  {
+    const uint32_t wrap_write = 0xFFFFF000u;
+    const std::vector<uint8_t> file = checkpointFile(written, wrap_write);
+    PersistentState out;
+    assert(StateCheckpoint::restore(file.data(), file.size(), checkpointTime(20, 11), 500, out) ==
+           StateCheckpoint::Result::SHIFTED);
+    assert(static_cast<uint32_t>(500 - out.last_log_ms) == 600000 + 3600u * 1000u);
+  }
+}
+
+void testStateCheckpointAdopt() {
+  const RtcTime written = checkpointTime(20, 10);
+  const std::vector<uint8_t> file = checkpointFile(written, 5000000);
+  const RtcTime now = checkpointTime(20, 11);
+
+  // the board keeps its own config, card status, battery and view; the history comes from the file
+  PersistentState current;
+  current.config.wake_interval_s = 123;
+  current.config_from_sd = true;
+  current.sd_status = SdStatus::OK;
+  current.sd_status_ms = 77;
+  current.sd_free_mb = 4000;
+  current.battery.valid = true;
+  current.battery.usb_powered = true;
+  current.battery.percentage = 55;
+  current.mode = DisplayMode::SENSOR_STATS;
+  current.muted = true;
+  current.boot_count = 0;
+  current.frame.crc = 0; // this boot has not flushed a frame
+  current.events.record(now, EventCode::SD_FAULT, 1);
+  int csv_calls = 0;
+  const StateCheckpoint::Result result = StateCheckpoint::restoreOrFallback(
+      file.data(), file.size(), now, 9000, current, [&]() { ++csv_calls; });
+  assert(result == StateCheckpoint::Result::SHIFTED);
+  assert(csv_calls == 0);
+  assert(current.registry.slot(0).valid && current.registry.slot(0).humidity_pct == 45);
+  assert(current.has_logged);
+  assert(current.config.wake_interval_s == 123 && current.config_from_sd);
+  assert(current.sd_status == SdStatus::OK && current.sd_status_ms == 77 && current.sd_free_mb == 4000);
+  assert(current.battery.usb_powered && current.battery.percentage == 55);
+  assert(current.mode == DisplayMode::SENSOR_STATS);
+  assert(current.muted && !current.snooze.active(9000));
+  assert(current.boot_count == 0);
+  // fields that a power-on starts at 0 stay at the values of this boot
+  assert(current.shtc3.nack == 0 && current.shtc3.run == 0 && current.scan_fault == 0);
+  assert(current.frame.crc == 0 && current.frame.skips == 0);
+  // events: the one of the file, the one of this boot, then STATE_RESTORE with the result in the detail
+  assert(current.events.size() == 3);
+  assert(current.events.at(0).code == EventCode::CONFIG_LOAD);
+  assert(current.events.at(1).code == EventCode::SD_FAULT);
+  assert(current.events.at(2).code == EventCode::STATE_RESTORE);
+  assert(current.events.at(2).detail == static_cast<uint16_t>(StateCheckpoint::Result::SHIFTED));
+  assert(current.events.at(2).has_time && current.events.at(2).hour == 11);
+
+  // a changed fixed MAC in the new config resets the slot of the restored state
+  {
+    PersistentState cur;
+    DeviceConfig cfg;
+    const uint8_t other[6] = {9, 9, 9, 9, 9, 9};
+    memcpy(cfg.slot_mac[0], other, 6);
+    cur.config = cfg;
+    StateCheckpoint::restoreOrFallback(file.data(), file.size(), now, 9000, cur, []() {});
+    assert(!cur.registry.slot(0).valid);
+  }
+
+  // fallback to the CSV restore: missing, rejected and no RTC time each call it once and record the result
+  const struct {
+    std::vector<uint8_t> bytes;
+    RtcTime time;
+    StateCheckpoint::Result expect;
+  } cases[] = {
+      {std::vector<uint8_t>(), now, StateCheckpoint::Result::MISSING},
+      {[&] { auto b = file; b[200] ^= 1; return b; }(), now, StateCheckpoint::Result::REJECTED},
+      {file, [&] { auto t = now; t.valid = false; return t; }(), StateCheckpoint::Result::NO_TIME},
+  };
+  for (const auto& c : cases) {
+    PersistentState cur;
+    cur.boot_count = 0;
+    int calls = 0;
+    const auto r = StateCheckpoint::restoreOrFallback(
+        c.bytes.data(), c.bytes.size(), c.time, 9000, cur, [&]() { ++calls; });
+    assert(r == c.expect);
+    assert(calls == 1);
+    assert(cur.boot_count == 0 && !cur.registry.slot(0).valid && !cur.has_logged);
+    assert(cur.events.size() == 1 && cur.events.at(0).code == EventCode::STATE_RESTORE);
+    assert(cur.events.at(0).detail == static_cast<uint16_t>(c.expect));
+  }
+
+  // a cleared gap uses the file too and records its own result
+  {
+    PersistentState cur;
+    int calls = 0;
+    const auto r = StateCheckpoint::restoreOrFallback(
+        file.data(), file.size(), checkpointTime(22, 10), 9000, cur, [&]() { ++calls; });
+    assert(r == StateCheckpoint::Result::CLEARED && calls == 0);
+    assert(cur.events.at(cur.events.size() - 1).detail == static_cast<uint16_t>(StateCheckpoint::Result::CLEARED));
+  }
 }
 
 void testStatusLatchLine() {
@@ -25396,7 +25729,7 @@ void testEventLog() {
       {0, 17},                        // count above 16
       {3 + 0, 2},                     // time flag above 1
       {3 + 8, 0},                     // code NONE in a used entry
-      {3 + 8, 30},                    // code above the last
+      {3 + 8, 31},                    // code above the last
       {3 + 3, 13},                    // month 13
       {3 + 4, 32},                    // day 32
       {3 + 5, 24},                    // hour 24
@@ -25536,7 +25869,7 @@ void testResetAndSlotEvents() {
   PersistentState back;
   assert(PowerManager::deserialize(buf, sizeof(buf), back) && back.events.at(0).code == EventCode::SLOT_RELEASE);
   const size_t base = PowerManager::SERIALIZED_SIZE - 4 - PowerManager::CALIB_DUE_SIZE - PowerManager::QUICK_SPREAD_SIZE - PowerManager::STUCK_SIZE - PowerManager::HEAT_SIZE - PowerManager::REJECT_REASONS_SIZE - PowerManager::DRIFT_SIZE - PowerManager::RECEPTION_LOW_SIZE - PowerManager::SNOOZE_SIZE - PowerManager::WALL_SIZE - PowerManager::WINDOW_SIZE - PowerManager::SCAN_FAULT_SIZE - PowerManager::SD_FREE_SIZE - PowerManager::STALE_SIZE - PowerManager::ALERT_ACK_SIZE - PowerManager::REJECT_LOG_SIZE - PowerManager::USB_MASK_SIZE - PowerManager::WEEK_SIZE - PowerManager::DRY_SIZE - PowerManager::RECEPTION_SIZE - PowerManager::FRAME_SIZE - PowerManager::AWAKE_SIZE - PowerManager::SHTC3_SIZE - PowerManager::EVENTS_SIZE;
-  buf[base + 3 + 8] = 30;
+  buf[base + 3 + 8] = 31;
   const uint32_t crc = PowerManager::crc32(buf, PowerManager::SERIALIZED_SIZE - 4);
   for (int i = 0; i < 4; ++i) buf[PowerManager::SERIALIZED_SIZE - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
   PersistentState bad;
@@ -25637,12 +25970,12 @@ void testConfigSetEvents() {
   assert(back.restore(1, 0, items) && back.at(0).code == EventCode::DRY_AIR);
   items[0].code = static_cast<EventCode>(27);
   assert(back.restore(1, 0, items) && back.at(0).code == EventCode::HEAT_TILE);
-  items[0].code = static_cast<EventCode>(30);
+  items[0].code = static_cast<EventCode>(31);
   assert(!back.restore(1, 0, items));
 }
 
 void testSensorBatteryEvents() {
-  assert(static_cast<uint8_t>(EventCode::SENSOR_BATTERY) == 19 && EventRing::MAX_CODE == 29);
+  assert(static_cast<uint8_t>(EventCode::SENSOR_BATTERY) == 19 && EventRing::MAX_CODE == 30);
   RtcTime t;
   t.valid = true;
   t.year = 2026;
@@ -25933,7 +26266,7 @@ void testWindowLatchLogic() {
 }
 
 void testWindowLatchEvents() {
-  assert(static_cast<uint8_t>(EventCode::WINDOW_OPEN) == 22 && EventRing::MAX_CODE == 29);
+  assert(static_cast<uint8_t>(EventCode::WINDOW_OPEN) == 22 && EventRing::MAX_CODE == 30);
   assert(strcmp(SdLogCodec::eventName(EventCode::WINDOW_OPEN), "WINDOW_OPEN") == 0);
   RtcTime t;
   t.valid = true;
@@ -25965,7 +26298,7 @@ void testWindowLatchEvents() {
 
 void testWallDryAirEvents() {
   assert(static_cast<uint8_t>(EventCode::WALL_DAMP) == 24 && static_cast<uint8_t>(EventCode::DRY_AIR) == 25);
-  assert(EventRing::MAX_CODE == 29);
+  assert(EventRing::MAX_CODE == 30);
   assert(strcmp(SdLogCodec::eventName(EventCode::WALL_DAMP), "WALL_DAMP") == 0);
   assert(strcmp(SdLogCodec::eventName(EventCode::DRY_AIR), "DRY_AIR") == 0);
   RtcTime t;
@@ -26006,7 +26339,7 @@ void testWallDryAirEvents() {
 
 void testSensorDriftLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_DRIFT) == 26, "SENSOR_DRIFT is event 26");
-  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 96);
+  assert(EventRing::MAX_CODE == 30 && PowerManager::STATE_VERSION == 96);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_DRIFT)) == "SENSOR_DRIFT");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 25; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -26391,7 +26724,7 @@ void testSensorDriftLatch() {
 
 void testHeatLatch() {
   static_assert(static_cast<uint8_t>(EventCode::HEAT_TILE) == 27, "HEAT_TILE is event 27");
-  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 96);
+  assert(EventRing::MAX_CODE == 30 && PowerManager::STATE_VERSION == 96);
   assert(std::string(SdLogCodec::eventName(EventCode::HEAT_TILE)) == "HEAT_TILE");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 27; t1.hour = 14; t1.minute = 0; t1.second = 0;
@@ -27508,7 +27841,7 @@ void testBootDisplayMode() {
 
 void testStuckLatch() {
   static_assert(static_cast<uint8_t>(EventCode::SENSOR_STUCK) == 28, "SENSOR_STUCK is event 28");
-  assert(EventRing::MAX_CODE == 29 && PowerManager::STATE_VERSION == 96 && DeviceConfigParser::KEY_COUNT == 111);
+  assert(EventRing::MAX_CODE == 30 && PowerManager::STATE_VERSION == 96 && DeviceConfigParser::KEY_COUNT == 111);
   assert(std::string(SdLogCodec::eventName(EventCode::SENSOR_STUCK)) == "SENSOR_STUCK");
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 28; t1.hour = 9; t1.minute = 0; t1.second = 0;
@@ -27921,7 +28254,7 @@ void testStuckBadge() {
 }
 
 void testScanFaultEvents() {
-  assert(static_cast<uint8_t>(EventCode::SCAN_FAULT) == 21 && EventRing::MAX_CODE == 29);
+  assert(static_cast<uint8_t>(EventCode::SCAN_FAULT) == 21 && EventRing::MAX_CODE == 30);
   assert(PowerManager::STATE_VERSION == 96);
   RtcTime t;
   t.valid = true;
@@ -27976,7 +28309,7 @@ void testScanFaultEvents() {
 }
 
 void testJumpDropEvents() {
-  assert(static_cast<uint8_t>(EventCode::JUMP_DROP) == 20 && EventRing::MAX_CODE == 29);
+  assert(static_cast<uint8_t>(EventCode::JUMP_DROP) == 20 && EventRing::MAX_CODE == 30);
   RtcTime t;
   t.valid = true;
   t.year = 2026;
@@ -28060,7 +28393,7 @@ void testJumpDropEvents() {
 }
 
 void testShtc3FaultEvents() {
-  assert(static_cast<uint8_t>(EventCode::SHTC3_FAULT) == 18 && EventRing::MAX_CODE == 29);
+  assert(static_cast<uint8_t>(EventCode::SHTC3_FAULT) == 18 && EventRing::MAX_CODE == 30);
   auto step = [](Shtc3Health& h, Shtc3Result r) {
     const uint8_t previous = h.run;
     h.record(r);
@@ -28084,7 +28417,7 @@ void testShtc3FaultEvents() {
 void testPowerSourceEvents() {
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 19; t1.hour = 9; t1.minute = 0; t1.second = 0;
-  assert(static_cast<uint8_t>(EventCode::POWER_SOURCE) == 15 && EventRing::MAX_CODE == 29);
+  assert(static_cast<uint8_t>(EventCode::POWER_SOURCE) == 15 && EventRing::MAX_CODE == 30);
   auto reading = [](bool valid, bool usb) {
     BatteryReading r;
     r.valid = valid;
@@ -28108,7 +28441,7 @@ void testPowerSourceEvents() {
 void testSlotStaleEvents() {
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 18; t1.hour = 9; t1.minute = 0; t1.second = 0;
-  assert(static_cast<uint8_t>(EventCode::SLOT_STALE) == 14 && EventRing::MAX_CODE == 29);
+  assert(static_cast<uint8_t>(EventCode::SLOT_STALE) == 14 && EventRing::MAX_CODE == 30);
   auto reading = [](uint8_t last) {
     SwitchBotReading r;
     r.valid = true;
@@ -28797,7 +29130,7 @@ void testRssiLowDbmLatch() {
 void testReceptionLowEvents() {
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 24; t1.hour = 9; t1.minute = 0; t1.second = 0;
-  assert(static_cast<uint8_t>(EventCode::RECEPTION_LOW) == 23 && EventRing::MAX_CODE == 29);
+  assert(static_cast<uint8_t>(EventCode::RECEPTION_LOW) == 23 && EventRing::MAX_CODE == 30);
   assert(std::string(SdLogCodec::eventName(EventCode::RECEPTION_LOW)) == "RECEPTION_LOW");
   auto reading = [](uint8_t last) {
     SwitchBotReading r;
@@ -28891,7 +29224,7 @@ void testReceptionLowEvents() {
 void testSdFaultEvents() {
   RtcTime t1;
   t1.valid = true; t1.year = 2026; t1.month = 11; t1.day = 15; t1.hour = 9; t1.minute = 0; t1.second = 0;
-  assert(static_cast<uint8_t>(EventCode::SD_FAULT) == 12 && static_cast<uint8_t>(EventCode::ALERT_ACK) == 13 && EventRing::MAX_CODE == 29);
+  assert(static_cast<uint8_t>(EventCode::SD_FAULT) == 12 && static_cast<uint8_t>(EventCode::ALERT_ACK) == 13 && EventRing::MAX_CODE == 30);
   const int32_t ok = static_cast<int32_t>(SdStatus::OK);
   assert(SdStatusCodec::faultEventDetail(SdStatus::OK, SdStatus::WRITE_FAILED) ==
          static_cast<int32_t>(SdStatus::WRITE_FAILED));
@@ -28925,7 +29258,7 @@ void testSdFaultEvents() {
   items[0].detail = 1;
   EventRing ring;
   assert(ring.restore(1, 0, items) && ring.at(0).code == EventCode::SD_FAULT);
-  items[0].code = static_cast<EventCode>(30);
+  items[0].code = static_cast<EventCode>(31);
   assert(!ring.restore(1, 0, items));
 }
 
@@ -29861,7 +30194,7 @@ void testSerialMuteCommand() {
     TestRunner::setMute(s5, flag, 1, nullptr, nullptr, 1); // no ring: the flag changes, no event
     assert(flag && mute_events.size() == 2);
     // EventRing accepts code 17 and rejects code 18
-    assert(EventRing::MAX_CODE == 29);
+    assert(EventRing::MAX_CODE == 30);
   }
   TestRunner::execute(storage, sink, cmd);
   assert(storage.mounts == 0); // execute() ignores MUTE
@@ -34417,6 +34750,8 @@ testStatusRuntimeLinePositionCrcAndNoSideEffect();
 testStatusFrameLine();
 testStatusCheckpointLine();
 testStateCheckpoint();
+testStateCheckpointRestore();
+testStateCheckpointAdopt();
 testStatusChimeLine();
 testStatusQuietLine();
 testStatusWakeLine();
