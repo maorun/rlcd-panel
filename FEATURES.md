@@ -5054,3 +5054,11 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - Each attempt with a mounted card records `EventCode::STATE_RESTORE` 30 (`EventRing::MAX_CODE` is 30). The detail is the `StateCheckpoint::Result`: 0 shifted, 1 cleared, 2 missing, 3 rejected, 4 no RTC time. The console prints `State restore: <result>`. `STATE_VERSION` does not change. The apps show the raw event name until they get an `EventText` entry.
 - The restored state is built on the heap (`restoreOrFallback`), because the 8 KB loop task stack cannot hold two copies. The checkpoint buffer (`g_checkpoint_buf`) is shared by the write and the restore.
 - Tests: `testStateCheckpointRestore` and `testStateCheckpointAdopt` in `tests/test_firmware_logic.cpp` cover a good file, a bad checksum (state and trailer), a wrong size, an old `STATE_VERSION`, an invalid RTC time, a gap of 0, 2 and 30 hours, the 24 hour limit, an RTC time that ran back, a 32-bit clock wrap, the merge with the config and events of the boot and the fallback to the CSV restore.
+
+## Task watchdog for the continuous main loop
+
+- **Code:** `rlcd_panel/loop_watchdog.h`, `rlcd_panel/rlcd_panel.ino`, `tests/test_firmware_logic.cpp`.
+- The loop task subscribes to the ESP-IDF task watchdog with a timeout of 60 s (`LoopWatchdog::TIMEOUT_S`). A hung BLE stack, I2C bus or SD card now resets the panel instead of stopping it until a power cycle.
+- `feedWatchdog(FeedPoint)` resets the watchdog at the start of each `loop()` pass, in `runPeriodicCycle` (cycle start, after the scan, around the sensor refresh and the SD write), in the scan wait loops, around the noise window, around both `NTP SYNC` calls, before each hardware check of `SELFTEST` and in each console write. A long `DUMP` over USB or BLE keeps the watchdog alive.
+- A watchdog reset shows `RESET reason=TASK_WDT` in `STATUS` and counts as abnormal in `AbnormalResetCounter`. The RTC layout and `STATE_VERSION` do not change.
+- Tests: `testLoopWatchdogTimeout`, `testLoopWatchdogFeedAndExpiry`, `testLoopWatchdogFeedPointsInSketch` and `testLoopWatchdogResetIsAbnormal` cover the timeout constant, a step longer than the timeout, the clock wrap, the feed points in the sketch text and the abnormal reset. Hardware verification (`NTP SYNC` and `SELFTEST` stay below the timeout) is not possible in this environment.
