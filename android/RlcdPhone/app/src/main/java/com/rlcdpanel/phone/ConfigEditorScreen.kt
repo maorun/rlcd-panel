@@ -35,8 +35,6 @@ import com.rlcdpanel.phone.protocol.ConfigProfileStore
 import com.rlcdpanel.phone.protocol.ConfigResetPlan
 import com.rlcdpanel.phone.protocol.ConfigSchema
 import com.rlcdpanel.phone.protocol.PanelConfig
-import com.rlcdpanel.phone.protocol.RuntimePreview
-import com.rlcdpanel.phone.protocol.StatusReply
 
 /** State of the config editor screen. */
 data class ConfigEditorState(
@@ -55,8 +53,6 @@ fun ConfigEditorScreen(
     panelConfig: PanelConfig,
     onRead: () -> Unit,
     onApply: (List<String>) -> Unit,
-    status: StatusReply? = null,
-    measuredConfig: Map<String, String> = emptyMap(),
     profileStore: ConfigProfileStore? = null,
     onReadChanged: () -> Unit = {},
     onBack: () -> Unit
@@ -243,16 +239,6 @@ fun ConfigEditorScreen(
                             )
                             warnings.filter { it.key == entry.key }.forEach {
                                 Text("⚠ ${it.text}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
-                            }
-                            // Preview only: reads the last STATUS and sends no command.
-                            if (entry.key == "night_wake_interval_s") {
-                                // Without a STATUS read or a cached CONFIG the schedule is unknown: show `Laufzeit --`.
-                                val hours = if (measuredConfig.isEmpty()) null
-                                else RuntimePreview.hours(measuredConfig, edits.toMap(), status)
-                                Text(
-                                    RuntimePreview.text(hours),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
                             }
                             if (changedOnly) {
                                 OutlinedButton(

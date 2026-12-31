@@ -71,8 +71,6 @@ data class SensorHealthState(
     val awake: AwakeState? = null,
     /** The last good `STATUS` reply, for the shared diagnostics report. */
     val status: StatusReply? = null,
-    /** `CONFIG` values of the cache when `STATUS` was read: the schedule that `RUNTIME h` was measured with. */
-    val measuredConfig: Map<String, String> = emptyMap(),
     /** Advice from the `JUMP_DROP` rows of the event ring; empty without a read or without a need. */
     val jumpAdvice: List<JumpAdvice> = emptyList(),
     val jumpBusy: Boolean = false,

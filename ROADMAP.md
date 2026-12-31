@@ -102,13 +102,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: The host test count does not change. Each moved header compiles alone with `-Wall -Wextra -Werror`. The DRAM check of `scripts/flash-firmware.sh` gives the same free DRAM or more. Run the host unit tests and `arduino-cli compile rlcd_panel`.
   Rank: Score 25/40 (Use 1, Setup 5, Harmony 9, Safety 10, Effort L)
 
-- [ ] Remove the battery runtime preview from the macOS and Android config editors
-  Area: tech-debt, macos, android
-  Location: macos/RlcdCompanion/Sources/RlcdCompanion/ConfigEditorView.swift, macos/RlcdCompanion/Sources/RlcdProtocol/, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/
-  Goal: The config editors show a battery runtime preview for `wake_interval_s`. The panel has no battery operation now, so the preview gives a false figure. Remove the preview and its tests. Keep the key in the editor.
-  Test: Remove the preview tests. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion` and `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone`.
-  Rank: Score 24/40 (Use 2, Setup 5, Harmony 7, Safety 10, Effort S)
-
 - [ ] Shared Kotlin protocol module for the phone and the watch
   Area: tech-debt, android, wearos
   Location: shared/protocol/ (new Gradle module), android/RlcdPhone/settings.gradle.kts, android/RlcdPhone/app/build.gradle.kts, wearos/RlcdWatch/settings.gradle.kts, wearos/RlcdWatch/app/build.gradle.kts, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/, scripts/check-protocol-sync.sh, .github/workflows/ci.yml

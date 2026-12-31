@@ -2716,17 +2716,6 @@ The console command `STATUS` shows the line `WAKE cause=<POWER_ON|TIMER|KEY|OTHE
 - No firmware change, no RTC layout change. Tests: `SaltCommandTest` and `SaltTextTest` (phone test data), `SaltScreenTextTest`.
 - Validation: `./scripts/check-protocol-sync.sh` and `--self-test` exit 0. The local machine has no Android SDK, so `gradle testDebugUnitTest assembleDebug` did not run locally. CI runs it.
 
-## Battery runtime preview in the macOS config editor
-
-- **Code:** `macos/RlcdCompanion/Sources/RlcdProtocol/RuntimePreview.swift`, `Sources/RlcdCompanion/ConfigEditorView.swift`, `Tests/RlcdProtocolTests/RuntimePreviewTests.swift`
-- `RuntimePreview.hours(...)` scales the `RUNTIME h` value of the last `STATUS` with the ratio of the drain rates of the current and the edited schedule. The drain rate is the wake cycles per hour weighted by the awake time: `(day_h / (wake_interval_s + awake) + night_h / (night_wake_interval_s + awake)) / 24`. The sleep current is not modelled, so the value is an estimate.
-- The awake time follows `BatteryHistory::estimate`: the `AWAKE avg_ms` mean counts from 8 samples and above 2000 ms, else the constant 10 s applies. A `RUNTIME h` value at the cap of 2388 h gives no preview; a result stops at 2388 h. A quiet hour outside 0 to 23 gives `--`.
-- `RuntimePreview.nightHours` gives the hours of the quiet window (22 to 7 is 9 of 24 hours; equal start and end is 0). A `night_wake_interval_s` of 0 uses `wake_interval_s` for all 24 hours. The quiet window comes from the draft or the `CONFIG` values, else from the `QUIET` line.
-- `RuntimePreview.hours(config:draft:runtime:awake:quiet:)` builds the current schedule from the `CONFIG` values and the edited schedule from the draft. A draft value that is no integer, or an interval outside the key range (`wake_interval_s` 30 to 900, `night_wake_interval_s` 0 or 60 to 1800), gives `--`.
-- `ConfigEditorView` shows `About <N> h on battery` below the `night_wake_interval_s` field. It shows `--` without an `AWAKE` mean or a `RUNTIME h` value. It shows nothing before the first diagnostics read. It sends no console command.
-- The firmware does not change; the RTC layout and `STATE_VERSION` do not change.
-- Validation: `swift test` (543 tests), `swift build -c release`, `./scripts/check-protocol-sync.sh` and `--self-test` pass locally.
-
 ## Acknowledge all button in the Android chime screen
 
 - **Code:** `android/RlcdPhone/.../protocol/AckCommand.kt`, `StatusReply.kt`, `ChimeScreen.kt`, `MainActivity.kt`, `wearos/RlcdWatch/.../protocol/AckCommand.kt`, `StatusReply.kt`, `AckCommandTest.kt`, `StatusReplyTest.kt`
@@ -3521,17 +3510,6 @@ The console command `STATUS` shows the line `WAKE cause=<POWER_ON|TIMER|KEY|OTHE
 - The key `reception_low_pct` is 0 (off) or 30 to 80 %, default 50. It is 1 byte at the end of the config trailer, after `mold_alert_delay_h`. `KEY_COUNT` is 98 and `STATE_VERSION` is 77.
 - `PersistentState::recordReceptionChanges(now, limit_pct)` sets the bit of a slot below the limit and releases it at the limit plus 20 %. The default gives the old 50 % and 70 % rules. Value 0 clears each bit without a `RECEPTION_LOW` event.
 - Tests: `testReceptionLowPctConfig` (default, 30, 80, 0, reject of 29, 81 and `x`, RTC round trip), `testReceptionLowPctLatch` (limit 30, default rules, limit 0), `ConfigSchemaTests.rangesMatchFirmwareConstants` and `ConfigSchemaTest.receptionLowPctAcceptsOffAndThirtyToEighty`.
-
-## Battery runtime preview in the Android config editor
-
-- **Code:** `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/RuntimePreview.kt`, `ConfigEditorScreen.kt`, `MainActivity.kt`, `SensorHealthScreen.kt`, `android/RlcdPhone/app/src/test/java/com/rlcdpanel/phone/protocol/RuntimePreviewTest.kt`
-- `RuntimePreview` (phone only) ports the macOS `RuntimePreview.swift` ratio model: the `RUNTIME h` value of the last `STATUS` scales with the ratio of the drain rates of the current and the edited schedule. The drain rate is `(day_h / (wake_interval_s + awake) + night_h / (night_wake_interval_s + awake)) / 24`. The sleep current is not modelled, so the value is an estimate.
-- The awake time follows `BatteryHistory::estimate`: the `AWAKE avg_ms` mean counts from 8 samples and above 2000 ms, else the constant 10 s applies. A `RUNTIME h` value at the cap of 2388 h gives no preview; a result stops at 2388 h.
-- `night_wake_interval_s` counts only for the quiet hours (22 to 7 is 9 of 24 hours; equal start and end is 0). A night interval of 0 uses `wake_interval_s` for all 24 hours. The quiet window comes from the draft or the `CONFIG` values, else from the `QUIET` line.
-- `ConfigEditorScreen` shows `Laufzeit ca. <N> h` below the `night_wake_interval_s` field and `Laufzeit --` without a `RUNTIME` value, without an `AWAKE` mean, for a draft value that is no integer and for an interval outside the key range. It shows nothing before the first `STATUS` read. The preview sends no command.
-- The current schedule is the cached `CONFIG` of the moment of the `STATUS` read (`SensorHealthState.measuredConfig`); a later `CONFIG` read does not move it.
-- The firmware does not change; the RTC layout and `STATE_VERSION` do not change.
-- Tests: `RuntimePreviewTest` (doubled `wake_interval_s` gives the macOS value 764, night interval only for the quiet hours, missing runtime and zero awake samples give null, invalid draft gives null, cap and few samples). `scripts/check-protocol-sync.sh` passes. The Gradle tests run in GitHub Actions CI (no Android SDK on the local host). The behavior on a device is not tested.
 
 ## Hour window argument for the console command FRSI
 
@@ -5138,3 +5116,11 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - A `MEMORY` line with `largest=` below 16384 bytes gives `isLow` true. The screens put the `⚠` mark before the heap text. This is the limit of the macOS `MemoryMetrics.lowLargestBytes`.
 - A missing `MEMORY` line gives `memory` null and the text `Heap --` without a mark.
 - Tests: `StatusReplyTest.kt` (phone and watch) cover 16383 (low), 16384 (not low), the constant and a missing line; `SensorHealthTextTest.kt` covers `Heap --`.
+
+## Battery runtime preview removed from the macOS and Android config editors
+
+- **Code:** `macos/RlcdCompanion/Sources/RlcdCompanion/ConfigEditorView.swift`, `AppModel.swift`, `android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/ConfigEditorScreen.kt`, `MainActivity.kt`, `SensorHealthScreen.kt`
+- The panel has no battery operation now, so the `About <N> h on battery` text (macOS) and the `Laufzeit ca. <N> h` text (Android) under `night_wake_interval_s` gave a false figure. Both texts are gone.
+- Removed: `RuntimePreview.swift` and `RuntimePreview.kt` with their tests, `AppModel.diagnosticsConfig` (macOS) and `SensorHealthState.measuredConfig` plus the `measuredConfig` parameter of `ConfigEditorScreen` (Android). The `wake_interval_s` and `night_wake_interval_s` keys stay in both editors.
+- The `RUNTIME` and `AWAKE` parsers and the diagnostics views stay. The firmware does not change; the RTC layout and `STATE_VERSION` do not change.
+- Validation: the 1166 `RlcdProtocolTests` pass in an isolated `RlcdProtocol` package. The local host cannot compile the SwiftUI target (no `SwiftUIMacros` plugin) and has no Android SDK, so `swift build -c release` and `gradle testDebugUnitTest assembleDebug` run in CI.
