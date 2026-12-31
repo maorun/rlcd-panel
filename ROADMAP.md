@@ -151,13 +151,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: The host test count does not drop. Add host tests for the common operations and for the table order. The preview images of `scripts/generate-display-preview.sh` do not change. Run the host unit tests and `arduino-cli compile rlcd_panel`.
   Rank: Score 23/40 (Use 1, Setup 4, Harmony 9, Safety 9, Effort M)
 
-- [ ] Describe the USB-only loop in AGENTS.md and README.md
-  Area: docs, tech-debt, firmware
-  Location: AGENTS.md, README.md
-  Goal: `AGENTS.md` invariant 7 and many module lines still describe the deep sleep cycle, `loop()` that never runs and the battery wake intervals. A new contributor reads wrong rules. Rewrite invariant 7 for the continuous `loop()`, the 10 s scan gate and `consoleListenGrace`. Mark the battery and wake cycle lines as inactive.
-  Test: `rg -n 'esp_deep_sleep_start' AGENTS.md README.md` finds no rule that the code breaks. Run the host unit tests to confirm that no test reads the changed text.
-  Rank: Score 22/40 (Use 0, Setup 5, Harmony 7, Safety 10, Effort S)
-
 - [ ] Move the module details from AGENTS.md to FEATURES.md
   Area: docs, tech-debt
   Location: AGENTS.md, FEATURES.md

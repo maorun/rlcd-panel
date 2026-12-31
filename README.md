@@ -126,20 +126,20 @@ The view shows the name of one sensor and, for the last 7 days, one bar for each
 
 ![Low battery alert on the dashboard](docs/display_preview_low_battery.png)
 
-If the battery is low, an inverted warning banner replaces the header bar in every view. The preview shows the banner on the dashboard. The alert uses hysteresis, so it does not flicker around the threshold.
+(Inactive on the USB-only firmware: the panel battery ADC check is off.) If the battery is low, an inverted warning banner replaces the header bar in every view. The preview shows the banner on the dashboard. The alert uses hysteresis, so it does not flicker around the threshold.
 
 ### Switching Views with the `KEY` Button
 
 1. Press `KEY` (`GPIO18`) once. A debounced press (30 ms) moves to the next view.
-2. After a `KEY` wakeup or a power-on, the board stays awake for 3 s. Each further press in this window redraws the next view without a new wakeup.
-3. A press while the board sleeps wakes it through `ext0` on `GPIO18`. This press also moves to the next view.
-4. The selected view stays in RTC memory across deep sleep, so the timer wakeups redraw the same view.
+2. The board stays awake, so each press redraws the next view at once (the loop polls `KEY`).
+3. The `KEY` wakeup from deep sleep (`ext0` on `GPIO18`) is inactive on the USB-only firmware.
+4. The selected view stays in RTC memory, so each scan cycle redraws the same view.
 
 To render a single view by hand, run `render_display_preview <out.bmp> [mode 0..5] [low]` (source: `tools/render_display_preview.cpp`). The scene list for all previews is `PREVIEW_SCENES` in `tools/preview_scenes.h`.
 
 ## Power Management
 
-The firmware sleeps between measurements. Each cycle scans BLE for 4 s, redraws the display, and enters deep sleep. A cycle starts every 60 s by default. The `config.ini` key `wake_interval_s` (30 to 900) sets this interval on battery power; USB power keeps 10 s. The key `temp_unit` (`C` or `F`, default `C`) selects the temperature unit of the tiles, the dew point line, the 24-hour record line and the console command `STATUS`; the MicroSD files, the limits and the alerts stay in Celsius. The key `night_wake_interval_s` (0 is off, else 60 to 1800) replaces it on battery power during the quiet hours; an invalid RTC time uses `wake_interval_s`. The reflective LCD keeps the image without power. RTC memory keeps the sensor registry, battery reading, and view mode. Press `KEY` to wake the board and cycle the view. The serial port is not active during deep sleep, so hold `BOOT` while you connect `PWR` or USB to flash (see above).
+The firmware runs on USB power only and does not enter deep sleep. After the start, `loop()` runs without end: it serves the USB serial console and the BLE console, reads the `BOOT` and `KEY` buttons and feeds the 60 s task watchdog. A scan cycle (BLE scan for 4 s, sensor read, redraw, hourly SD write) starts every 10 s (`PowerConfig::USB_SLEEP_INTERVAL_S`). While a BLE central stays connected, the loop delays a due scan for up to 15 s (`PowerManager::consoleListenGrace`) so that a console command can finish. The `config.ini` keys `wake_interval_s` and `night_wake_interval_s` apply to battery power only and have no effect now; the battery alert and the battery protection are inactive. The key `temp_unit` (`C` or `F`, default `C`) selects the temperature unit of the tiles, the dew point line, the 24-hour record line and the console command `STATUS`; the MicroSD files, the limits and the alerts stay in Celsius. The reflective LCD keeps the image without power. RTC memory keeps the sensor registry and the view mode across a soft restart only; a power-on starts empty (a MicroSD checkpoint restores part of the state). Hold `BOOT` while you connect `PWR` or USB to flash (see above).
 
 ## Build, Test, Preview, and Flash Commands
 
@@ -260,7 +260,7 @@ With value 1, only the read commands run; `SET` gives `ERR READ_ONLY`. With valu
 
 ### BLE telemetry broadcast
 
-With `ble_broadcast_enabled=1`, the wake cycle advertises the four climate tiles after each scan. The advertisement is non-connectable, lasts 1500 ms on battery power (750 ms for each of the 2 pages) and 2000 ms on USB power (interval 20 ms) and stops before the deep sleep. A low battery alert and the empty battery protection skip it. The key is 0 by default.
+With `ble_broadcast_enabled=1`, each scan cycle advertises the four climate tiles after each scan. The advertisement is non-connectable, lasts 1500 ms on battery power (750 ms for each of the 2 pages) and 2000 ms on USB power (interval 20 ms) and stops before the next loop pass. A low battery alert and the empty battery protection skip it. The key is 0 by default.
 
 The Manufacturer Data field has 20 bytes: the company ID `0xFFFF` (`FF FF`) and an 18-byte payload. With the 3-byte flags field and the 2-byte AD header, the advertising data has 25 of 31 bytes.
 

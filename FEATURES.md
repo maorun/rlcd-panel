@@ -5105,3 +5105,9 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - macOS: `WidgetRoom.lost` (optional in the snapshot file, an older file decodes to false). `WidgetSnapshot.build` adds a lost room for each slot that `ConfigReply.isConfigured(slot:)` accepts. `temperatureText` gives `LOST`, `humidityText` gives an empty text, and both give `--` for a stale snapshot.
 - Android: `ClimateWidgetModel.LOST_VALUE` replaces the `STALE` badge for a configured tile without its valid bit. An empty store or a frame older than 35 minutes still gives the empty state.
 - Tests: `WidgetSnapshotTests` (fresh clear bit, stale frame, set bit, old file) and `ClimateWidgetModelTest`.
+
+## USB-only loop in AGENTS.md and README.md
+- `AGENTS.md` invariant 7 describes the continuous `loop()`: `setup()` runs `runPeriodicCycle(true)` once, then `loop()` runs about every 10 ms and starts `runPeriodicCycle(false)` only when `PowerManager::scanDue` is true (10 s gate, `PowerConfig::USB_SLEEP_INTERVAL_S`). `PowerManager::consoleListenGrace` delays a due scan for up to 15 s while a BLE central is connected.
+- The new section `USB-Only Status` of `AGENTS.md` marks deep sleep, the `KEY` wakeup, the battery wake intervals, the panel battery check and the battery alerts as inactive. The module lines keep their text and are read as inactive history.
+- `README.md` (views, `Power Management`, `Low Battery Alert`, telemetry broadcast) matches the loop. `PowerPlatform::enterDeepSleep` and `releasePinsAfterSleep` stay in `power_manager.h` but the sketch calls neither.
+- Check: `rg -n 'esp_deep_sleep_start' AGENTS.md README.md` finds only the sentence that says the sketch does not call it. No host test reads these two files.

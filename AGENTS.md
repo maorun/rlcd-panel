@@ -4,6 +4,10 @@
 
 `rlcd-panel` contains the standalone `Arduino CLI` (`esp32:esp32@3.3.12`) firmware for the **Waveshare ESP32-S3-RLCD-4.2** (`B0GF23YC3Y`) reflective LCD panel. The device scans BLE advertisements from up to five **SwitchBot IP65 Indoor/Outdoor Thermo-Hygrometers** (`WoIOSensor`, `B0DXPHZMMP`), reads the onboard `SHTC3` sensor over I²C, and renders a 4-tile climate dashboard onto the 400×300 `ST7305` RLCD screen.
 
+## USB-Only Status (read first)
+
+The firmware runs on USB power in a continuous `loop()` (see invariant 7). Deep sleep, the `KEY` wakeup, the battery wake intervals (`wake_interval_s`, `night_wake_interval_s`), the panel battery ADC check, the low battery alert and the empty battery protection are **inactive**. The code and the RTC fields stay in the sources. Read each module line below that mentions a wake cycle, a timer wakeup, a `KEY` wakeup, battery power, `AwakeTimeStats`, `CycleTracker` or deep sleep as **inactive history**: on the board `WAKE cause` is always `POWER_ON`, `AwakeTimeStats` gets no sample and the battery runtime lines show `--`. "Wake cycle" means one `runPeriodicCycle` call. Rules for the console, the latches, the config keys and the logs stay valid.
+
 ## Repository Structure
 
 - `rlcd_panel/sketch.yaml`: Pinned `arduino-cli` build profile `rlcd_panel_s3` (`esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB` on `esp32:esp32@3.3.12`).
@@ -151,7 +155,7 @@
 4. **ST7305 Framebuffer Packing:** The 400×300 display uses `15,000` bytes with column-major block packing and inverted Y (`byte_index = (x / 2) * 75 + ((299 - y) / 4)`, `bit = 7 - (((299 - y) % 4) * 2 + (x % 2))`).
 5. **MicroSD Card (`SD_MMC`):** Always call `SD_MMC.setPins(38, 21, 39)` before `SD_MMC.begin("/sdcard", true)`.
 6. **Build Cleanliness:** Do not commit `build/`, `rlcd_panel/build/`, `firmware_backups/`, or `test_runner` binaries.
-7. **Deep Sleep Cycle:** `setup()` runs one wake cycle (restore, scan, render, save, `esp_deep_sleep_start()`); `loop()` never runs. Use the RTC-backed `nowMs()` for timestamps, not `millis()`, which restarts after sleep. Call `PowerPlatform::releasePinsAfterSleep()` first in `setup()`: it frees the KEY pin and the held display pins (`CS`, `DC`, `RST`) after they were driven high.
+7. **Continuous USB Loop:** The firmware runs on USB power only and never enters deep sleep. `setup()` restores the state, runs one `runPeriodicCycle(true)` and returns; `loop()` then runs without end (about every 10 ms) and handles the console (USB serial and BLE), the `BOOT` and `KEY` buttons and the watchdog feed. `loop()` calls `runPeriodicCycle(false)` (BLE scan, sensor read, render, hourly SD write) only when `PowerManager::scanDue` is true: the gate is `PowerConfig::USB_SLEEP_INTERVAL_S` (10 s) since `PersistentState::last_scan_ms`, because `usbOnlyBattery()` fixes the power source to USB. `PowerManager::consoleListenGrace` keeps the loop out of the scan cycle for up to `BLE_CONSOLE_GRACE_MS` (15 s) while a BLE central is connected and a scan is due, so an open BLE console command finishes first. `PowerPlatform::enterDeepSleep` (with `esp_deep_sleep_start()`) and `PowerPlatform::releasePinsAfterSleep()` stay in `power_manager.h`, but `rlcd_panel.ino` calls neither. Use the RTC-backed `nowMs()` for timestamps, not `millis()`.
 8. **SHTC3 Calibration Offset:** The onboard SHTC3 temperature sensor is subject to PCB self-heating and applies a default calibration offset of `-1.9 °C` (`Shtc3Codec::DEFAULT_TEMP_OFFSET_C`).
 
 ## Verification Commands
