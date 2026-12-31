@@ -1654,7 +1654,7 @@ public:
 // The CONFIG reply and tools/check_config.cpp send one line "WARN key=<key> reason=<REASON>" for each warning.
 class DeviceConfigWarnings {
 public:
-  static constexpr size_t MAX_WARNINGS = 4;
+  static constexpr size_t MAX_WARNINGS = 7;
   // Longest line: "WARN key=night_wake_interval_s reason=WALL_WITHOUT_OUTDOOR\n" is below 64 bytes.
   static constexpr size_t MAX_LINE_SIZE = 64;
   static constexpr size_t MAX_TEXT_SIZE = MAX_WARNINGS * MAX_LINE_SIZE;
@@ -1680,6 +1680,16 @@ public:
     if (c.outdoor_slot != 0 && c.outdoor_slot <= DeviceConfig::MAX_OUTDOOR_SLOT &&
         ((c.climate_alert_tiles >> c.outdoor_slot) & 1u) != 0) {
       out[n++] = Warning{"climate_alert_tiles", "OUTDOOR_ALERTS"};
+    }
+    // The USB-only firmware never sleeps and never checks the panel battery: these keys have no effect.
+    if (c.wake_interval_s != DeviceConfig::DEFAULT_WAKE_INTERVAL_S) {
+      out[n++] = Warning{"wake_interval_s", "NO_EFFECT"};
+    }
+    if (c.night_wake_interval_s != DeviceConfig::DEFAULT_NIGHT_WAKE_INTERVAL_S) {
+      out[n++] = Warning{"night_wake_interval_s", "NO_EFFECT"};
+    }
+    if (c.battery_offset_mv != DeviceConfig::DEFAULT_BATTERY_OFFSET_MV) {
+      out[n++] = Warning{"battery_offset_mv", "NO_EFFECT"};
     }
     return n;
   }

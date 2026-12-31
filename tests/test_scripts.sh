@@ -49,6 +49,17 @@ expect "warning only exit 0" "$([[ ${status} -eq 0 ]]; echo $?)"
 expect "warning only WARN line" "$(grep -q '^WARN key=wall_frsi_pct reason=WALL_WITHOUT_OUTDOOR$' <<<"${out}"; echo $?)"
 expect "warning only 0 rejected" "$(grep -q '^REJECTED count=0$' <<<"${out}"; echo $?)"
 
+# NO_EFFECT: keys without effect on the USB-only firmware give one WARN line each and exit 0.
+printf 'wake_interval_s=90\nnight_wake_interval_s=600\nbattery_offset_mv=-50\n' > "${TMP}/noeffect.ini"
+run_check "${TMP}/noeffect.ini"
+expect "no effect exit 0" "$([[ ${status} -eq 0 ]]; echo $?)"
+for key in wake_interval_s night_wake_interval_s battery_offset_mv; do
+  expect "no effect WARN ${key}" "$([[ $(grep -c "^WARN key=${key} reason=NO_EFFECT$" <<<"${out}") -eq 1 ]]; echo $?)"
+done
+printf 'wake_interval_s=60\nnight_wake_interval_s=0\nbattery_offset_mv=0\n' > "${TMP}/noeffect_default.ini"
+run_check "${TMP}/noeffect_default.ini"
+expect "no effect default no WARN" "$(! grep -q '^WARN' <<<"${out}"; echo $?)"
+
 # The sample file stays valid.
 run_check "${REPO_ROOT}/tools/sample_config.ini"
 expect "sample config exit 0" "$([[ ${status} -eq 0 ]]; echo $?)"
