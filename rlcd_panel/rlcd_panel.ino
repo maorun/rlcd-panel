@@ -12,6 +12,7 @@
 #include <freertos/portmacro.h>
 #include <esp_mac.h>
 #include <esp_task_wdt.h>
+#include <esp_core_dump.h>
 
 #include "audio_alert.h"
 #include "audio_loopback.h"
@@ -1939,6 +1940,38 @@ struct ConsoleDispatcher {
                        }
                      }, []() { Serial.flush(); delay(50); },
                      []() { esp_restart(); });
+    } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CRASH) {
+      // Flash read of the coredump partition only: no card access, no state change. NOT_FOUND is "no dump"; a corrupt dump
+      // (INVALID_CRC, INVALID_SIZE), a flash error, a failed summary read or a build without ELF core dumps gives ERR READ_FAILED.
+      // The summary struct is large, so it lives on the heap, not on the loop task stack.
+      CrashSummary crash;
+      bool crash_read_ok = false;
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH && CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF
+      const esp_err_t crash_check = esp_core_dump_image_check();
+      if (crash_check == ESP_ERR_NOT_FOUND) {
+        crash_read_ok = true; // no dump: CRASH NONE
+      } else if (crash_check == ESP_OK) {
+        esp_core_dump_summary_t* core_summary = static_cast<esp_core_dump_summary_t*>(malloc(sizeof(esp_core_dump_summary_t)));
+        if (core_summary != nullptr) {
+          if (esp_core_dump_get_summary(core_summary) == ESP_OK) {
+            crash_read_ok = true;
+            crash.present = true;
+            memcpy(crash.task, core_summary->exc_task, sizeof(crash.task) < sizeof(core_summary->exc_task) ? sizeof(crash.task) : sizeof(core_summary->exc_task));
+            crash.pc = core_summary->exc_pc;
+            crash.cause = core_summary->ex_info.exc_cause;
+            crash.depth = core_summary->exc_bt_info.corrupted ? 0 : core_summary->exc_bt_info.depth;
+            for (size_t i = 0; i < CrashSummary::MAX_BACKTRACE && i < crash.depth; ++i) {
+              crash.backtrace[i] = core_summary->exc_bt_info.bt[i];
+            }
+          }
+          free(core_summary);
+        }
+      }
+#endif
+      Runner::showCrash(sink, crash, crash_read_ok);
+    } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::CRASH_CLEAR) {
+      // esp_core_dump_image_erase is always available, also without ELF core dumps.
+      Runner::crashClear(sink, []() { return esp_core_dump_image_erase() == ESP_OK; });
     } else if (status == SerialParseStatus::OK && command.kind == SerialCommandKind::IDENTIFY) {
       // Raw flush like PATTERN (no display_invert); one note under the BEEP rules. No card access. The next wake cycle
       // renders the normal view again.

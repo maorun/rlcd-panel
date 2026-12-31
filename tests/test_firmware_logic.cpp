@@ -18231,7 +18231,7 @@ void testSerialHelpGateClosedWithoutRow() {
   assert(none.kind == SerialCommandKind::NONE);
   assert(std::string(BleConsoleBridge::gate(none, 1)).empty());
   SerialCommand unknown;
-  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::BATTERY_CAL) + 1); // a kind without a row
+  unknown.kind = static_cast<SerialCommandKind>(static_cast<uint8_t>(SerialCommandKind::CRASH_CLEAR) + 1); // a kind without a row
   assert(SerialCommandRules::find(unknown) == nullptr);
   for (uint8_t level = 0; level < 3; ++level) {
     assert(std::string(BleConsoleBridge::gate(unknown, level)) == "ERR NOT_OVER_BLE\n");
@@ -18297,6 +18297,148 @@ void testSerialHelpReply() {
     }
     assert(action == BleConsoleBridge::Action::RUN && command.kind == SerialCommandKind::HELP);
   }
+}
+
+// ---- Console commands CRASH and CRASH CLEAR ----
+void testCrashCommand() {
+  SerialCommand cmd;
+  assert(parseText("CRASH", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::CRASH);
+  assert(parseText("CRASH CLEAR", cmd) == SerialParseStatus::OK && cmd.kind == SerialCommandKind::CRASH_CLEAR);
+  for (const char* bad : {"CRASH 1", "CRASH ", "CRASH CLEAR ", "CRASH CLEAR 1", "CRASH clear", "CRASH CLEARX", "CRASH  CLEAR"}) {
+    assert(parseText(bad, cmd) == SerialParseStatus::BAD_ARG);
+  }
+  assert(parseText("CRASHX", cmd) == SerialParseStatus::UNKNOWN);
+  // full summary
+  CrashSummary full;
+  full.present = true;
+  strcpy(full.task, "loopTask");
+  full.pc = 0x400d1234;
+  full.cause = 29;
+  full.backtrace[0] = 0x400d1234;
+  full.backtrace[1] = 0x400d5678;
+  full.backtrace[2] = 0x40081abc;
+  full.depth = 3;
+  FakeSink sink;
+  TestRunner::showCrash(sink, full);
+  std::string here = __FILE__;
+  const size_t cut = here.rfind("tests/");
+  const std::string root = cut == std::string::npos ? std::string() : here.substr(0, cut);
+  std::ifstream in(root + "tests/fixtures/crash_reply_sample.txt");
+  assert(in.good());
+  const std::string fixture((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  assert(sink.out == fixture);
+  const size_t crc_at = sink.out.find("CRC32 ");
+  assert(crc_at != std::string::npos);
+  SerialCrc32 crc;
+  crc.update(reinterpret_cast<const uint8_t*>(sink.out.data()), crc_at);
+  char expect[24];
+  snprintf(expect, sizeof(expect), "CRC32 %08lx\n", static_cast<unsigned long>(crc.value()));
+  assert(sink.out.substr(crc_at) == expect);
+  // empty backtrace
+  CrashSummary empty = full;
+  empty.depth = 0;
+  char text[CrashReplyFormat::MAX_TEXT_SIZE];
+  assert(CrashReplyFormat::format(empty, text, sizeof(text)) > 0);
+  assert(std::string(text) == "CRASH task=loopTask pc=400d1234 cause=29 bt=\n");
+  // backtrace limit: a depth above 16 keeps 16 entries
+  CrashSummary many = full;
+  for (size_t i = 0; i < CrashSummary::MAX_BACKTRACE; ++i) {
+    many.backtrace[i] = 0x40000000u + static_cast<uint32_t>(i);
+  }
+  many.depth = 40;
+  const size_t many_len = CrashReplyFormat::format(many, text, sizeof(text));
+  assert(many_len == strlen(text) && text[many_len - 1] == '\n');
+  size_t commas = 0;
+  for (size_t i = 0; i < many_len; ++i) {
+    commas += text[i] == ',' ? 1 : 0;
+  }
+  assert(commas == CrashSummary::MAX_BACKTRACE - 1);
+  assert(std::string(text).find(",4000000f\n") != std::string::npos);
+  // task text: space and control characters become '_', a full 16 character name without terminator stays bounded
+  CrashSummary odd = full;
+  memset(odd.task, 'A', sizeof(odd.task));
+  assert(CrashReplyFormat::format(odd, text, sizeof(text)) > 0);
+  assert(std::string(text).rfind("CRASH task=AAAAAAAAAAAAAAAA pc=", 0) == 0);
+  strcpy(odd.task, "a b\x01");
+  assert(CrashReplyFormat::format(odd, text, sizeof(text)) > 0 && std::string(text).rfind("CRASH task=a_b_ pc=", 0) == 0);
+  assert(CrashReplyFormat::format(full, text, 8) == 0);
+  // small values keep the 8 digit zero padding
+  CrashSummary small = full;
+  small.pc = 0x1234;
+  small.cause = 0;
+  small.backtrace[0] = 0x56;
+  small.depth = 1;
+  assert(CrashReplyFormat::format(small, text, sizeof(text)) > 0);
+  assert(std::string(text) == "CRASH task=loopTask pc=00001234 cause=0 bt=00000056\n");
+  // an unreadable or corrupt dump gives an error line and no CRC32 line
+  FakeSink unreadable;
+  TestRunner::showCrash(unreadable, full, false);
+  assert(unreadable.out == "ERR READ_FAILED\n");
+  // no dump
+  FakeSink none;
+  TestRunner::showCrash(none, CrashSummary{});
+  const std::string none_body = "CRASH NONE\n";
+  SerialCrc32 none_crc;
+  none_crc.update(reinterpret_cast<const uint8_t*>(none_body.data()), none_body.size());
+  snprintf(expect, sizeof(expect), "CRC32 %08lx\n", static_cast<unsigned long>(none_crc.value()));
+  assert(none.out == none_body + expect);
+  // CRASH CLEAR
+  FakeSink cleared;
+  bool erased = false;
+  TestRunner::crashClear(cleared, [&] { erased = true; return true; });
+  assert(erased && cleared.out == "OK CRASH CLEAR\n");
+  FakeSink failed;
+  TestRunner::crashClear(failed, [] { return false; });
+  assert(failed.out == "ERR ERASE_FAILED\n");
+  // no card access
+  FakeConsoleStorage storage;
+  FakeSink quiet;
+  parseText("CRASH", cmd);
+  TestRunner::execute(storage, quiet, cmd);
+  parseText("CRASH CLEAR", cmd);
+  TestRunner::execute(storage, quiet, cmd);
+  assert(quiet.out.empty() && storage.mounts == 0);
+  // rules and BLE gate
+  parseText("CRASH", cmd);
+  const SerialCommandRule* read_rule = SerialCommandRules::find(cmd);
+  assert(read_rule != nullptr && read_rule->ble == 1 && !read_rule->write && !read_rule->card);
+  for (uint8_t level = 1; level <= 2; ++level) {
+    assert(std::string(BleConsoleBridge::gate(cmd, level)).empty());
+  }
+  parseText("CRASH CLEAR", cmd);
+  const SerialCommandRule* clear_rule = SerialCommandRules::find(cmd);
+  assert(clear_rule != nullptr && clear_rule->ble == 2 && clear_rule->write && !clear_rule->card);
+  assert(std::string(BleConsoleBridge::gate(cmd, 1)) == "ERR READ_ONLY\n");
+  assert(std::string(BleConsoleBridge::gate(cmd, 2)).empty());
+  {
+    BleConsoleBridge bridge;
+    bridge.setLevel(1);
+    assert(bridge.onConnect());
+    SerialCommand fed;
+    const char* reply = "";
+    BleConsoleBridge::Action action = BleConsoleBridge::Action::NONE;
+    for (const char c : std::string("CRASH CLEAR\n")) {
+      action = bridge.feed(static_cast<uint8_t>(c), fed, reply);
+    }
+    assert(action == BleConsoleBridge::Action::REPLY && std::string(reply) == "ERR READ_ONLY\n");
+  }
+  {
+    BleConsoleBridge bridge;
+    bridge.setLevel(1);
+    assert(bridge.onConnect());
+    SerialCommand fed;
+    const char* reply = "";
+    BleConsoleBridge::Action action = BleConsoleBridge::Action::NONE;
+    for (const char c : std::string("CRASH 1\n")) {
+      action = bridge.feed(static_cast<uint8_t>(c), fed, reply);
+    }
+    assert(action == BleConsoleBridge::Action::REPLY && std::string(reply) == "ERR BAD_ARG\n");
+  }
+  // the two HELP rows
+  FakeSink help;
+  TestRunner::showHelp(help);
+  assert(help.out.find("\nCRASH,1,1,0,0\n") != std::string::npos);
+  assert(help.out.find("\nCRASH CLEAR,1,2,1,0\n") != std::string::npos);
 }
 
 // ---- Console command BATTERY CAL ----
@@ -35181,6 +35323,7 @@ testSerialConfigNegativeSmallOffset();
   testRtcTrimParserAndGate();
   testNtpSyncCommand();
   testRebootCommand();
+  testCrashCommand();
   testCalibrationAge();
   testCalibrationAgeHelpers();
   testConfigRestoreCalibrationDate();

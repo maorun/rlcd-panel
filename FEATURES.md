@@ -5084,3 +5084,12 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - `scripts/check-fixtures.sh` checks the `CRC32` line of each `tests/fixtures/*_reply*_sample.txt` file. The CRC-32 (IEEE, same value as `SerialCrc32`) covers all bytes before the `CRC32` line, the `BEGIN` line included. A sample without a `CRC32` line (an `OK` reply) is skipped.
 - The script prints `BAD <file>` for each mismatch and exits 1. It exits 2 for a bad argument or a directory without a sample. An optional directory argument checks another folder.
 - `--self-test` checks a good and a bad sample. The CI job `Host tests` runs the check and the self-test. `tests/test_scripts.sh` runs both and proves that one changed byte in a copy of a sample gives exit 1.
+
+## Console command CRASH with the core dump summary
+
+- `CRASH` reads the core dump of the last panic from the `coredump` partition (`esp_core_dump_image_check`, `esp_core_dump_get_summary`). The reply is `CRASH task=<name> pc=<8 hex digits> cause=<N> bt=<hex list>` and the `CRC32` line. Without a dump the reply is `CRASH NONE` and the `CRC32` line.
+- The backtrace holds at most 16 comma separated 8 digit hex values (`CrashSummary::MAX_BACKTRACE`). A corrupted backtrace or a depth of 0 gives `bt=`. The task name shows `_` for a space or a control character. A corrupt dump, a flash error or a failed summary read gives `ERR READ_FAILED` and no `CRC32` line (`ESP_ERR_NOT_FOUND` from `esp_core_dump_image_check` is no dump).
+- `CRASH CLEAR` erases the dump (`esp_core_dump_image_erase`) and replies `OK CRASH CLEAR`, or `ERR ERASE_FAILED`. `ERR BAD_ARG` follows any other extra text.
+- `SerialCommandRules` has the rows `CRASH` (`ble` 1, `write` 0, `card` 0) and `CRASH CLEAR` (`ble` 2, `write` 1, `card` 0), so `CRASH CLEAR` gives `ERR READ_ONLY` on BLE with `ble_console` 1. Both commands read or erase flash only, need no card and change no RTC state. `STATE_VERSION` does not change.
+- `CrashReplyFormat::format` builds the reply text and runs on the host. `tests/fixtures/crash_reply_sample.txt` and `tests/fixtures/help_reply_sample.txt` hold the samples.
+- Tests: `testCrashCommand`.

@@ -41,14 +41,14 @@ private:
   uint32_t crc_ = 0xFFFFFFFFU;
 };
 
-enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE, CONFIG_RESTORE, CONFIG_BACKUP, SLOT_ADOPT, BATTERY_CAL };
+enum class SerialCommandKind : uint8_t { NONE = 0, LIST, DUMP, INFO, CONFIG, CALIB, STATUS, BEEP, TIME, HISTORY, VERSION, SET, EVENTS, PATTERN, SCAN, MUTE, SCREEN, SALT, RTC_TRIM, WEEK, SLOT_CLEAR, SLOT_SWAP, SLOT_REPLACE, REJECTS, ACK, IDENTIFY, SNOOZE, NTP_SYNC, FRSI, SELFTEST, SPREAD, TAIL, TODAY, DAYS, RECEPTION, ALERTS, HELP, VERIFY, SET_BEGIN, SET_ABORT, SET_COMMIT, REBOOT, CALIB_AGE, CONFIG_RESTORE, CONFIG_BACKUP, SLOT_ADOPT, BATTERY_CAL, CRASH, CRASH_CLEAR };
 
 enum class SerialParseStatus : uint8_t {
   OK = 0,
   EMPTY,    // blank line: ignored without a reply
   UNKNOWN,  // unknown command, extra argument or non-printable byte
   TOO_LONG, // line above MAX_LINE_SIZE
-  BAD_ARG,  // CONFIG CHANGED with extra text (CHANGEDX, CHANGED 1); DAYS with 0, above 31, a leading zero, a non-digit, no number or extra text; CONFIG <key> with extra text; CALIB without a reference, with a reference above 10 or with extra text; BEEP and ACK without a bit, above 7 or with extra text; TIME with an argument other than SET, TIME SET with a bad format or date or a year outside 2025 to 2099; EVENTS with a number outside 1 to 32, a leading zero, a non-digit or extra text; PATTERN without a digit, above 2, negative or with extra text; SCAN with extra text; MUTE without a digit, above 1 or with extra text; SNOOZE without a number, above 720, with a non-digit, a sign or extra text; SLOT CLEAR without a slot number, with a number outside 1 to 10 or with extra text; SLOT SWAP without two different slot numbers 1 to 10 or with extra text; SLOT REPLACE without a slot number 1 to 10 and one MAC of the form AA:BB:CC:DD:EE:FF (not all zero), with a leading zero, a second space or extra text; SCREEN, HELP and IDENTIFY with extra text; VERIFY without a name or with a name that DUMP rejects (a path, a wrong pattern, a second word); NTP SYNC with extra text; FRSI without a room number 0 to 10 and a different wall slot 1 to 10, with a window outside 3 to 24, a leading zero, a non-digit or extra text; SELFTEST with extra text; RECEPTION and ALERTS with extra text; TODAY with a sensor above 10, a leading zero, a non-digit or extra text; SPREAD with a number outside 6 to 24, a leading zero, a non-digit or extra text; TAIL without a number, with a number outside 1 to 72, with a leading zero, a non-digit or extra text; HISTORY with a sensor above 10, a non-digit or extra text; SALT without a reference, with a reference above 10, with a salt other than MGCL2 or with extra text; BATTERY without CAL <mV>, with a value outside 2500 to 4400, a leading zero, a non-digit or extra text
+  BAD_ARG,  // CRASH with text other than CLEAR, CRASH CLEAR with extra text; CONFIG CHANGED with extra text (CHANGEDX, CHANGED 1); DAYS with 0, above 31, a leading zero, a non-digit, no number or extra text; CONFIG <key> with extra text; CALIB without a reference, with a reference above 10 or with extra text; BEEP and ACK without a bit, above 7 or with extra text; TIME with an argument other than SET, TIME SET with a bad format or date or a year outside 2025 to 2099; EVENTS with a number outside 1 to 32, a leading zero, a non-digit or extra text; PATTERN without a digit, above 2, negative or with extra text; SCAN with extra text; MUTE without a digit, above 1 or with extra text; SNOOZE without a number, above 720, with a non-digit, a sign or extra text; SLOT CLEAR without a slot number, with a number outside 1 to 10 or with extra text; SLOT SWAP without two different slot numbers 1 to 10 or with extra text; SLOT REPLACE without a slot number 1 to 10 and one MAC of the form AA:BB:CC:DD:EE:FF (not all zero), with a leading zero, a second space or extra text; SCREEN, HELP and IDENTIFY with extra text; VERIFY without a name or with a name that DUMP rejects (a path, a wrong pattern, a second word); NTP SYNC with extra text; FRSI without a room number 0 to 10 and a different wall slot 1 to 10, with a window outside 3 to 24, a leading zero, a non-digit or extra text; SELFTEST with extra text; RECEPTION and ALERTS with extra text; TODAY with a sensor above 10, a leading zero, a non-digit or extra text; SPREAD with a number outside 6 to 24, a leading zero, a non-digit or extra text; TAIL without a number, with a number outside 1 to 72, with a leading zero, a non-digit or extra text; HISTORY with a sensor above 10, a non-digit or extra text; SALT without a reference, with a reference above 10, with a salt other than MGCL2 or with extra text; BATTERY without CAL <mV>, with a value outside 2500 to 4400, a leading zero, a non-digit or extra text
   BAD_KEY,   // SET without a key of DeviceConfigParser::KEYS (also a missing '='); CONFIG <key> with an unknown key
   BAD_VALUE, // SET with a value that the DeviceConfigParser rules reject
   BAD_NAME, // DUMP without a name, or a name that is not climate_v5_YYYYMM.csv, climate_v4_YYYYMM.csv, climate_v3_YYYYMM.csv, climate_v2_YYYYMM.csv, daily_v1_YYYY.csv to daily_v7_YYYY.csv or events_v1_YYYY.csv
@@ -144,6 +144,8 @@ struct SerialCommandRules {
       {"CONFIG RESTORE", "CONFIG RESTORE", SerialCommandKind::CONFIG_RESTORE, false, 2, true, true},
       {"CONFIG BACKUP", "CONFIG BACKUP", SerialCommandKind::CONFIG_BACKUP, false, 1, false, true},
       {"BATTERY CAL", "BATTERY CAL 3700", SerialCommandKind::BATTERY_CAL, false, 1, false, false},
+      {"CRASH", "CRASH", SerialCommandKind::CRASH, false, 1, false, false},
+      {"CRASH CLEAR", "CRASH CLEAR", SerialCommandKind::CRASH_CLEAR, false, 2, true, false},
   };
   static constexpr size_t COUNT = sizeof(ROWS) / sizeof(ROWS[0]);
 
@@ -367,6 +369,18 @@ public:
       }
       out.kind = SerialCommandKind::HELP;
       return SerialParseStatus::OK;
+    }
+    if (matches(line, cmd_len, "CRASH")) {
+      // exactly "CRASH" or "CRASH CLEAR"
+      if (len == cmd_len) {
+        out.kind = SerialCommandKind::CRASH;
+        return SerialParseStatus::OK;
+      }
+      if (len == cmd_len + 6 && memcmp(line + cmd_len, " CLEAR", 6) == 0) {
+        out.kind = SerialCommandKind::CRASH_CLEAR;
+        return SerialParseStatus::OK;
+      }
+      return SerialParseStatus::BAD_ARG;
     }
     if (matches(line, cmd_len, "REBOOT")) {
       if (len != cmd_len) {
@@ -1336,11 +1350,55 @@ struct SelfTestChecks {
   }
 };
 
+// Core dump summary of the last panic (CRASH). The sketch fills it from esp_core_dump_get_summary; the formatter stays host-testable.
+struct CrashSummary {
+  static constexpr size_t TASK_SIZE = 16;     // esp_core_dump_summary_t::exc_task
+  static constexpr size_t MAX_BACKTRACE = 16; // esp_core_dump_bt_info_t::bt
+  bool present = false;                       // false: no dump on flash
+  char task[TASK_SIZE] = {0};
+  uint32_t pc = 0;
+  uint32_t cause = 0;
+  uint32_t backtrace[MAX_BACKTRACE] = {0};
+  uint32_t depth = 0;                         // entries the core reports; the reply keeps at most MAX_BACKTRACE
+};
+
+namespace CrashReplyFormat {
+  // Text of the reply without the CRC32 line, e.g. "CRASH task=loopTask pc=400d1234 cause=29 bt=400d1234,400d5678\n" or
+  // "CRASH NONE\n". The task text keeps printable characters without a space ('_' for others). The backtrace holds
+  // min(depth, MAX_BACKTRACE) comma separated 8 digit hex values; an empty backtrace gives "bt=". Returns the length, 0 when
+  // `capacity` is too small (MAX_TEXT_SIZE always fits).
+  static constexpr size_t MAX_TEXT_SIZE = 40 + CrashSummary::TASK_SIZE + CrashSummary::MAX_BACKTRACE * 9 + 16;
+  inline size_t format(const CrashSummary& summary, char* out, size_t capacity) {
+    if (capacity < MAX_TEXT_SIZE) {
+      return 0;
+    }
+    if (!summary.present) {
+      return static_cast<size_t>(snprintf(out, capacity, "CRASH NONE\n"));
+    }
+    char task[CrashSummary::TASK_SIZE + 1];
+    size_t t = 0;
+    for (; t < CrashSummary::TASK_SIZE && summary.task[t] != '\0'; ++t) {
+      const unsigned char c = static_cast<unsigned char>(summary.task[t]);
+      task[t] = (c > 0x20 && c < 0x7F) ? static_cast<char>(c) : '_';
+    }
+    task[t] = '\0';
+    size_t len = static_cast<size_t>(snprintf(out, capacity, "CRASH task=%s pc=%08lx cause=%lu bt=", task,
+                                              static_cast<unsigned long>(summary.pc), static_cast<unsigned long>(summary.cause)));
+    const size_t count = summary.depth < CrashSummary::MAX_BACKTRACE ? static_cast<size_t>(summary.depth) : CrashSummary::MAX_BACKTRACE;
+    for (size_t i = 0; i < count; ++i) {
+      len += static_cast<size_t>(snprintf(out + len, capacity - len, i == 0 ? "%08lx" : ",%08lx",
+                                          static_cast<unsigned long>(summary.backtrace[i])));
+    }
+    len += static_cast<size_t>(snprintf(out + len, capacity - len, "\n"));
+    return len;
+  }
+} // namespace CrashReplyFormat
+
 // Line side of the BLE console. The RX characteristic feeds feed(); a complete line goes through
 // the same SerialConsole parser as on USB. The bridge only decides what a central may run:
 //   ble_console 0: nothing (the service does not run)
-//   ble_console 1: the read commands; SET, MUTE, SNOOZE, ACK, SLOT CLEAR, SLOT SWAP, SLOT REPLACE, TIME SET and RTC TRIM reply "ERR READ_ONLY"
-//   ble_console 2: also SET, MUTE, SNOOZE, ACK, SLOT CLEAR, SLOT SWAP, SLOT REPLACE, TIME SET and RTC TRIM
+//   ble_console 1: the read commands; SET, MUTE, SNOOZE, ACK, SLOT CLEAR, SLOT SWAP, SLOT REPLACE, CRASH CLEAR, TIME SET and RTC TRIM reply "ERR READ_ONLY"
+//   ble_console 2: also SET, MUTE, SNOOZE, ACK, SLOT CLEAR, SLOT SWAP, SLOT REPLACE, CRASH CLEAR, TIME SET and RTC TRIM
 //   DUMP (a monthly file is too large for BLE), VERIFY (it reads a whole log file from the card), SCREEN (15,000 bytes), SCAN (the scan stops the BLE stack that carries
 //   the console) and NTP SYNC (the Wi-Fi sync blocks the loop and shares the radio with the console) and REBOOT (the restart drops the link) reply "ERR NOT_OVER_BLE" at each level.
 // Only one central connects. A disconnect clears the partial line.
@@ -4101,6 +4159,33 @@ public:
     send(sink, line);
   }
 
+  // CRASH: the core dump summary of the last panic from the sketch (esp_core_dump_get_summary). Reply "CRASH task=<name>
+  // pc=<8 hex digits> cause=<N> bt=<hex list>" or "CRASH NONE" without a dump, then the CRC32 line. `read_ok` false (corrupt dump,
+  // flash error, no ELF core dump support) gives "ERR READ_FAILED" and no CRC32 line. No card access, no state change.
+  static void showCrash(Sink& sink, const CrashSummary& summary, bool read_ok = true) {
+    if (!read_ok) {
+      send(sink, "ERR READ_FAILED\n");
+      return;
+    }
+    char text[CrashReplyFormat::MAX_TEXT_SIZE];
+    const size_t len = CrashReplyFormat::format(summary, text, sizeof(text));
+    if (len == 0 || !put(sink, reinterpret_cast<const uint8_t*>(text), len)) {
+      return;
+    }
+    SerialCrc32 crc;
+    crc.update(reinterpret_cast<const uint8_t*>(text), len);
+    char line[24];
+    snprintf(line, sizeof(line), "CRC32 %08lx\n", static_cast<unsigned long>(crc.value()));
+    send(sink, line);
+  }
+
+  // CRASH CLEAR: `erase()` removes the core dump (esp_core_dump_image_erase) and returns true on success. Replies
+  // "OK CRASH CLEAR" or "ERR ERASE_FAILED". No card access. ble 2: ERR READ_ONLY on BLE with ble_console 1.
+  template <typename Erase>
+  static void crashClear(Sink& sink, Erase erase) {
+    send(sink, erase() ? "OK CRASH CLEAR\n" : "ERR ERASE_FAILED\n");
+  }
+
   // REBOOT: restarts the panel on request (USB only, "ERR NOT_OVER_BLE" on BLE through BleConsoleBridge::gate). Order: `save()`
   // writes the RTC state, then the reply "OK REBOOT" goes out, `flush()` empties the serial output, `restart()` calls esp_restart() and
   // does not return on the board. A failed `save()` does not stop the restart (the RTC copy is not valid after a software reset anyway:
@@ -4828,7 +4913,8 @@ public:
         command.kind == SerialCommandKind::ALERTS || command.kind == SerialCommandKind::HELP ||
         command.kind == SerialCommandKind::REBOOT || command.kind == SerialCommandKind::CALIB_AGE ||
         command.kind == SerialCommandKind::CONFIG_RESTORE || command.kind == SerialCommandKind::CONFIG_BACKUP ||
-        command.kind == SerialCommandKind::BATTERY_CAL) {
+        command.kind == SerialCommandKind::BATTERY_CAL || command.kind == SerialCommandKind::CRASH ||
+        command.kind == SerialCommandKind::CRASH_CLEAR) {
       return;
     }
     if (!storage.mount()) {
@@ -4878,6 +4964,8 @@ public:
       case SerialCommandKind::CONFIG_RESTORE:
       case SerialCommandKind::CONFIG_BACKUP:
       case SerialCommandKind::BATTERY_CAL:
+      case SerialCommandKind::CRASH:
+      case SerialCommandKind::CRASH_CLEAR:
       case SerialCommandKind::VERSION:
       case SerialCommandKind::SET:
       case SerialCommandKind::SET_BEGIN:

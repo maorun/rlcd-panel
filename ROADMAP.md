@@ -21,13 +21,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 1: (Score 34–40)
 
-- [ ] Console command CRASH with the core dump summary
-  Area: feature, firmware, console, diagnostics
-  Location: rlcd_panel/serial_console.h (`SerialCommandKind`, `SerialConsoleRunner`, `SerialCommandRules`), rlcd_panel/rlcd_panel.ino, rlcd_panel/power_manager.h (`ResetReasonCodec`), tests/test_firmware_logic.cpp, tests/fixtures/help_reply_sample.txt, tests/fixtures/crash_reply_sample.txt
-  Goal: `STATUS` shows the count of abnormal resets, but not the cause. The partition table `app3M_fat9M_16MB` has a `coredump` partition, and the core writes a dump on a panic. Add `CRASH`. Read the summary with `esp_core_dump_get_summary`. Reply `CRASH task=<name> pc=<8 hex digits> cause=<N> bt=<hex list>` and the `CRC32` line, or `CRASH NONE` and the `CRC32` line without a dump. Add `CRASH CLEAR`, which erases the dump with `esp_core_dump_image_erase` and replies `OK CRASH CLEAR`. Format the reply in a host-testable function. Add `SerialCommandRules` rows: `CRASH` with `ble` 1, `write` 0, `card` 0, and `CRASH CLEAR` with `ble` 2, `write` 1, `card` 0.
-  Test: Add host tests for a full summary, an empty backtrace, the backtrace limit, `CRASH NONE`, extra text (`ERR BAD_ARG`), `CRASH CLEAR` on BLE with `ble_console` 1 (`ERR READ_ONLY`) and the two `HELP` rows. Run the host unit tests and `arduino-cli compile rlcd_panel`.
-  Rank: Score 34/40 (Use 5, Setup 10, Harmony 9, Safety 10, Effort M)
-
 ## Priority 2: (Score 28–33)
 
 - [ ] Config key scan_interval_s for the continuous loop
