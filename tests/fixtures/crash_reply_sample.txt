@@ -1,0 +1,2 @@
+CRASH task=loopTask pc=400d1234 cause=29 bt=400d1234,400d5678,40081abc
+CRC32 4137ac9d

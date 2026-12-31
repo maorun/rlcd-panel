@@ -5090,3 +5090,12 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - The macOS, Android and Wear OS apps parse the `STATUS` line `CHECKPOINT ok=<0|1|--> age_s=<N|--> bytes=<N>` (`CheckpointMetrics` in `Diagnostics.swift`, `CheckpointState` in the shared `StatusReply.kt` of the phone and the watch). `ok=--` gives no result on macOS (`nil`) and a state with `ok` null in Kotlin. A missing line gives `nil` or `null`. A bad field throws `ParseError.badLine` or `ParseException`.
 - `isWarning` is true for `ok=0` or an age above 2 hours (7200 s; exactly 2 hours is no warning). The macOS `DiagnosticsView` group `State checkpoint`, the phone `SensorHealthScreen` and the watch `SensorHealthScreen` show the age in minutes with a warning symbol.
 - Tests: `DiagnosticsTests` (macOS) and `StatusReplyTest.checkpointLine` (phone and watch) cover a good line, `ok=0`, an age of 3 hours, `--` fields, a missing line and a bad field. The firmware does not change.
+
+## Console command CRASH with the core dump summary
+
+- `CRASH` reads the core dump of the last panic from the `coredump` partition (`esp_core_dump_image_check`, `esp_core_dump_get_summary`). The reply is `CRASH task=<name> pc=<8 hex digits> cause=<N> bt=<hex list>` and the `CRC32` line. Without a dump the reply is `CRASH NONE` and the `CRC32` line.
+- The backtrace holds at most 16 comma separated 8 digit hex values (`CrashSummary::MAX_BACKTRACE`). A corrupted backtrace or a depth of 0 gives `bt=`. The task name shows `_` for a space or a control character. A corrupt dump, a flash error or a failed summary read gives `ERR READ_FAILED` and no `CRC32` line (`ESP_ERR_NOT_FOUND` from `esp_core_dump_image_check` is no dump).
+- `CRASH CLEAR` erases the dump (`esp_core_dump_image_erase`) and replies `OK CRASH CLEAR`, or `ERR ERASE_FAILED`. `ERR BAD_ARG` follows any other extra text.
+- `SerialCommandRules` has the rows `CRASH` (`ble` 1, `write` 0, `card` 0) and `CRASH CLEAR` (`ble` 2, `write` 1, `card` 0), so `CRASH CLEAR` gives `ERR READ_ONLY` on BLE with `ble_console` 1. Both commands read or erase flash only, need no card and change no RTC state. `STATE_VERSION` does not change.
+- `CrashReplyFormat::format` builds the reply text and runs on the host. `tests/fixtures/crash_reply_sample.txt` and `tests/fixtures/help_reply_sample.txt` hold the samples.
+- Tests: `testCrashCommand`.
