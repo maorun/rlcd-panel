@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,7 @@ import com.rlcdpanel.phone.protocol.ConfigRestorePlan
 import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.TelemetryFrame
 import com.rlcdpanel.phone.protocol.HistoryRange
+import com.rlcdpanel.phone.protocol.CellVisibility
 import com.rlcdpanel.phone.protocol.TelemetryHistory
 import com.rlcdpanel.phone.protocol.DriftWatch
 import com.rlcdpanel.phone.protocol.StuckWatch
@@ -704,6 +706,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val cellHistory by BleScanService.history.collectAsState()
+            val cellKnownAtMillis = remember(cellHistory) { cellHistory.lastKnownCellMillis() }
             PhoneDashboardScreen(
                 snapshot = snapshot,
                 panelConfig = panelConfig,
@@ -718,6 +722,11 @@ class MainActivity : ComponentActivity() {
                 ventilationDurationMinutes = durationMinutes,
                 ventilationAdvice = advice,
                 isSelfComparison = isSelfComparison,
+                showCell = CellVisibility.isVisible(
+                    snapshot?.frame?.cellPercent,
+                    cellKnownAtMillis,
+                    nowMillis
+                ),
                 onToggleScan = {
                     if (isScanning) {
                         stopBleScan()

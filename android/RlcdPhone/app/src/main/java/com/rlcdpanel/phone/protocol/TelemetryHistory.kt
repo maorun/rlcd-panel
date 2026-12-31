@@ -41,6 +41,9 @@ data class ComparePoints(val series: Map<Int, List<HistoryPoint>>, val min: Doub
  */
 class TelemetryHistory(val rows: List<HistoryRow> = emptyList()) {
 
+    /** Receive time of the newest row with a known cell percentage, or null when no row has one. */
+    fun lastKnownCellMillis(): Long? = rows.lastOrNull { it.cellPercent != null }?.receivedAtMillis
+
     /**
      * Adds a row for a frame with a new sequence number. A row with the sequence of the last row adds nothing.
      * Rows older than 7 days (measured from the new row) drop out. Rows older than 24 hours merge into one mean

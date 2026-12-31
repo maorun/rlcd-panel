@@ -100,13 +100,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add unit tests in the three apps for a full line, `--` fields, a missing line and a bad number. Run `swift test` and `swift build -c release` in `macos/RlcdCompanion`, `gradle testDebugUnitTest assembleDebug` in `android/RlcdPhone` and `wearos/RlcdWatch`, and `scripts/check-protocol-sync.sh`.
   Rank: Score 29/40 (Use 3, Setup 8, Harmony 8, Safety 10, Effort M)
 
-- [ ] Hide the panel cell battery in the three apps for an unknown cell
-  Area: feature, macos, android, wearos
-  Location: macos/RlcdCompanion/Sources/RlcdCompanion/Views.swift, macos/RlcdCompanion/Sources/RlcdWidget/RlcdWidget.swift, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/PhoneDashboardScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/widget/ClimateWidgetModel.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/WatchDashboardScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/tile/ClimateTileModel.kt
-  Goal: The USB-only firmware sends the cell percentage 255 (`CELL_UNKNOWN`) in each frame. The apps show `--` in the cell field, which looks like a fault. Hide the cell field and the cell chart when each frame of the last 24 hours has 255. Show the field again on the first known value.
-  Test: Add unit tests in the three apps for frames with 255 only, a mixed series and a known value. Run `swift test` in `macos/RlcdCompanion` and `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch`.
-  Rank: Score 28/40 (Use 6, Setup 3, Harmony 9, Safety 10, Effort S)
-
 ## Priority 3: (Score 22–27)
 
 - [ ] Low heap warning in the Android and Wear OS sensor health screens

@@ -97,9 +97,18 @@ class TelemetryHistoryStore(private val store: TelemetryCacheStore) {
         }
     }
 
+    /** Receive time of the newest frame with a known cell percentage, or null when none arrived. */
+    fun lastKnownCellMillis(): Long? = store.getLong(CELL_KNOWN_KEY, 0L).takeIf { it > 0L }
+
     /** Records every tile of [frame] with a value, in one write. */
     fun record(frame: TelemetryFrame, atMillis: Long) {
         val writes = HashMap<String, String>()
+        val longs = HashMap<String, Long>()
+        if (frame.cellPercent != null && atMillis >= TelemetryHistory.MIN_VALID_MILLIS &&
+            atMillis > store.getLong(CELL_KNOWN_KEY, 0L)
+        ) {
+            longs[CELL_KNOWN_KEY] = atMillis
+        }
         frame.tiles.forEachIndexed { i, tile ->
             val index = frame.page * TelemetryFrame.TILES_PER_PAGE + i
             if (index !in 0 until TelemetryFrame.TOTAL_TILES || (tile.temperatureC == null && tile.humidityPct == null)) return@forEachIndexed
@@ -107,7 +116,7 @@ class TelemetryHistoryStore(private val store: TelemetryCacheStore) {
             val updated = TelemetryHistory.add(old, HistorySample(atMillis, tile.temperatureC, tile.humidityPct))
             if (updated != old) writes[key(index)] = TelemetryHistory.encode(updated)
         }
-        if (writes.isNotEmpty()) store.put(writes, emptyMap(), emptyMap())
+        if (writes.isNotEmpty() || longs.isNotEmpty()) store.put(writes, longs, emptyMap())
     }
 
     private fun key(tile: Int) = "history7d_$tile"
@@ -115,5 +124,6 @@ class TelemetryHistoryStore(private val store: TelemetryCacheStore) {
     companion object {
         /** Own file, so a frame cache write does not rewrite the history. */
         const val PREFS_NAME = "rlcd_telemetry_history"
+        private const val CELL_KNOWN_KEY = "cell_known_at"
     }
 }

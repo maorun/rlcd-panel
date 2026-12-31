@@ -60,6 +60,7 @@ fun WatchDashboardScreen(
     ventilationDurationMinutes: Int,
     ventilationAdvice: VentilationEmpfehlung?,
     isSelfComparison: Boolean,
+    showCell: Boolean = true,
     configStatus: String? = null,
     isReadingConfig: Boolean = false,
     onReadConfig: () -> Unit = {},
@@ -91,6 +92,7 @@ fun WatchDashboardScreen(
                         isScanning = isScanning,
                         statusMessage = statusMessage,
                         nowMillis = nowMillis,
+                        showCell = showCell,
                         onToggleScan = onToggleScan
                     )
                 }
@@ -187,6 +189,7 @@ private fun HeaderStatusCard(
     isScanning: Boolean,
     statusMessage: String,
     nowMillis: Long,
+    showCell: Boolean,
     onToggleScan: () -> Unit
 ) {
     Column(
@@ -212,7 +215,7 @@ private fun HeaderStatusCard(
             val cellText = snapshot.frame.cellPercent?.let { "$it %" } ?: "--"
             val ageSec = ((nowMillis - snapshot.receivedAtMillis).coerceAtLeast(0L)) / 1000L
             Text(
-                text = "Akku $cellText • ${snapshot.rssi} dBm • ${ageSec}s",
+                text = (if (showCell) "Akku $cellText • " else "") + "${snapshot.rssi} dBm • ${ageSec}s",
                 fontSize = 11.sp,
                 color = Color(0xFFB0BEC5)
             )
