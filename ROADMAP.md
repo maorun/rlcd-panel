@@ -23,13 +23,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 2: (Score 28–33)
 
-- [ ] Config key scan_interval_s for the continuous loop
-  Area: feature, firmware, config
-  Location: rlcd_panel/device_config.h (`DeviceConfigParser::KEYS`, `KEY_COUNT`), rlcd_panel/power_manager.h (`PowerManager::powerConfig`, `PowerConfig::USB_SLEEP_INTERVAL_S`), docs/config.example.ini, macos/RlcdCompanion/Sources/RlcdProtocol/ConfigSchema.swift, tests/test_firmware_logic.cpp
-  Goal: The loop scans each 10 s (`USB_SLEEP_INTERVAL_S`). The user cannot change this interval, and `wake_interval_s` has no effect on USB power. Add the key `scan_interval_s` (10 to 300 s, default 10; 2 bytes at the end of the config trailer). Use it in `PowerManager::powerConfig` on USB power. Use the larger of the key and `wake_interval_s` in `staleTimeoutMs()`. Add the key to the template and to the macOS `ConfigSchema`.
-  Test: Add host tests for the range, the default, the trailer byte order, the RTC restore of a bad value and `powerConfig` with 10 and 120 s. Run the host unit tests, `testConfigExampleTemplateInSync`, `swift test` in `macos/RlcdCompanion` and `arduino-cli compile rlcd_panel`.
-  Rank: Score 33/40 (Use 6, Setup 9, Harmony 8, Safety 10, Effort S)
-
 - [ ] Loop cycle line in STATUS
   Area: feature, firmware, console, diagnostics
   Location: rlcd_panel/serial_console.h (`SerialStatusSnapshot`), rlcd_panel/battery_monitor.h (`AwakeTimeStats`), rlcd_panel/rlcd_panel.ino (`runPeriodicCycle`), tests/test_firmware_logic.cpp, tests/fixtures/status_reply_sample.txt

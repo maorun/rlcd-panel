@@ -128,6 +128,7 @@ public enum ConfigSchema {
             e("rssi_low_dbm", .climate, .integer(min: -100, max: -70, off: 0), "0", "dBm", "Show the R badge also when the mean RSSI of 12 or more received scans of a slot falls below this value. The badge releases 5 dB above it. 0 is off."),
             e("tz_offset_min", .climate, .integer(min: -720, max: 840), "60", "min", "Time zone offset to UTC outside of DST in minutes. Use steps of 15. 60 is CET. The NTP sync uses it."),
             e("tz_eu_dst", .climate, .integer(min: 0, max: 1), "1", "", "1 applies the EU DST rule, 0 means no DST. The NTP sync uses it."),
+            e("scan_interval_s", .power, .integer(min: 10, max: 300), "10", "s", "Set the time between two scans on USB power. 10 is the old fixed value. The stale timeout never falls below the largest of this key, wake_interval_s and night_wake_interval_s."),
         e("heat_alert_limit_c", .climate, .integer(min: 27, max: 45, off: 0), "0", "°C", "Start the heat alert at this feels-like temperature. 0 is off."),
             e("dry_alert_limit_rh", .climate, .integer(min: 20, max: 45, off: 0), "0", "%RH", "Show the dry air badge at or below this humidity. 0 is off."),
             e("window_drop_c", .climate, .decimal(min: 1, max: 5, off: 0), "0", "°C", "Show the W badge on a tile that falls by this temperature within 15 minutes. 0 is off. The badge ends when the tile rises by half the limit or after 2 hours."),
@@ -214,7 +215,7 @@ public enum ConfigSchema {
         "slot6_enabled", "slot7_enabled", "slot8_enabled", "slot9_enabled", "slot10_enabled",
         "auto_assign_min_rssi", "window_drop_c", "mold_alert_delay_h",
         "reception_low_pct", "dry_alert_delay_h", "jump_limit_c", "jump_limit_rh",
-        "drift_limit_c", "drift_limit_rh", "heat_alert_delay_h", "freeze_alert_delay_h", "stuck_alert_h", "boot_display_mode", "calib_max_age_d", "rssi_low_dbm", "tz_offset_min", "tz_eu_dst",
+        "drift_limit_c", "drift_limit_rh", "heat_alert_delay_h", "freeze_alert_delay_h", "stuck_alert_h", "boot_display_mode", "calib_max_age_d", "rssi_low_dbm", "tz_offset_min", "tz_eu_dst", "scan_interval_s",
     ]
     private static let index: [String: Int] = Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($1, $0) })
 
