@@ -2580,7 +2580,11 @@ class MainActivity : ComponentActivity() {
 
     /** Sends `CRASH CLEAR` after the confirmation, then `CRASH` so the shown record follows the panel. */
     private fun clearCrash() {
-        if (crashState.isBusy || consoleClient.isRunning || !writeAllowed(CrashReply.CLEAR_COMMAND)) return
+        if (crashState.isBusy || consoleClient.isRunning) return
+        if (!writeAllowed(CrashReply.CLEAR_COMMAND)) {
+            crashState = crashState.copy(confirmingClear = false, message = CrashReply.READ_ONLY_TEXT)
+            return
+        }
         stopBleScan()
         crashState = crashState.copy(isBusy = true, confirmingClear = false, message = null)
         consoleClient.send(CrashReply.CLEAR_COMMAND) { reply ->
@@ -2596,6 +2600,8 @@ class MainActivity : ComponentActivity() {
     /** Sends the `CRASH` read that a reset notice asked for, once, after the health read has ended. */
     private fun readPendingCrash() {
         if (!crashReadPending || !showHealth || crashState.isBusy) return
+        // An older firmware has no CRASH command: the read stays off and the flag drops.
+        if (!HelpReply.availability(consoleClient.help, CrashReply.COMMAND, panelConfig.bleConsole).isAvailable) { crashReadPending = false; return }
         crashReadPending = false
         readCrash()
     }

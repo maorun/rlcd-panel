@@ -2786,7 +2786,11 @@ onApply = { applySpread(it) }
 
     /** Sends `CRASH CLEAR` after the confirmation, then `CRASH`. */
     private fun clearCrash() {
-        if (!crashCommandAllowed() || !writeAllowed(CrashReply.CLEAR_COMMAND)) return
+        if (!crashCommandAllowed()) return
+        if (!writeAllowed(CrashReply.CLEAR_COMMAND)) {
+            crashState = crashState.copy(confirmingClear = false, message = CrashReply.READ_ONLY_TEXT, isError = true)
+            return
+        }
         if (!crashPermissionGranted()) {
             crashState = CrashReadState(message = "Bluetooth-Berechtigung fehlt", isError = true)
             return
@@ -2805,13 +2809,13 @@ onApply = { applySpread(it) }
 
     /**
      * After a reset notice the `STATUS` read still holds the console, so the `CRASH` read waits for it. It tries up to
-     * 5 times, 600 ms apart, and gives up when the sensor health screen is closed.
+     * 30 times, 1 s apart, and gives up when the sensor health screen is closed.
      */
     private fun readCrashAfterReset() {
         if (crashRetryJob?.isActive == true) return
         crashRetryJob = lifecycleScope.launch {
-            repeat(5) {
-                delay(600)
+            repeat(30) {
+                delay(1000)
                 if (!showSensorHealth) return@launch
                 if (crashCommandAllowed() && !healthState.isReading) {
                     readCrash()
