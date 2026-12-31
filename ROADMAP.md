@@ -81,13 +81,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: `tests/test_scripts.sh` runs the self-test and the check on the real files. A new line in a copy of the sample without a row gives exit 1. Run `tests/test_scripts.sh`.
   Rank: Score 26/40 (Use 1, Setup 6, Harmony 9, Safety 10, Effort S)
 
-- [ ] Scan interval in the Android and Wear OS config editors
-  Area: feature, android, wearos, config
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/ConfigSchema.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/PanelConfig.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/ConfigSchema.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/PanelConfig.kt, scripts/check-protocol-sync.sh
-  Goal: This entry needs the config key `scan_interval_s`. Add the key to both `ConfigSchema` files with the range, the default and the unit. Show it in the Android config editor and in the Wear OS changed settings list.
-  Test: Extend the schema tests of both apps against `docs/config.example.ini`. Run `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch` and `scripts/check-protocol-sync.sh`.
-  Rank: Score 26/40 (Use 3, Setup 8, Harmony 5, Safety 10, Effort M)
-
 - [ ] Remove the deep sleep and panel battery code paths
   Area: tech-debt, firmware, tests
   Location: rlcd_panel/power_manager.h (`WakeupCause`, `stateSurvives`, `needsConfigLoad`, `PowerConfig`), rlcd_panel/battery_monitor.h (`BatteryHistory`, `AwakeTimeStats`, `CycleTracker`), rlcd_panel/rlcd_panel.ino, rlcd_panel/dashboard_view.h, tests/test_firmware_logic.cpp, AGENTS.md

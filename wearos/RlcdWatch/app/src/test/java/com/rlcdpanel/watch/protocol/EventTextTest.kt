@@ -27,6 +27,12 @@ class EventTextTest {
         assertEquals("Config set: jump_limit_rh (BLE)", EventText.describe(row("CONFIG_SET", 0x0100 or 100)))
         assertEquals("Config set: drift_limit_c (USB)", EventText.describe(row("CONFIG_SET", 101)))
         assertEquals("Config set: drift_limit_rh (BLE)", EventText.describe(row("CONFIG_SET", 0x0100 or 102)))
+        assertEquals("Config set: calib_max_age_d (USB)", EventText.describe(row("CONFIG_SET", 107)))
+        assertEquals("Config set: rssi_low_dbm (USB)", EventText.describe(row("CONFIG_SET", 108)))
+        assertEquals("Config set: tz_offset_min (USB)", EventText.describe(row("CONFIG_SET", 109)))
+        assertEquals("Config set: tz_eu_dst (USB)", EventText.describe(row("CONFIG_SET", 110)))
+        assertEquals("Config set: scan_interval_s (USB)", EventText.describe(row("CONFIG_SET", 111)))
+        assertEquals("Config set: scan_interval_s (BLE)", EventText.describe(row("CONFIG_SET", 0x0100 or 111)))
         assertEquals("Config set: heat_alert_delay_h (BLE)", EventText.describe(row("CONFIG_SET", 0x0100 or 103)))
     }
 
