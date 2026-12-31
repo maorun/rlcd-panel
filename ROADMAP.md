@@ -67,13 +67,6 @@ Do the work in priority order, unless the maintainer gives a different order.
 
 ## Priority 3: (Score 22–27)
 
-- [ ] Low heap warning in the Android and Wear OS sensor health screens
-  Area: feature, android, wearos, diagnostics
-  Location: android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/SensorHealthScreen.kt, android/RlcdPhone/app/src/main/java/com/rlcdpanel/phone/protocol/StatusReply.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/SensorHealthScreen.kt, wearos/RlcdWatch/app/src/main/java/com/rlcdpanel/watch/protocol/StatusReply.kt
-  Goal: The macOS app shows a warning when the `largest=` value of the `MEMORY` line is below 16384 bytes (`MemoryMetrics.lowLargestBytes`). The Android and Wear OS screens show the values without a warning. Add `MemoryState.LOW_LARGEST_BYTES` with the same limit to the shared `StatusReply.kt`. Put the `⚠` mark before the heap text below the limit.
-  Test: Add tests in both apps for 16383, 16384 and a missing line. Run `gradle testDebugUnitTest` in `android/RlcdPhone` and `wearos/RlcdWatch` and `scripts/check-protocol-sync.sh`.
-  Rank: Score 26/40 (Use 2, Setup 7, Harmony 7, Safety 10, Effort S)
-
 - [ ] Event code for a slow loop cycle
   Area: feature, firmware, diagnostics
   Location: rlcd_panel/sd_logger.h (`EventCode`, `EventRing::MAX_CODE`), rlcd_panel/rlcd_panel.ino (`runPeriodicCycle`), tests/test_firmware_logic.cpp

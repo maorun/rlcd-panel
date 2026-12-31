@@ -1,6 +1,7 @@
 package com.rlcdpanel.watch.protocol
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -320,6 +321,8 @@ class StatusReplyTest {
         assertNull(panic.abnormalCount)
         assertTrue(replace("SHTC3 ", "SHTC3 nack=1 short=0 crc=0 run=3 retried=2").shtc3!!.isAlert)
         assertTrue(replace("MEMORY ", "MEMORY free=1 min=1 largest=16383 psram=0").memory!!.isLow)
+        assertFalse(replace("MEMORY ", "MEMORY free=1 min=1 largest=16384 psram=0").memory!!.isLow)
+        assertEquals(16384, MemoryState.LOW_LARGEST_BYTES)
     }
 
     @Test

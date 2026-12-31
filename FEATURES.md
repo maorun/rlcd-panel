@@ -5131,3 +5131,10 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - The diagnostics report of each app has a `## CRASH` section with the summary and the backtrace.
 - The phone and the watch share `CrashReply.kt`; `scripts/check-protocol-sync.sh` compares both files.
 - Tests: `CrashReplyTests.swift`, `CrashReplyTest.kt` (phone and watch) read `tests/fixtures/crash_reply_sample.txt` and cover `CRASH NONE`, a bad hex value, a missing `CRC32` line, a wrong CRC-32 and an `ERR` reply.
+
+## Low heap warning in the Android and Wear OS sensor health screens
+
+- **Code:** `MemoryState.LOW_LARGEST_BYTES` (16384) and `MemoryState.isLow` in both copies of `StatusReply.kt`; `SensorHealthScreen.kt` of the phone and the watch. The code came with the diagnostics lines (#253); this change adds the boundary tests.
+- A `MEMORY` line with `largest=` below 16384 bytes gives `isLow` true. The screens put the `⚠` mark before the heap text. This is the limit of the macOS `MemoryMetrics.lowLargestBytes`.
+- A missing `MEMORY` line gives `memory` null and the text `Heap --` without a mark.
+- Tests: `StatusReplyTest.kt` (phone and watch) cover 16383 (low), 16384 (not low), the constant and a missing line; `SensorHealthTextTest.kt` covers `Heap --`.
