@@ -2,6 +2,7 @@ package com.rlcdpanel.phone.widget
 
 import com.rlcdpanel.phone.TelemetrySnapshot
 import com.rlcdpanel.phone.protocol.AlertMask
+import com.rlcdpanel.phone.protocol.CalibrationAgeRow
 import com.rlcdpanel.phone.protocol.PanelClock
 import com.rlcdpanel.phone.protocol.PanelConfig
 import com.rlcdpanel.phone.protocol.TelemetryFrame
@@ -23,7 +24,9 @@ data class WidgetState(
     val ageText: String,
     val hint: String?,
     /** `Battery: <name> <date>` or null. */
-    val batteryLine: String? = null
+    val batteryLine: String? = null,
+    /** `Calibrate: <name>` or null. */
+    val calibrationLine: String? = null
 ) {
     val isEmpty: Boolean get() = rows.isEmpty()
 }
@@ -53,6 +56,35 @@ object ClimateWidgetModel {
         return "Battery: ${config.tileName(forecast.slot)} $date"
     }
 
+    /** A `CALIB AGE` entry older than 7 days gives no line (same cutoff as the Wear OS tile). */
+    const val CALIBRATION_MAX_AGE_MS: Long = 7 * DAY_MS
+
+    /**
+     * `Calibrate: <name>` for the oldest due sensor of the last `CALIB AGE` reply. Null for no entry (no reply, no due
+     * sensor, limit 0) and for an entry older than 7 days or dated in the future (same rules as the Wear OS tile).
+     */
+    fun calibrationLine(due: WidgetSnapshotStore.CalibrationDue?, config: PanelConfig, nowMs: Long): String? {
+        if (due == null) return null
+        val age = nowMs - due.readAtMillis
+        if (age < 0 || age > CALIBRATION_MAX_AGE_MS) return null
+        return "Calibrate: ${config.tileName(due.sensor)}"
+    }
+
+    /**
+     * The row with the most days above [limitDays] (the lowest sensor wins a tie). A row needs a date and a day count.
+     * Null for no due row and for limit 0 (off).
+     */
+    fun oldestCalibrationDue(rows: List<CalibrationAgeRow>, limitDays: Int, nowMs: Long): WidgetSnapshotStore.CalibrationDue? {
+        var best: CalibrationAgeRow? = null
+        for (row in rows) {
+            if (row.date == null || !row.isOld(limitDays)) continue
+            if (best == null || (row.days ?: 0) > (best.days ?: 0)) best = row
+        }
+        val row = best ?: return null
+        val days = row.days ?: return null
+        return WidgetSnapshotStore.CalibrationDue(row.sensor, days, nowMs)
+    }
+
     private val EMPTY = WidgetState(EMPTY_VALUE, emptyList(), emptyList(), EMPTY_VALUE, OPEN_HINT)
 
     /**
@@ -64,7 +96,8 @@ object ClimateWidgetModel {
         snapshot: TelemetrySnapshot?,
         nowMs: Long,
         config: PanelConfig,
-        forecast: WidgetSnapshotStore.Forecast? = null
+        forecast: WidgetSnapshotStore.Forecast? = null,
+        calibrationDue: WidgetSnapshotStore.CalibrationDue? = null
     ): WidgetState {
         if (snapshot == null) return EMPTY
         val ageMs = (nowMs - snapshot.receivedAtMillis).coerceAtLeast(0L)
@@ -99,7 +132,8 @@ object ClimateWidgetModel {
             alertNames = frame.alerts.names,
             ageText = ageText(ageMs),
             hint = null,
-            batteryLine = batteryLine(forecast, config, nowMs)
+            batteryLine = batteryLine(forecast, config, nowMs),
+            calibrationLine = calibrationLine(calibrationDue, config, nowMs)
         )
     }
 

@@ -24,6 +24,41 @@ public struct WidgetBatteryForecast: Codable, Equatable, Sendable {
     }
 }
 
+/// Oldest sensor whose calibration is older than `calib_max_age_d`, from the last `CALIB AGE` reply (the Wear OS tile shows the same line).
+public struct WidgetCalibrationDue: Codable, Equatable, Sendable {
+    /// A due sensor older than this gives no line (same cutoff as the Wear OS tile).
+    public static let maxAgeSeconds: TimeInterval = 7 * 24 * 60 * 60
+
+    public let name: String
+    public let days: Int
+    /// Time of the `CALIB AGE` reply.
+    public let readAt: Date
+
+    public init(name: String, days: Int, readAt: Date) {
+        self.name = name
+        self.days = days
+        self.readAt = readAt
+    }
+
+    /// The row with the most days above `limitDays` (the lowest sensor number wins a tie). A row needs a date and a
+    /// day count. `nil` for no due row and for limit 0 (off). The row name wins, else the config name of the tile.
+    public static func oldest(rows: [CalibrationAgeRow], limitDays: Int, config: ConfigReply?, at time: Date) -> WidgetCalibrationDue? {
+        var best: CalibrationAgeRow?
+        for row in rows where row.date != nil && row.isOld(limitDays: limitDays) {
+            if best == nil || (row.days ?? 0) > (best?.days ?? 0) { best = row }
+        }
+        guard let row = best, let days = row.days else { return nil }
+        let name = row.name.isEmpty ? ClimateCompare.name(sensor: row.sensor, config: config) : row.name
+        return WidgetCalibrationDue(name: name, days: days, readAt: time)
+    }
+
+    /// True for a reply older than 7 days or dated in the future.
+    public func isStale(now: Date) -> Bool {
+        let age = now.timeIntervalSince(readAt)
+        return age < 0 || age > Self.maxAgeSeconds
+    }
+}
+
 /// Data the app shares with the WidgetKit extension through the app group: the rooms of the newest
 /// telemetry frames, the active alert names and the frame time. The widget reads it only; it starts no
 /// BLE scan.
@@ -44,33 +79,41 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public let cellPercent: Int?
     /// `nil` for no forecast and for a snapshot of an older app version (the field is optional in the file).
     public let batteryForecast: WidgetBatteryForecast?
+    /// `nil` for no due sensor and for a snapshot of an older app version (the field is optional in the file).
+    public let calibrationDue: WidgetCalibrationDue?
 
     /// The forecast line shows a date at most this many days ahead.
     public static let forecastWindowDays = 30
 
-    public init(frameTime: Date, rooms: [WidgetRoom], alertNames: [String], cellPercent: Int? = nil, batteryForecast: WidgetBatteryForecast? = nil) {
+    public init(frameTime: Date, rooms: [WidgetRoom], alertNames: [String], cellPercent: Int? = nil, batteryForecast: WidgetBatteryForecast? = nil, calibrationDue: WidgetCalibrationDue? = nil) {
         self.frameTime = frameTime
         self.rooms = rooms
         self.alertNames = alertNames
         self.cellPercent = cellPercent
         self.batteryForecast = batteryForecast
+        self.calibrationDue = calibrationDue
     }
 
     /// Builds the snapshot from the merged telemetry frame: each tile with a valid reading in tile order
     /// (onboard first), named by the config (`ClimateCompare.name`), at most `maxRooms`.
-    public static func build(frame: TelemetryFrame, config: ConfigReply?, at time: Date, forecast: (sensor: Int, date: Date)? = nil) -> WidgetSnapshot {
+    public static func build(frame: TelemetryFrame, config: ConfigReply?, at time: Date, forecast: (sensor: Int, date: Date)? = nil, calibrationDue: WidgetCalibrationDue? = nil) -> WidgetSnapshot {
         var rooms: [WidgetRoom] = []
         for (i, tile) in frame.tiles.enumerated() where tile.isValid {
             rooms.append(WidgetRoom(name: ClimateCompare.name(sensor: i, config: config), temperatureC: tile.temperatureC, humidityPct: tile.humidityPct))
             if rooms.count == maxRooms { break }
         }
         let battery = forecast.map { WidgetBatteryForecast(name: ClimateCompare.name(sensor: $0.sensor, config: config), date: $0.date) }
-        return WidgetSnapshot(frameTime: time, rooms: rooms, alertNames: frame.alerts.names, cellPercent: frame.cellPercent, batteryForecast: battery)
+        return WidgetSnapshot(frameTime: time, rooms: rooms, alertNames: frame.alerts.names, cellPercent: frame.cellPercent, batteryForecast: battery, calibrationDue: calibrationDue)
     }
 
     /// Copy with another forecast; the app keeps the stored forecast until it calculates a new one.
     public func replacingForecast(_ forecast: WidgetBatteryForecast?) -> WidgetSnapshot {
-        WidgetSnapshot(frameTime: frameTime, rooms: rooms, alertNames: alertNames, cellPercent: cellPercent, batteryForecast: forecast)
+        WidgetSnapshot(frameTime: frameTime, rooms: rooms, alertNames: alertNames, cellPercent: cellPercent, batteryForecast: forecast, calibrationDue: calibrationDue)
+    }
+
+    /// Copy with another calibration due entry; the app keeps the stored one until a new `CALIB AGE` reply.
+    public func replacingCalibrationDue(_ due: WidgetCalibrationDue?) -> WidgetSnapshot {
+        WidgetSnapshot(frameTime: frameTime, rooms: rooms, alertNames: alertNames, cellPercent: cellPercent, batteryForecast: batteryForecast, calibrationDue: due)
     }
 
     /// Age of the frame in seconds; a frame time in the future counts as age 0.
@@ -89,7 +132,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         let gap = frameTime.timeIntervalSince(previous.frameTime)
         return gap >= 0 && gap < Self.unchangedWriteGapSeconds
             && rooms == previous.rooms && alertNames == previous.alertNames && cellPercent == previous.cellPercent
-            && batteryForecast == previous.batteryForecast
+            && batteryForecast == previous.batteryForecast && calibrationDue == previous.calibrationDue
     }
 
     /// True when the age exceeds `maxAgeSeconds` (exactly 35 minutes is still fresh).
@@ -118,6 +161,13 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         guard ahead >= -86_400, ahead <= Double(Self.forecastWindowDays) * 86_400,
               let text = PanelClock.format(date: forecast.date) else { return nil }
         return "Battery: \(forecast.name) \(text.prefix(10))"
+    }
+
+    /// `Calibrate: <name>` for the oldest due sensor of the last `CALIB AGE` reply. `nil` for no entry (no reply, no due
+    /// sensor, limit 0) and for a reply older than 7 days (same rules as the Wear OS tile).
+    public func calibrationLine(now: Date) -> String? {
+        guard let due = calibrationDue, !due.isStale(now: now) else { return nil }
+        return "Calibrate: \(due.name)"
     }
 
     /// Age text such as `3 min` or `2 h`; empty for a snapshot below one minute.

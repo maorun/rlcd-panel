@@ -32,7 +32,7 @@ class ClimateWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = BleScanService.snapshot.value ?: WidgetSnapshotStore.load(context)
         val config = PanelConfig.load(context)
-        val state = ClimateWidgetModel.build(snapshot, System.currentTimeMillis(), config, WidgetSnapshotStore.loadForecast(context))
+        val state = ClimateWidgetModel.build(snapshot, System.currentTimeMillis(), config, WidgetSnapshotStore.loadForecast(context), WidgetSnapshotStore.loadCalibrationDue(context))
         provideContent { WidgetContent(state) }
     }
 
@@ -71,6 +71,9 @@ class ClimateWidget : GlanceAppWidget() {
                 }
             }
             state.batteryLine?.let {
+                Text(text = it, style = TextStyle(color = secondary, fontSize = 11.sp), maxLines = 1)
+            }
+            state.calibrationLine?.let {
                 Text(text = it, style = TextStyle(color = secondary, fontSize = 11.sp), maxLines = 1)
             }
             if (state.alertNames.isNotEmpty()) {

@@ -39,6 +39,7 @@ import com.rlcdpanel.phone.protocol.AckCommand
 import com.rlcdpanel.phone.protocol.BatteryForecast
 import com.rlcdpanel.phone.protocol.TailRow
 import com.rlcdpanel.phone.widget.ClimateWidget
+import com.rlcdpanel.phone.widget.ClimateWidgetModel
 import com.rlcdpanel.phone.widget.WidgetSnapshotStore
 import androidx.glance.appwidget.updateAll
 import com.rlcdpanel.phone.protocol.AlertLimits
@@ -1124,6 +1125,14 @@ class MainActivity : ComponentActivity() {
         val next = BatteryForecast.earliest(rows, BatteryForecast.limitPct(panelConfig))
         val context = applicationContext
         WidgetSnapshotStore.saveForecast(context, next?.let { WidgetSnapshotStore.Forecast(it.first, it.second) })
+        lifecycleScope.launch { ClimateWidget().updateAll(context) }
+    }
+
+    /** Keeps the oldest due sensor of a `CALIB AGE` read for the home screen widget and redraws it. */
+    private fun saveWidgetCalibrationDue(rows: List<com.rlcdpanel.phone.protocol.CalibrationAgeRow>) {
+        val context = applicationContext
+        val due = ClimateWidgetModel.oldestCalibrationDue(rows, panelConfig.calibMaxAgeDays, System.currentTimeMillis())
+        WidgetSnapshotStore.saveCalibrationDue(context, due)
         lifecycleScope.launch { ClimateWidget().updateAll(context) }
     }
 
@@ -2442,6 +2451,7 @@ class MainActivity : ComponentActivity() {
                 is ConsoleReply.Frame -> try {
                     val rows = CalibrationAgeReply.parse(reply.lines)
                     checkCalibrationAgeNotifications(rows)
+                    runCatching { saveWidgetCalibrationDue(rows) }
                     calibReadLog.record(CalibrationReadLog.Part.CALIB_AGE, System.currentTimeMillis())
                     calibState.copy(age = rows, ageError = null)
                 } catch (e: ParseException) {
