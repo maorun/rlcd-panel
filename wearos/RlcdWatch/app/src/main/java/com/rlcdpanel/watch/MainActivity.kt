@@ -98,6 +98,7 @@ import com.rlcdpanel.watch.protocol.TwoPointCalibration
 import com.rlcdpanel.watch.protocol.WeekReply
 import com.rlcdpanel.watch.protocol.PanelConfig
 import com.rlcdpanel.watch.protocol.TelemetryCache
+import com.rlcdpanel.watch.protocol.CellVisibility
 import com.rlcdpanel.watch.protocol.TelemetryHistory
 import com.rlcdpanel.watch.protocol.TelemetryHistoryStore
 import com.rlcdpanel.watch.protocol.TelemetryFrame
@@ -883,6 +884,9 @@ onApply = { applySpread(it) }
                 return@setContent
             }
 
+            val cellKnownAtMillis = remember(snapshot?.receivedAtMillis) {
+                TelemetryHistoryStore(this@MainActivity).lastKnownCellMillis()
+            }
             WatchDashboardScreen(
                 snapshot = snapshot,
                 panelConfig = panelConfig,
@@ -896,6 +900,11 @@ onApply = { applySpread(it) }
                 ventilationDurationMinutes = durationMinutes,
                 ventilationAdvice = advice,
                 isSelfComparison = isSelfComparison,
+                showCell = CellVisibility.isVisible(
+                    snapshot?.frame?.cellPercent,
+                    cellKnownAtMillis,
+                    nowMillis
+                ),
                 configStatus = configStatus,
                 isReadingConfig = isReadingConfig,
                 onReadConfig = { readPanelConfig() },

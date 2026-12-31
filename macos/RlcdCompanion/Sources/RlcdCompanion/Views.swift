@@ -90,7 +90,10 @@ struct MainView: View {
                     }
                 }
                 HStack {
-                    Text("Cell: " + (frame.cellPercent.map { "\($0) %" } ?? "unknown"))
+                    // The merged frame carries an old cell value over an unknown one, so only the log decides.
+                    if CellVisibility.isVisible(currentCell: nil, lastKnown: model.telemetryLog.lastKnownCellTime, now: Date()) {
+                        Text("Cell: " + (frame.cellPercent.map { "\($0) %" } ?? "unknown"))
+                    }
                     Spacer()
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
                         Text("Last frame: " + ageText(model.frameDate))

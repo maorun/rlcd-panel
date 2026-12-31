@@ -92,6 +92,7 @@ fun PhoneDashboardScreen(
     ventilationDurationMinutes: Int,
     ventilationAdvice: VentilationEmpfehlung?,
     isSelfComparison: Boolean,
+    showCell: Boolean = true,
     onToggleScan: () -> Unit,
     onCycleOutdoorSource: () -> Unit,
     onSelectRoomIndex: (Int) -> Unit,
@@ -140,6 +141,7 @@ fun PhoneDashboardScreen(
                         isScanning = isScanning,
                         statusMessage = statusMessage,
                         nowMillis = nowMillis,
+                        showCell = showCell,
                         onToggleScan = onToggleScan,
                         onOpenSensorHealth = onOpenSensorHealth,
                         onOpenHistory = onOpenHistory,
@@ -243,6 +245,7 @@ private fun StatusHeader(
     isScanning: Boolean,
     statusMessage: String,
     nowMillis: Long,
+    showCell: Boolean,
     onToggleScan: () -> Unit,
     onOpenSensorHealth: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -265,10 +268,11 @@ private fun StatusHeader(
             Text(text = statusMessage, fontSize = 13.sp, color = Color.LightGray)
             if (snapshot != null) {
                 val cell = snapshot.frame.cellPercent?.let { "$it %" } ?: "--"
+                val seqText = "Seq #${snapshot.frame.sequence}"
                 val ageSec = ((nowMillis - snapshot.receivedAtMillis).coerceAtLeast(0L)) / 1000L
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Akku $cell • Seq #${snapshot.frame.sequence}",
+                    text = if (showCell) "Akku $cell • $seqText" else seqText,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )

@@ -22,7 +22,9 @@ import com.rlcdpanel.watch.protocol.CachedTelemetry
 import com.rlcdpanel.watch.protocol.PanelClock
 import com.rlcdpanel.watch.protocol.PanelConfig
 import com.rlcdpanel.watch.protocol.TelemetryCache
+import com.rlcdpanel.watch.protocol.CellVisibility
 import com.rlcdpanel.watch.protocol.TelemetryFrame
+import com.rlcdpanel.watch.protocol.TelemetryHistoryStore
 import com.rlcdpanel.watch.ventilation.VentilationGuide
 import java.util.Locale
 
@@ -75,7 +77,8 @@ data class ClimateTileModel(
             outdoor: CachedOutdoor? = null,
             outdoorCached: CachedTelemetry? = cached,
             forecast: CachedBatteryForecast? = null,
-            calibrationDue: CachedCalibrationDue? = null
+            calibrationDue: CachedCalibrationDue? = null,
+            cellKnownAtMillis: Long? = null
         ): ClimateTileModel {
             val name = config.tileName(focusedRoom)
             if (cached == null || cached.isStale(nowMillis)) {
@@ -92,7 +95,11 @@ data class ClimateTileModel(
                 roomName = name,
                 temperature = String.format(Locale.US, "%.1f °C", tile.temperatureC),
                 humidity = String.format(Locale.US, "%.0f %%", tile.humidityPct),
-                cell = cached.frame.cellPercent?.let { "Panel $it %" } ?: "Panel --",
+                cell = if (CellVisibility.isVisible(cached.frame.cellPercent, cellKnownAtMillis, nowMillis)) {
+                    cached.frame.cellPercent?.let { "Panel $it %" } ?: "Panel --"
+                } else {
+                    ""
+                },
                 alerts = if (alertNames.isEmpty()) "No alerts" else alertNames.joinToString(", "),
                 age = formatAge(cached.ageMillis(nowMillis)),
                 hint = null,
@@ -183,7 +190,8 @@ class ClimateTileService : TileService() {
             outdoor = outdoor,
             outdoorCached = if (outdoorPage == focusedPage) cached else cache.read(page = outdoorPage),
             forecast = cache.readBatteryForecast(),
-            calibrationDue = cache.readCalibrationDue()
+            calibrationDue = cache.readCalibrationDue(),
+            cellKnownAtMillis = TelemetryHistoryStore(this).lastKnownCellMillis()
         )
         val tile = TileBuilders.Tile.Builder()
             .setResourcesVersion(RESOURCES_VERSION)
@@ -222,7 +230,7 @@ class ClimateTileService : TileService() {
         if (model.advice != null) {
             column.addContent(text(model.advice, 12f, ADVICE, maxLines = 1))
         }
-        column.addContent(text(model.cell, 12f, GREY))
+        if (model.cell.isNotEmpty()) column.addContent(text(model.cell, 12f, GREY))
         if (model.hint != null) {
             column.addContent(text(model.hint, 14f, WHITE))
         } else {
