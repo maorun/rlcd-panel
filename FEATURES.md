@@ -5124,3 +5124,9 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - Removed: `RuntimePreview.swift` and `RuntimePreview.kt` with their tests, `AppModel.diagnosticsConfig` (macOS) and `SensorHealthState.measuredConfig` plus the `measuredConfig` parameter of `ConfigEditorScreen` (Android). The `wake_interval_s` and `night_wake_interval_s` keys stay in both editors.
 - The `RUNTIME` and `AWAKE` parsers and the diagnostics views stay. The firmware does not change; the RTC layout and `STATE_VERSION` do not change.
 - Validation: the 1166 `RlcdProtocolTests` pass in an isolated `RlcdProtocol` package. The local host cannot compile the SwiftUI target (no `SwiftUIMacros` plugin) and has no Android SDK, so `swift build -c release` and `gradle testDebugUnitTest assembleDebug` run in CI.
+
+## Scan interval in the Android and Wear OS config editors
+
+- Both `ConfigSchema` files list `scan_interval_s` (10 to 300 s, default 10, unit `s`, category power). The Android config editor and the Wear OS changed settings list show the key through the schema.
+- The `EventText` key list of both apps now holds the five keys after `boot_display_mode` (`calib_max_age_d`, `rssi_low_dbm`, `tz_offset_min`, `tz_eu_dst`, `scan_interval_s`). Before, a `CONFIG_SET` event for these keys showed `key #<N>`.
+- `EventTextTest` of both apps checks the indices 107 to 111 and the BLE transport bit. `ConfigSchemaTest` already checks the range and the default against `docs/config.example.ini`.
