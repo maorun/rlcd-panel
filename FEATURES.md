@@ -5130,3 +5130,11 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - Both `ConfigSchema` files list `scan_interval_s` (10 to 300 s, default 10, unit `s`, category power). The Android config editor and the Wear OS changed settings list show the key through the schema.
 - The `EventText` key list of both apps now holds the five keys after `boot_display_mode` (`calib_max_age_d`, `rssi_low_dbm`, `tz_offset_min`, `tz_eu_dst`, `scan_interval_s`). Before, a `CONFIG_SET` event for these keys showed `key #<N>`.
 - `EventTextTest` of both apps checks the indices 107 to 111 and the BLE transport bit. `ConfigSchemaTest` already checks the range and the default against `docs/config.example.ini`.
+
+## Config warning NO_EFFECT for keys of the removed battery mode
+
+- **Code:** `DeviceConfigWarnings::collect` in `rlcd_panel/device_config.h`, `docs/config.example.ini`, `testDeviceConfigWarnings` in `tests/test_firmware_logic.cpp`, `tests/test_scripts.sh`.
+- The USB-only firmware never sleeps and never checks the panel battery. `wake_interval_s`, `night_wake_interval_s` and `battery_offset_mv` have no effect. `collect` adds the warning `NO_EFFECT` for each of these keys with a value that differs from the default. The three rules follow `OUTDOOR_ALERTS` in this order. `MAX_WARNINGS` is 7.
+- The `CONFIG` reply and `scripts/check-config.sh` send one line `WARN key=<key> reason=NO_EFFECT` for each such key. The exit code of the script stays 0. The RTC layout and `STATE_VERSION` do not change.
+- The template marks the three comments with `No effect.`; the file has 8156 bytes.
+- Tests: host tests for the default (no warning) and another value (one `WARN` line) of each key, the rule order, the CRC32 of the `CONFIG` reply and `tests/test_scripts.sh`.

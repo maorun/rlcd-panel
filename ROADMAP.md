@@ -44,13 +44,6 @@ Do the work in priority order, unless the maintainer gives a different order.
   Test: Add host tests for the set edge, the hold band, the release edge, a power-on and the RTC restore of a bad latch byte. Run the host unit tests and `arduino-cli compile rlcd_panel`.
   Rank: Score 30/40 (Use 3, Setup 8, Harmony 9, Safety 10, Effort S)
 
-- [ ] Config warnings for keys without effect on the USB-only firmware
-  Area: feature, firmware, config
-  Location: rlcd_panel/device_config.h (`DeviceConfigWarnings::collect`), tools/check_config.cpp, docs/config.example.ini, tests/test_firmware_logic.cpp, tests/test_scripts.sh
-  Goal: The keys `wake_interval_s`, `night_wake_interval_s` and `battery_offset_mv` have no effect after the removal of the deep sleep and the panel battery checks. A user who changes them sees no result. Add the warning `NO_EFFECT` for each of these keys with a value that differs from the default. Mark the three keys in the template comments.
-  Test: Add host tests for each key with the default (no warning) and with another value (one `WARN` line). `scripts/check-config.sh` prints the line and keeps exit code 0. Run the host unit tests and `tests/test_scripts.sh`.
-  Rank: Score 30/40 (Use 3, Setup 9, Harmony 8, Safety 10, Effort S)
-
 - [ ] Sectioned PersistentState layout with a version for each section
   Area: tech-debt, firmware, persistence
   Location: rlcd_panel/power_manager.h (`PersistentState`, `PowerManager::serialize`, `PowerManager::restore`, `STATE_VERSION`), rlcd_panel/*_latch.h, tests/test_firmware_logic.cpp, AGENTS.md

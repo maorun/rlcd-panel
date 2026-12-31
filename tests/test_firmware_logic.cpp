@@ -12935,11 +12935,14 @@ void testDeviceConfigWarnings() {
   DeviceConfig night;
   night.wake_interval_s = 120;
   night.night_wake_interval_s = 60;
-  assert(W::collect(night, w) == 1 && std::string(w[0].key) == "night_wake_interval_s" && std::string(w[0].reason) == "NIGHT_SHORTER");
+  // A shorter night interval needs a non-default wake interval, so both NO_EFFECT lines follow NIGHT_SHORTER.
+  assert(W::collect(night, w) == 3 && std::string(w[0].key) == "night_wake_interval_s" && std::string(w[0].reason) == "NIGHT_SHORTER");
+  assert(std::string(w[1].key) == "wake_interval_s" && std::string(w[2].key) == "night_wake_interval_s" &&
+         std::string(w[1].reason) == "NO_EFFECT" && std::string(w[2].reason) == "NO_EFFECT");
   night.night_wake_interval_s = 120;
-  assert(W::collect(night, w) == 0);
+  assert(W::collect(night, w) == 2); // equal: no NIGHT_SHORTER
   night.night_wake_interval_s = 0;
-  assert(W::collect(night, w) == 0);
+  assert(W::collect(night, w) == 1 && std::string(w[0].key) == "wake_interval_s");
   // OUTDOOR_ALERTS: the bit of the outdoor slot is set; a clear bit and outdoor_slot 0 give none
   DeviceConfig alerts;
   alerts.outdoor_slot = 4;
@@ -12966,21 +12969,48 @@ void testDeviceConfigWarnings() {
   order.door_ref_slot = 2;
   order.wake_interval_s = 300;
   order.night_wake_interval_s = 60;
-  assert(W::collect(order, w) == 3);
+  assert(W::collect(order, w) == 5);
   assert(std::string(w[0].reason) == "DOOR_IS_OUTDOOR" && std::string(w[1].reason) == "NIGHT_SHORTER" &&
-         std::string(w[2].reason) == "OUTDOOR_ALERTS");
+         std::string(w[2].reason) == "OUTDOOR_ALERTS" && std::string(w[3].key) == "wake_interval_s" &&
+         std::string(w[4].key) == "night_wake_interval_s");
   DeviceConfig wall_night;
   wall_night.wall_frsi_pct = 70;
   wall_night.wake_interval_s = 300;
   wall_night.night_wake_interval_s = 60;
-  assert(W::collect(wall_night, w) == 2);
+  assert(W::collect(wall_night, w) == 4);
   assert(std::string(w[0].reason) == "WALL_WITHOUT_OUTDOOR" && std::string(w[1].reason) == "NIGHT_SHORTER");
   // format writes one line for each warning in the same order
   char lines[W::MAX_TEXT_SIZE];
   const size_t len = W::format(order, lines, sizeof(lines));
   assert(std::string(lines) == "WARN key=door_ref_slot reason=DOOR_IS_OUTDOOR\n"
                                "WARN key=night_wake_interval_s reason=NIGHT_SHORTER\n"
-                               "WARN key=climate_alert_tiles reason=OUTDOOR_ALERTS\n" && len == strlen(lines));
+                               "WARN key=climate_alert_tiles reason=OUTDOOR_ALERTS\n"
+                               "WARN key=wake_interval_s reason=NO_EFFECT\n"
+                               "WARN key=night_wake_interval_s reason=NO_EFFECT\n" && len == strlen(lines));
+  // NO_EFFECT: default gives no warning, another value gives exactly one WARN line for the key
+  DeviceConfig noeff;
+  noeff.wake_interval_s = 90;
+  assert(W::collect(noeff, w) == 1 && std::string(w[0].key) == "wake_interval_s" && std::string(w[0].reason) == "NO_EFFECT");
+  noeff.wake_interval_s = DeviceConfig::DEFAULT_WAKE_INTERVAL_S;
+  assert(W::collect(noeff, w) == 0);
+  noeff.night_wake_interval_s = 600; // longer than the default wake interval: no NIGHT_SHORTER
+  assert(W::collect(noeff, w) == 1 && std::string(w[0].key) == "night_wake_interval_s" && std::string(w[0].reason) == "NO_EFFECT");
+  noeff.night_wake_interval_s = DeviceConfig::DEFAULT_NIGHT_WAKE_INTERVAL_S;
+  assert(W::collect(noeff, w) == 0);
+  noeff.battery_offset_mv = -50;
+  assert(W::collect(noeff, w) == 1 && std::string(w[0].key) == "battery_offset_mv" && std::string(w[0].reason) == "NO_EFFECT");
+  assert(W::format(noeff, lines, sizeof(lines)) == strlen("WARN key=battery_offset_mv reason=NO_EFFECT\n") &&
+         std::string(lines) == "WARN key=battery_offset_mv reason=NO_EFFECT\n");
+  noeff.battery_offset_mv = DeviceConfig::DEFAULT_BATTERY_OFFSET_MV;
+  assert(W::collect(noeff, w) == 0);
+  // The largest reachable set (6 rules; WALL_WITHOUT_OUTDOOR excludes the outdoor rules) fits MAX_TEXT_SIZE
+  DeviceConfig all;
+  all.outdoor_slot = 2;
+  all.door_ref_slot = 2;
+  all.wake_interval_s = 300;
+  all.night_wake_interval_s = 60;
+  all.battery_offset_mv = 10;
+  assert(W::collect(all, w) == 6 && W::format(all, lines, sizeof(lines)) == strlen(lines));
 }
 
 void testSerialConfigWarnLines() {
@@ -12995,7 +13025,8 @@ void testSerialConfigWarnLines() {
   assert(source_at != std::string::npos && crc_at != std::string::npos);
   assert(out.substr(source_at, crc_at - source_at) ==
          "SOURCE SD\nREJECTED line=1 reason=BAD_VALUE\n"
-         "WARN key=wall_frsi_pct reason=WALL_WITHOUT_OUTDOOR\nWARN key=night_wake_interval_s reason=NIGHT_SHORTER\n");
+         "WARN key=wall_frsi_pct reason=WALL_WITHOUT_OUTDOOR\nWARN key=night_wake_interval_s reason=NIGHT_SHORTER\n"
+         "WARN key=wake_interval_s reason=NO_EFFECT\nWARN key=night_wake_interval_s reason=NO_EFFECT\n");
   SerialCrc32 crc;
   crc.update(reinterpret_cast<const uint8_t*>(out.data()), crc_at);
   char expected[16];
