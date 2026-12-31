@@ -32,6 +32,7 @@ import com.rlcdpanel.watch.complication.ClimateComplicationService
 import com.rlcdpanel.watch.console.BleConsoleClient
 import com.rlcdpanel.watch.protocol.ChimeCommand
 import com.rlcdpanel.watch.tile.TileAction
+import com.rlcdpanel.watch.protocol.CrashReply
 import com.rlcdpanel.watch.protocol.RtcTrimReply
 import com.rlcdpanel.watch.protocol.AlertMask
 import com.rlcdpanel.watch.protocol.AlertTransitions
@@ -203,6 +204,8 @@ class MainActivity : ComponentActivity() {
     private var clockState by mutableStateOf(ClockReadState())
     private var pendingClockRead = false
     private var versionState by mutableStateOf(VersionReadState())
+    private var crashState by mutableStateOf(CrashReadState())
+    private var crashRetryJob: Job? = null
     private var setupState by mutableStateOf(SetupProposalState())
     private var pendingVersionRead = false
     private var chimeState by mutableStateOf(ChimeTestState())
@@ -879,6 +882,11 @@ onApply = { applySpread(it) }
                     onReplaceSlot = { replaceSlot() },
                     versionState = versionState,
                     onReadVersion = { readVersion() },
+                    crashState = crashState,
+                    onReadCrash = { readCrash() },
+                    onAskClearCrash = { if (!crashState.isBusy) crashState = crashState.copy(confirmingClear = true) },
+                    onConfirmClearCrash = { clearCrash() },
+                    onCancelClearCrash = { if (!crashState.isBusy) crashState = crashState.copy(confirmingClear = false) },
                     onShareReport = { shareDiagnosticsReport() }
                 )
                 return@setContent
@@ -1001,6 +1009,7 @@ onApply = { applySpread(it) }
         // An open permission dialog keeps pendingClockRead, so its result still starts the tapped TIME read.
         clockState = ClockReadState()
         versionState = VersionReadState()
+        crashState = CrashReadState()
         chimeState = chimeState.copy(isTesting = false)
         // Background scanning continues in BleScanService.
         super.onStop()
@@ -2748,6 +2757,73 @@ onApply = { applySpread(it) }
         }
     }
 
+    /** True when no other console command runs, so [readCrash] and [clearCrash] may send. */
+    private fun crashCommandAllowed(): Boolean =
+        !crashState.isBusy && !consoleClient.isRunning && !chimeState.isTesting && !healthState.isMuting && !rtcTrimState.isBusy &&
+            !versionState.isReading && !clockState.isReadingClock
+
+    private fun crashPermissionGranted(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED)
+
+    /** Sends `CRASH` after a tap. A failed command is not repeated. */
+    private fun readCrash(note: String? = null) {
+        if (!crashCommandAllowed()) {
+            if (!crashState.isBusy) crashState = crashState.copy(message = "Panel-Verbindung ist belegt", isError = true)
+            return
+        }
+        if (!crashPermissionGranted()) {
+            crashState = CrashReadState(message = "Bluetooth-Berechtigung fehlt", isError = true)
+            return
+        }
+        crashState = CrashReadState(isBusy = true, message = note)
+        consoleClient.send(CrashReply.COMMAND) { reply ->
+            val outcome = CrashReply.outcome(reply)
+            crashState = CrashReadState(outcome = outcome, message = note)
+        }
+    }
+
+    /** Sends `CRASH CLEAR` after the confirmation, then `CRASH`. */
+    private fun clearCrash() {
+        if (!crashCommandAllowed() || !writeAllowed(CrashReply.CLEAR_COMMAND)) return
+        if (!crashPermissionGranted()) {
+            crashState = CrashReadState(message = "Bluetooth-Berechtigung fehlt", isError = true)
+            return
+        }
+        crashState = crashState.copy(isBusy = true, confirmingClear = false, message = null, isError = false)
+        consoleClient.send(CrashReply.CLEAR_COMMAND) { reply ->
+            val text = CrashReply.clearText(reply)
+            if (CrashReply.cleared(reply)) {
+                crashState = crashState.copy(isBusy = false)
+                readCrash(note = text)
+            } else {
+                crashState = crashState.copy(isBusy = false, message = text, isError = true)
+            }
+        }
+    }
+
+    /**
+     * After a reset notice the `STATUS` read still holds the console, so the `CRASH` read waits for it. It tries up to
+     * 5 times, 600 ms apart, and gives up when the sensor health screen is closed.
+     */
+    private fun readCrashAfterReset() {
+        if (crashRetryJob?.isActive == true) return
+        crashRetryJob = lifecycleScope.launch {
+            repeat(5) {
+                delay(600)
+                if (!showSensorHealth) return@launch
+                if (crashCommandAllowed() && !healthState.isReading) {
+                    readCrash()
+                    return@launch
+                }
+            }
+            if (showSensorHealth && !crashState.isBusy && crashState.outcome == null) {
+                crashState = CrashReadState(message = "Absturzdaten nicht gelesen. Crash record tippen.")
+            }
+        }
+    }
+
     /** Sends `IDENTIFY` once. Only a tap on the `Panel finden` chip calls it. A failed command is not retried. */
     private fun identifyPanel() {
         if (chimeState.isTesting || healthState.isReading || healthState.isMuting || pendingClockRead || pendingVersionRead || versionState.isReading || pendingHealthRead ||
@@ -3215,7 +3291,10 @@ onApply = { applySpread(it) }
     private fun checkResetNotice(status: StatusReply) {
         val message = resetWatch.update(status.reset)
         resetNotice = message
-        if (message != null) vibrateNotice()
+        if (message != null) {
+            vibrateNotice()
+            readCrashAfterReset()
+        }
     }
 
     /** Posts one notification with a short vibration for each `dry` bit of `LATCH` that rose since the previous read. */
@@ -3267,6 +3346,8 @@ onApply = { applySpread(it) }
         val reception = receptionState.takeIf { it.loaded }?.rows
         val text = DiagnosticsReport.build(
             version = versionState.reply,
+            crash = crashState.outcome,
+            showMissingCrash = true,
             status = healthState.status,
             rejects = rejects,
             selfTest = selfTestState.reply,

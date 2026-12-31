@@ -164,6 +164,7 @@ struct DiagnosticsView: View {
                     if let r = model.lastPatternResult {
                         Text("Display pattern reply: \(r)").font(.caption.monospaced())
                     }
+                    crashBox
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -195,6 +196,44 @@ struct DiagnosticsView: View {
         } message: {
             Text("The panel restarts like after a power-on. The USB link drops for a moment.")
         }
+    }
+
+    /// The crash summary of the last core dump (`CRASH`) and the `Clear crash record` action (`CRASH CLEAR`).
+    private var crashBox: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Button("Read crash record") { model.readCrash() }
+                    .disabled(!model.canReadCrash)
+                if foundCrash != nil {
+                    Button("Clear crash record") { model.showingClearCrashAlert = true }
+                        .disabled(!model.canClearCrash)
+                }
+            }
+            switch model.crashResult {
+            case .noCrash?:
+                Text("No crash record on the panel.").font(.caption).foregroundStyle(.secondary)
+            case let .found(record)?:
+                Text("Task \(record.task), pc \(CrashReply.hex(record.pc)), cause \(record.cause)").font(.caption.monospaced())
+                Text("Backtrace: \(record.backtraceText)").font(.caption.monospaced()).textSelection(.enabled)
+            case nil:
+                if let error = model.crashError { Text(error).font(.caption).foregroundStyle(.orange) }
+            }
+        }
+        .confirmationDialog(
+            "Clear the crash record?",
+            isPresented: $model.showingClearCrashAlert,
+            titleVisibility: .visible
+        ) {
+            Button("Clear", role: .destructive) { model.clearCrash() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The panel erases the stored core dump. This cannot be undone.")
+        }
+    }
+
+    private var foundCrash: CrashRecord? {
+        if case let .found(record)? = model.crashResult { return record }
+        return nil
     }
 
     /// Row count picker, read button and the newest climate rows. Sends `TAIL` only on the button.

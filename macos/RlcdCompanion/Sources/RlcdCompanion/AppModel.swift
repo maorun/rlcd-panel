@@ -55,6 +55,8 @@ final class AppModel: ConsoleLinkDelegate {
     private var reportIncludeNamesAtStart = false
     private var reportSections: [DiagnosticsReport.Section] = []
     private var reportRemaining: [ConsoleCommand] = []
+    /// True after a rise of the abnormal reset count: the next idle moment sends `CRASH` once.
+    private var crashReadPending = false
     var scanResult: ScanReply?
     /// Reply of the last `REJECTS` command, `nil` before a user read.
     var rejectsResult: RejectsReply?
@@ -66,6 +68,12 @@ final class AppModel: ConsoleLinkDelegate {
     var receptionResult: ReceptionReply?
     /// Result of `CALIB AGE`: when each sensor was last calibrated.
     var calibAgeResult: CalibrationAgeReply?
+    /// Reply of the last `CRASH` command, `nil` before a read or after a failed read.
+    var crashResult: CrashReply?
+    /// Clear text of the last failed `CRASH` read, `nil` after a good read.
+    var crashError: String?
+    /// True while the confirmation of `Clear crash record` shows.
+    var showingClearCrashAlert = false
     /// Last `SELFTEST` result and its verified lines (for the diagnostics report). Cleared on a new run and on a link change.
     var selfTestResult: SelfTestReply?
     private var selfTestLines: [String] = []
@@ -561,12 +569,23 @@ final class AppModel: ConsoleLinkDelegate {
     /// `ResetWatch` runs on each reply, so a rise read while notifications are off does not repeat later.
     private func checkResetNotification(_ reset: ResetMetrics?) {
         let body = resetWatch.update(reset: reset)
-        guard let body, canPostNotifications else { return }
+        guard let body else { return }
+        // A rise of the abnormal reset count asks for the crash summary, also while notifications are off.
+        if availability(of: "CRASH").isAvailable { crashReadPending = true }
+        guard canPostNotifications else { return }
         let content = UNMutableNotificationContent()
         content.title = "RLCD Panel Alert"
         content.body = body
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "rlcd_panel_reset", content: content, trigger: nil))
+    }
+
+    /// Sends the `CRASH` read that a reset notice asked for, once, when no report, batch or other command waits.
+    /// A report run or a batch replaces the queue, so the read waits for the next reply after they end.
+    private func startPendingCrashRead() {
+        guard crashReadPending, batch == nil, !reportRunning, queue.isEmpty else { return }
+        crashReadPending = false
+        queue = [.crash]
     }
 
     /// Feeds `StuckWatch` with the `stuck=` mask of each `STATUS` reply and posts one notification for each rising bit.
@@ -720,7 +739,7 @@ final class AppModel: ConsoleLinkDelegate {
         diagnosticsConfig = nil
         version = nil
         spread = nil; salt = nil; saltMagnesium = nil; batteryCal = nil // the results belong to the old panel; the report must not mix them
-        scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
+        scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; crashResult = nil; crashError = nil; crashReadPending = false; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
         panelTime = nil
@@ -739,7 +758,7 @@ final class AppModel: ConsoleLinkDelegate {
     func disconnectConsole() {
         stopRepeatScan(.user)
         stopSaltWatch(.user)
-        scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
+        scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; crashResult = nil; crashError = nil; crashReadPending = false; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
         panelTime = nil
@@ -755,7 +774,7 @@ final class AppModel: ConsoleLinkDelegate {
     func selectTransport(_ t: Transport) {
         stopRepeatScan(.user)
         stopSaltWatch(.user)
-        scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
+        scanResult = nil; panelImage = nil; configChanged = nil; undoPreview = nil; rejectsResult = nil; alertsResult = nil; alertsError = nil; receptionResult = nil; calibAgeResult = nil; crashResult = nil; crashError = nil; crashReadPending = false; tailResult = nil; daysResult = nil; today = nil; selfTestResult = nil; selfTestLines = []
         calibration = nil
         clearArchive()
         transport = t
@@ -910,7 +929,8 @@ final class AppModel: ConsoleLinkDelegate {
             includeNames: reportIncludeNamesAtStart,
             sections: reportSections + (selfTestResult == nil ? [] : [.init(command: ConsoleCommand.selfTest.line ?? "SELFTEST", result: .success(selfTestLines))]),
             reception: receptionResult,
-            calibrationAge: calibAgeResult)
+            calibrationAge: calibAgeResult,
+            crash: crashResult)
         reportSections = []
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -995,6 +1015,28 @@ final class AppModel: ConsoleLinkDelegate {
         message = nil
         identifyResult = nil
         queue = [.identify]
+        sendNext()
+    }
+
+    var canReadCrash: Bool { consoleConnected && isIdle && availability(of: "CRASH").isAvailable }
+    var canClearCrash: Bool { consoleConnected && isIdle && canSet && availability(of: "CRASH CLEAR").isAvailable }
+
+    /// Reads the crash summary (`CRASH`). Runs only on the user's button press and after a reset notice.
+    func readCrash() {
+        guard canReadCrash else { message = "Wait for the running command"; return }
+        message = nil
+        crashResult = nil
+        crashError = nil
+        queue = [.crash]
+        sendNext()
+    }
+
+    /// Erases the crash record (`CRASH CLEAR`), then reads `CRASH` so the view follows the panel.
+    /// Runs only after the confirmation of the user.
+    func clearCrash() {
+        guard canClearCrash else { message = "Clear crash record is not available"; return }
+        message = nil
+        queue = [.crashClear, .crash]
         sendNext()
     }
 
@@ -2084,6 +2126,7 @@ final class AppModel: ConsoleLinkDelegate {
             if cmd == .alerts { alertsResult = nil; alertsError = message }
             if cmd == .reception { receptionResult = nil }
             if cmd == .calibAge { calibAgeResult = nil }
+            if cmd == .crash { crashResult = nil; crashError = "No reply" }
             if cmd == .configChanged { configChanged = nil }
             if case .tail = cmd { tailResult = nil }
             if case .days = cmd { daysResult = nil }
@@ -2246,6 +2289,7 @@ final class AppModel: ConsoleLinkDelegate {
         defer {
             advanceSetup(cmd, reply)
             advanceReport()
+            startPendingCrashRead()
             if batch != nil { advanceBatch() } else { sendNext() }
         }
         do {
@@ -2259,6 +2303,7 @@ final class AppModel: ConsoleLinkDelegate {
                 if cmd == .alerts { alertsResult = nil }
                 if cmd == .reception { receptionResult = nil }
                 if cmd == .calibAge { calibAgeResult = nil }
+                if cmd == .crash { crashResult = nil; crashError = message }
                 if cmd == .configChanged { configChanged = nil }
                 if case .tail = cmd { tailResult = nil }
                 if case .days = cmd { daysResult = nil }
@@ -2286,6 +2331,8 @@ final class AppModel: ConsoleLinkDelegate {
                 if case .slotAdopt = cmd { message = ConsoleCommand.slotAdoptMessage(text) }
                 if cmd == .ntpSync { message = ConsoleCommand.ntpSyncMessage(text) }
                 if cmd == .reboot { message = ConsoleCommand.rebootMessage(text) }
+                if cmd == .crash { crashResult = nil; crashError = CrashReply.errorMessage(text); message = crashError }
+                if cmd == .crashClear { message = CrashReply.clearMessage(text) }
                 if cmd == .configRestore { message = ConsoleCommand.configRestoreMessage(text) }
                 if cmd == .configBackup {
                     // Only `ERR NO_BACKUP` ends the undo; any other error keeps the old confirmation text.
@@ -2447,6 +2494,11 @@ final class AppModel: ConsoleLinkDelegate {
                 receptionResult = nil // a reply that fails to parse must not leave the old rows
                 receptionResult = try ReceptionReply.parse(lines: lines)
             case (.reception, .file): message = "Unexpected file reply"
+            case let (.crash, .frame(lines)):
+                crashResult = nil // a reply that fails to parse must not leave the old record
+                crashError = nil
+                crashResult = try CrashReply.parse(lines: lines)
+            case (.crash, .file): message = "Unexpected file reply"
             case let (.calibAge, .frame(lines)):
                 calibAgeResult = nil // a reply that fails to parse must not leave the old rows
                 calibAgeResult = try CalibrationAgeReply.parse(lines: lines)
