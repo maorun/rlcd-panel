@@ -99,6 +99,7 @@ import com.rlcdpanel.phone.protocol.TelemetryHistory
 import com.rlcdpanel.phone.protocol.DriftWatch
 import com.rlcdpanel.phone.protocol.StuckWatch
 import com.rlcdpanel.phone.protocol.HeatWatch
+import com.rlcdpanel.phone.protocol.CrashReply
 import com.rlcdpanel.phone.protocol.ResetWatch
 import com.rlcdpanel.phone.protocol.DryWatch
 import com.rlcdpanel.phone.protocol.WallText
@@ -244,6 +245,9 @@ class MainActivity : ComponentActivity() {
     private var clockState by mutableStateOf(ClockState())
     private var rtcTrimState by mutableStateOf(RtcTrimState())
     private var versionState by mutableStateOf(VersionState())
+    private var crashState by mutableStateOf(CrashState())
+    /** True after a reset notice: the next health read sends `CRASH`. */
+    private var crashReadPending = false
     private var selfTestState by mutableStateOf(SelfTestRunState())
     private var receptionState by mutableStateOf(ReceptionStripState())
     private var rejectsState by mutableStateOf(RejectsState())
@@ -621,6 +625,11 @@ class MainActivity : ComponentActivity() {
                     clockState = clockState,
                     versionState = versionState,
                     onReadVersion = { ensureConsolePermissionAndRead(CONSOLE_VERSION) },
+                    crashState = crashState,
+                    onReadCrash = { ensureConsolePermissionAndRead(CONSOLE_CRASH) },
+                    onAskClearCrash = { if (!crashState.isBusy) crashState = crashState.copy(confirmingClear = true) },
+                    onConfirmClearCrash = { clearCrash() },
+                    onCancelClearCrash = { crashState = crashState.copy(confirmingClear = false) },
                     onReadClock = { ensureConsolePermissionAndRead(CONSOLE_TIME) },
                     onSyncClock = { ensureConsolePermissionAndRead(CONSOLE_TIME_SET) },
                     rtcTrimState = rtcTrimState,
@@ -811,6 +820,7 @@ class MainActivity : ComponentActivity() {
             )
         }
         if (versionState.isBusy) versionState = VersionState(message = "Abgebrochen. Erneut lesen.")
+        if (crashState.isBusy) crashState = CrashState(message = "Abgebrochen. Zustand der Absturzdaten unbekannt, erneut lesen.")
         if (selfTestState.isBusy) selfTestState = SelfTestRunState(message = "Abgebrochen. Erneut starten.")
         if (receptionState.isBusy) receptionState = ReceptionStripState(message = "Abgebrochen. Erneut lesen.")
         if (clockState.isBusy) clockState = ClockState(message = "Abgebrochen. Zustand der Panel-Uhr unbekannt, Read clock tippen")
@@ -868,6 +878,8 @@ class MainActivity : ComponentActivity() {
             runConsoleCommand(command)
         } else if (command == CONSOLE_VERSION) {
             versionState = VersionState(message = "Bluetooth-Berechtigung fehlt")
+        } else if (command == CONSOLE_CRASH) {
+            crashState = CrashState(message = "Bluetooth-Berechtigung fehlt")
         } else if (command == CONSOLE_RECEPTION) {
             receptionState = ReceptionStripState(message = "Bluetooth-Berechtigung fehlt")
         } else if (command == CONSOLE_SELFTEST) {
@@ -894,7 +906,7 @@ class MainActivity : ComponentActivity() {
 
     /** Sends the diagnostics report as text. Names and MACs stay hidden; the report holds no Wi-Fi data. */
     private fun shareDiagnosticsReport() {
-        val text = DiagnosticsReport.build(versionState.reply, healthState.status, lastRejects, selfTest = selfTestState.reply, reception = receptionState.rows.takeIf { receptionState.hasReply }, calibrationAge = calibState.age)
+        val text = DiagnosticsReport.build(versionState.reply, healthState.status, lastRejects, crash = crashState.outcome, showMissingCrash = true, selfTest = selfTestState.reply, reception = receptionState.rows.takeIf { receptionState.hasReply }, calibrationAge = calibState.age)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
@@ -2478,6 +2490,8 @@ class MainActivity : ComponentActivity() {
         clockState = ClockState()
         rtcTrimState = RtcTrimState()
         versionState = VersionState()
+        crashState = CrashState()
+        crashReadPending = false
         selfTestState = SelfTestRunState()
         receptionState = ReceptionStripState()
         // The age rows belong to this panel link; the diagnostics report must not show them after the health view closes.
@@ -2489,7 +2503,7 @@ class MainActivity : ComponentActivity() {
 
     /** Sends [command] (`STATUS` or `CONFIG`) only after a tap on a button. */
     private fun ensureConsolePermissionAndRead(command: String) {
-        if (healthState.isReading || configState.isReading || clockState.isBusy || rtcTrimState.isBusy || versionState.isBusy || selfTestState.isBusy || receptionState.isBusy || consoleClient.isRunning) return
+        if (healthState.isReading || configState.isReading || clockState.isBusy || rtcTrimState.isBusy || versionState.isBusy || crashState.isBusy || selfTestState.isBusy || receptionState.isBusy || consoleClient.isRunning) return
         pendingConsoleCommand = command
         if (command == CONSOLE_STATUS) rtcTrimState = RtcTrimState()
         val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -2508,6 +2522,8 @@ class MainActivity : ComponentActivity() {
     private fun markConsoleReading(command: String) {
         if (command == CONSOLE_VERSION) {
             versionState = VersionState(isBusy = true)
+        } else if (command == CONSOLE_CRASH) {
+            crashState = CrashState(isBusy = true)
         } else if (command == CONSOLE_RECEPTION) {
             receptionState = ReceptionStripState(isBusy = true)
         } else if (command == CONSOLE_SELFTEST) {
@@ -2527,6 +2543,7 @@ class MainActivity : ComponentActivity() {
         when (command) {
             CONSOLE_CONFIG -> readPanelConfig()
             CONSOLE_VERSION -> readVersion()
+            CONSOLE_CRASH -> readCrash()
             CONSOLE_SELFTEST -> runSelfTest()
             CONSOLE_RECEPTION -> readReception()
             CONSOLE_RTC_TRIM -> trimRtc()
@@ -2550,6 +2567,43 @@ class MainActivity : ComponentActivity() {
                 else -> VersionState(message = BleConsoleClient.errorText(reply))
             }
         }
+    }
+
+    /** Sends `CRASH` after a tap or after a reset notice. A failed command is not repeated. */
+    private fun readCrash(note: String? = null) {
+        stopBleScan()
+        crashState = CrashState(isBusy = true, message = note)
+        consoleClient.send(CrashReply.COMMAND) { reply ->
+            crashState = CrashState(outcome = CrashReply.outcome(reply), message = note)
+        }
+    }
+
+    /** Sends `CRASH CLEAR` after the confirmation, then `CRASH` so the shown record follows the panel. */
+    private fun clearCrash() {
+        if (crashState.isBusy || consoleClient.isRunning) return
+        if (!writeAllowed(CrashReply.CLEAR_COMMAND)) {
+            crashState = crashState.copy(confirmingClear = false, message = CrashReply.READ_ONLY_TEXT)
+            return
+        }
+        stopBleScan()
+        crashState = crashState.copy(isBusy = true, confirmingClear = false, message = null)
+        consoleClient.send(CrashReply.CLEAR_COMMAND) { reply ->
+            val text = CrashReply.clearText(reply)
+            if (CrashReply.cleared(reply)) {
+                readCrash(note = text)
+            } else {
+                crashState = crashState.copy(isBusy = false, message = text)
+            }
+        }
+    }
+
+    /** Sends the `CRASH` read that a reset notice asked for, once, after the health read has ended. */
+    private fun readPendingCrash() {
+        if (!crashReadPending || !showHealth || crashState.isBusy) return
+        // An older firmware has no CRASH command: the read stays off and the flag drops.
+        if (!HelpReply.availability(consoleClient.help, CrashReply.COMMAND, panelConfig.bleConsole).isAvailable) { crashReadPending = false; return }
+        crashReadPending = false
+        readCrash()
     }
 
     /** Sends `RECEPTION` after a tap. A failed command is not repeated. */
@@ -2668,16 +2722,23 @@ class MainActivity : ComponentActivity() {
         receptionState = ReceptionStripState()
         consoleClient.send(CONSOLE_STATUS) { reply ->
             applyStatusReply(reply)
-            if (reply is ConsoleReply.Frame && healthState.rows.isNotEmpty() && showHealth) readJumpAdvice()
+            // readJumpAdvice sends the pending CRASH read when its EVENTS reply ends; without it the read starts here.
+            if (reply is ConsoleReply.Frame && healthState.rows.isNotEmpty() && showHealth) readJumpAdvice() else readPendingCrash()
         }
     }
 
     /** Sends `EVENTS` after a good `STATUS` read and shows the jump guard advice. A failed read gives no advice. */
     private fun readJumpAdvice() {
         consoleClient.send("EVENTS") { reply ->
-            if (!showHealth || healthState.isReading || reply !is ConsoleReply.Frame) return@send
-            val log = try { EventsReply.parse(reply.lines) } catch (e: ParseException) { return@send }
-            healthState = healthState.copy(jumpAdvice = JumpAdvice.evaluate(log.rows, panelConfig, System.currentTimeMillis()))
+            if (showHealth && !healthState.isReading && reply is ConsoleReply.Frame) {
+                try {
+                    val log = EventsReply.parse(reply.lines)
+                    healthState = healthState.copy(jumpAdvice = JumpAdvice.evaluate(log.rows, panelConfig, System.currentTimeMillis()))
+                } catch (e: ParseException) {
+                    // An unreadable EVENTS frame gives no advice.
+                }
+            }
+            readPendingCrash()
         }
     }
 
@@ -2981,6 +3042,7 @@ class MainActivity : ComponentActivity() {
     /** Posts one notification when the abnormal reset count of the `RESET` line rose since the previous `STATUS` read. */
     private fun checkResetNotification(status: StatusReply) {
         val message = resetWatch.update(status.reset) ?: return
+        crashReadPending = true
         postVentilationNotification(
             title = "RLCD Alarm",
             message = message,
@@ -3052,6 +3114,7 @@ class MainActivity : ComponentActivity() {
 /** Console commands that a tap on a button sends. */
 private const val CONSOLE_STATUS = "STATUS"
 private const val CONSOLE_VERSION = "VERSION"
+private const val CONSOLE_CRASH = CrashReply.COMMAND
 private const val CONSOLE_SELFTEST = "SELFTEST"
 private const val CONSOLE_RECEPTION = ReceptionReply.COMMAND
 private const val CONSOLE_TIME = "TIME"

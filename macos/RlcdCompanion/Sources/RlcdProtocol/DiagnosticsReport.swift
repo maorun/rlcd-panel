@@ -28,7 +28,8 @@ public enum DiagnosticsReport {
     /// `reception` adds a `## RECEPTION` section after all other sections. A nil value leaves it out.
     /// Names show as `<hidden>` unless `includeNames` is true. The data is the last read; the report sends no command.
     /// `calibrationAge` adds a `## Calibration age` section after the reception section. A nil value leaves it out.
-    public static func build(appVersion: String, link: Link, includeNames: Bool, sections: [Section], reception: ReceptionReply? = nil, calibrationAge: CalibrationAgeReply? = nil) -> String {
+    /// `crash` adds a `## CRASH` section after the calibration age section. A nil value leaves it out.
+    public static func build(appVersion: String, link: Link, includeNames: Bool, sections: [Section], reception: ReceptionReply? = nil, calibrationAge: CalibrationAgeReply? = nil, crash: CrashReply? = nil) -> String {
         var out = ["RLCD Companion \(appVersion)", "Link: \(link.rawValue)"]
         for s in sections {
             out.append("")
@@ -69,6 +70,11 @@ public enum DiagnosticsReport {
             out.append("")
             out.append("## Calibration age")
             out.append(contentsOf: calibrationAgeLines(calibrationAge, includeNames: includeNames))
+        }
+        if let crash {
+            out.append("")
+            out.append("## CRASH")
+            out.append(contentsOf: crash.reportLines)
         }
         return out.joined(separator: "\n") + "\n"
     }

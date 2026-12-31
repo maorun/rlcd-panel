@@ -5121,3 +5121,13 @@ Location: `wearos/RlcdWatch/.../ConfigChangedScreen.kt`, `wearos/RlcdWatch/.../M
 - The new section `USB-Only Status` of `AGENTS.md` marks deep sleep, the `KEY` wakeup, the battery wake intervals, the panel battery check and the battery alerts as inactive. The module lines keep their text and are read as inactive history.
 - `README.md` (views, `Power Management`, `Low Battery Alert`, telemetry broadcast) matches the loop. `PowerPlatform::enterDeepSleep` and `releasePinsAfterSleep` stay in `power_manager.h` but the sketch calls neither.
 - Check: `rg -n 'esp_deep_sleep_start' AGENTS.md README.md` finds only the sentence that says the sketch does not call it. No host test reads these two files.
+
+## Crash summary in the three apps
+
+- **Code:** `macos/RlcdCompanion/Sources/RlcdProtocol/CrashReply.swift`, `android/RlcdPhone/.../protocol/CrashReply.kt`, `wearos/RlcdWatch/.../protocol/CrashReply.kt`, `DiagnosticsReport` of each app, `scripts/check-protocol-sync.sh`.
+- `CrashReply.parse` reads the `CRASH` reply: `CRASH NONE` or `CRASH task=<name> pc=<8 hex> cause=<N> bt=<8 hex list, at most 16>`. A bad hex value, a cause above 4294967295, more than 16 backtrace values, an extra line and a missing line fail with a parse error. The `ERR` and `CRC32` cases keep the text of the reply assembler.
+- The macOS `DiagnosticsView`, the phone `SensorHealthScreen` and the watch `SensorHealthScreen` show the task, the program counter, the cause and the backtrace after a tap on `Read crash record`. A rise of the abnormal reset count (`ResetWatch`) sends `CRASH` once by itself.
+- The action `Clear crash record` asks for a confirmation, sends `CRASH CLEAR` and reads `CRASH` again. It needs a console that takes writes (`ble_console` 2 on BLE).
+- The diagnostics report of each app has a `## CRASH` section with the summary and the backtrace.
+- The phone and the watch share `CrashReply.kt`; `scripts/check-protocol-sync.sh` compares both files.
+- Tests: `CrashReplyTests.swift`, `CrashReplyTest.kt` (phone and watch) read `tests/fixtures/crash_reply_sample.txt` and cover `CRASH NONE`, a bad hex value, a missing `CRC32` line, a wrong CRC-32 and an `ERR` reply.

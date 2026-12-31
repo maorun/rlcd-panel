@@ -13,18 +13,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rlcdpanel.phone.protocol.HelpReply
 import com.rlcdpanel.phone.protocol.DriftWatch
 import com.rlcdpanel.phone.protocol.StuckWatch
+import com.rlcdpanel.phone.protocol.CrashOutcome
 import com.rlcdpanel.phone.protocol.RtcTrimReply
 import com.rlcdpanel.phone.protocol.JumpAdvice
 import com.rlcdpanel.phone.protocol.LatchState
@@ -93,6 +96,17 @@ data class ClockState(
 
 /** State of one `RTC TRIM` command: [isBusy] while it runs, [message] is the short result text. */
 data class RtcTrimState(val isBusy: Boolean = false, val message: String? = null)
+
+/**
+ * Result of one `CRASH` read: [outcome] (null before the first read), or a [message] that tells why there is none.
+ * [confirmingClear] is true while the `Clear crash record` confirmation shows.
+ */
+data class CrashState(
+    val isBusy: Boolean = false,
+    val outcome: CrashOutcome? = null,
+    val message: String? = null,
+    val confirmingClear: Boolean = false
+)
 
 /** Result of one `VERSION` read: [reply], or a [message] that tells why there is none. */
 data class VersionState(
@@ -184,6 +198,13 @@ object SensorHealthText {
         "Temp ${temperature?.let { "%.1f °C".format(it) } ?: "--"} ${trendSymbol(row.temperatureTrend)}  " +
             "Feuchte ${humidity?.let { "%.1f %%".format(it) } ?: "--"} ${trendSymbol(row.humidityTrend)}"
     fun isMold(row: SensorHealth): Boolean = (row.moldHours ?: 0) > 0
+    /** Text of one `CRASH` result: task, program counter, cause and backtrace. */
+    fun crash(outcome: CrashOutcome): String = when (outcome) {
+        CrashOutcome.None -> "Kein Absturz gespeichert"
+        is CrashOutcome.Found -> "Absturz: ${outcome.record.summary}\nBacktrace: ${outcome.record.backtraceText}"
+        is CrashOutcome.Failed -> outcome.message
+    }
+
     fun firmware(v: VersionReply): String = "Firmware ${v.firmware} (${v.git}), Zustand ${v.state}, gebaut ${v.built}"
     /** Text of one reception strip: the counts and a warning below 50 %. */
     fun strip(row: ReceptionRow): String =
@@ -211,6 +232,11 @@ fun SensorHealthScreen(
     clockState: ClockState = ClockState(),
     versionState: VersionState = VersionState(),
     onReadVersion: () -> Unit = {},
+    crashState: CrashState = CrashState(),
+    onReadCrash: () -> Unit = {},
+    onAskClearCrash: () -> Unit = {},
+    onConfirmClearCrash: () -> Unit = {},
+    onCancelClearCrash: () -> Unit = {},
     onReadClock: () -> Unit = {},
     onSyncClock: () -> Unit = {},
     rtcTrimState: RtcTrimState = RtcTrimState(),
@@ -324,6 +350,31 @@ fun SensorHealthScreen(
             selfTestState.message?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
             versionState.reply?.let { v -> item { Text(SensorHealthText.firmware(v)) } }
             versionState.message?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+            item {
+                Button(onClick = onReadCrash, enabled = !crashState.isBusy && !state.isReading && !versionState.isBusy) {
+                    Text(if (crashState.isBusy) "Lese…" else "Absturzdaten lesen")
+                }
+            }
+            crashState.outcome?.let { outcome ->
+                item { Text(SensorHealthText.crash(outcome), color = if (outcome is CrashOutcome.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+                if (outcome is CrashOutcome.Found) {
+                    item {
+                        OutlinedButton(onClick = onAskClearCrash, enabled = !crashState.isBusy && panelConfig.canWrite) { Text("Clear crash record") }
+                    }
+                }
+            }
+            crashState.message?.let { item { Text(it) } }
+            if (crashState.confirmingClear) {
+                item {
+                    AlertDialog(
+                        onDismissRequest = onCancelClearCrash,
+                        title = { Text("Clear crash record") },
+                        text = { Text("Das Panel löscht den gespeicherten Absturzbericht (CRASH CLEAR). Das lässt sich nicht rückgängig machen.") },
+                        confirmButton = { TextButton(onClick = onConfirmClearCrash) { Text("Löschen") } },
+                        dismissButton = { TextButton(onClick = onCancelClearCrash) { Text("Abbrechen") } }
+                    )
+                }
+            }
             item {
                 Text(
                     configState.info?.let { "Panel-Config: ${ConfigCache.ageText(it, nowMillis)} gelesen" }

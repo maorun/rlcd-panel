@@ -807,6 +807,10 @@ public enum ConsoleCommand: Equatable {
     case configRestore
     /// `CONFIG BACKUP`: the keys that `CONFIG RESTORE` would change, with the current and the backup value (read only, USB and BLE at each `ble_console` level). An older firmware answers `ERR BAD_ARG` or an unknown-command error.
     case configBackup
+    /// `CRASH`: the summary of the last core dump, or `CRASH NONE` (read only, USB and BLE at each `ble_console` level). An older firmware answers an unknown-command error.
+    case crash
+    /// `CRASH CLEAR`: erases the core dump. The firmware answers `OK CRASH CLEAR`, `ERR ERASE_FAILED` or `ERR READ_ONLY` (BLE with `ble_console` 1).
+    case crashClear
     /// `TODAY`: minimum, maximum and mean of each sensor since local midnight (RTC copy only, USB and BLE).
     case today
     /// `TODAY N` (N 0 to 10): the row of one sensor only. An older firmware answers `ERR BAD_ARG`.
@@ -1051,6 +1055,8 @@ public enum ConsoleCommand: Equatable {
         case .calibAge: return "CALIB AGE"
         case .configRestore: return "CONFIG RESTORE"
         case .configBackup: return "CONFIG BACKUP"
+        case .crash: return "CRASH"
+        case .crashClear: return "CRASH CLEAR"
         case .identify: return "IDENTIFY"
         case let .slotClear(slot):
             guard SlotAssignment.slots.contains(slot) else { return nil }

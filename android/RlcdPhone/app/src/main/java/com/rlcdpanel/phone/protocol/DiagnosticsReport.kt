@@ -13,10 +13,12 @@ object DiagnosticsReport {
      * [missing] replaces `--` for a reply that was not read (the watch passes `not read`).
      * With [showMissingReception] a null [reception] gives the section with the [missing] text.
      * [calibrationAge] adds a `## Calibration age` section after the reception section. A null value leaves it out.
+     * [crash] adds a `## CRASH` section after the calibration age section. A null value leaves it out, unless
+     * [showMissingCrash] is true: then the section holds the [missing] text.
      * [title] is the first line of the report.
      * The data is the last read; the report sends no command.
      */
-    fun build(version: VersionReply?, status: StatusReply?, rejects: RejectsLog?, includeNames: Boolean = false, selfTest: SelfTestReply? = null, reception: List<ReceptionRow>? = null, missing: String = "--", showMissingReception: Boolean = false, title: String = "RLCD Phone Diagnostics", calibrationAge: List<CalibrationAgeRow>? = null): String {
+    fun build(version: VersionReply?, status: StatusReply?, rejects: RejectsLog?, includeNames: Boolean = false, selfTest: SelfTestReply? = null, reception: List<ReceptionRow>? = null, missing: String = "--", showMissingReception: Boolean = false, title: String = "RLCD Phone Diagnostics", calibrationAge: List<CalibrationAgeRow>? = null, crash: CrashOutcome? = null, showMissingCrash: Boolean = false): String {
         val out = ArrayList<String>()
         out.add(title)
         out.add(
@@ -72,6 +74,11 @@ object DiagnosticsReport {
             out.add("")
             out.add("## Calibration age")
             for (r in calibrationAge) out.add(calibrationAgeLine(r, includeNames))
+        }
+        if (crash != null || showMissingCrash) {
+            out.add("")
+            out.add("## CRASH")
+            out.addAll(CrashReply.reportLines(crash, missing))
         }
         return out.joinToString("\n") + "\n"
     }

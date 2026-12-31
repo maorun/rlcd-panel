@@ -56,6 +56,7 @@ import com.rlcdpanel.watch.protocol.SlotClearCommand
 import com.rlcdpanel.watch.protocol.SlotReplaceCommand
 import com.rlcdpanel.watch.protocol.SlotSwapCommand
 import com.rlcdpanel.watch.protocol.RtcState
+import com.rlcdpanel.watch.protocol.CrashOutcome
 import com.rlcdpanel.watch.protocol.RtcTrimReply
 import com.rlcdpanel.watch.protocol.StatusReply
 import com.rlcdpanel.watch.protocol.StatusSensor
@@ -105,6 +106,18 @@ data class VersionReadState(
     val isReading: Boolean = false,
     val reply: VersionReply? = null,
     val message: String? = null
+)
+
+/**
+ * Result of the last `CRASH` read: [outcome] (null before the first read), or a [message] with the reason or the
+ * result of `CRASH CLEAR`. [isError] marks a failure. [confirmingClear] is true while the confirmation shows.
+ */
+data class CrashReadState(
+    val isBusy: Boolean = false,
+    val outcome: CrashOutcome? = null,
+    val message: String? = null,
+    val isError: Boolean = false,
+    val confirmingClear: Boolean = false
 )
 
 /**
@@ -282,6 +295,13 @@ object SensorHealthText {
     /** One line of a parsed `VERSION` reply. */
     fun firmware(v: VersionReply): String = "FW ${v.firmware} (${v.git})"
 
+    /** Text of one `CRASH` result: task, program counter, cause and backtrace. */
+    fun crash(outcome: CrashOutcome): String = when (outcome) {
+        CrashOutcome.None -> "Kein Absturz gespeichert"
+        is CrashOutcome.Found -> "Absturz: ${outcome.record.summary}\nBacktrace: ${outcome.record.backtraceText}"
+        is CrashOutcome.Failed -> outcome.message
+    }
+
     /** Text of a failed `VERSION` read: a timeout says the panel is not in range. */
     fun versionFailure(reply: ConsoleReply): String = muteFallback(reply)
 
@@ -361,6 +381,11 @@ fun SensorHealthScreen(
     onReplaceSlot: () -> Unit = {},
     versionState: VersionReadState = VersionReadState(),
     onReadVersion: () -> Unit = {},
+    crashState: CrashReadState = CrashReadState(),
+    onReadCrash: () -> Unit = {},
+    onAskClearCrash: () -> Unit = {},
+    onConfirmClearCrash: () -> Unit = {},
+    onCancelClearCrash: () -> Unit = {},
     onShareReport: () -> Unit = {},
     /** Rows of the last `CALIB AGE` read; null before a read. The oldest one shows above the `Calibrate` chip. */
     calibrationAge: List<CalibrationAgeRow>? = null
@@ -550,6 +575,77 @@ fun SensorHealthScreen(
                             text = message,
                             fontSize = 10.sp,
                             color = Color(0xFFFF8A80),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                }
+                item {
+                    Chip(
+                        onClick = onReadCrash,
+                        enabled = !crashState.isBusy && !versionState.isReading && !state.isReading && !state.isMuting && !clockState.isReadingClock,
+                        modifier = Modifier.fillMaxWidth(0.85f),
+                        colors = ChipDefaults.secondaryChipColors(),
+                        label = { Text(if (crashState.isBusy) "Lese Absturz ..." else "Crash record", fontSize = 12.sp, maxLines = 1) }
+                    )
+                }
+                crashState.outcome?.let { outcome ->
+                    item {
+                        Text(
+                            text = SensorHealthText.crash(outcome),
+                            fontSize = 10.sp,
+                            color = if (outcome is CrashOutcome.Failed) Color(0xFFFF8A80) else Color(0xFFB0BEC5),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                    if (outcome is CrashOutcome.Found && panelConfig.canWrite) {
+                        if (crashState.confirmingClear) {
+                            item {
+                                Text(
+                                    text = "Absturzbericht auf dem Panel löschen?",
+                                    fontSize = 10.sp,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            item {
+                                Chip(
+                                    onClick = onConfirmClearCrash,
+                                    enabled = !crashState.isBusy,
+                                    modifier = Modifier.fillMaxWidth(0.85f),
+                                    colors = ChipDefaults.primaryChipColors(),
+                                    label = { Text(if (crashState.isBusy) "Sende ..." else "Senden", fontSize = 12.sp, maxLines = 1) }
+                                )
+                            }
+                            item {
+                                Chip(
+                                    onClick = onCancelClearCrash,
+                                    enabled = !crashState.isBusy,
+                                    modifier = Modifier.fillMaxWidth(0.85f),
+                                    colors = ChipDefaults.secondaryChipColors(),
+                                    label = { Text("Abbrechen", fontSize = 12.sp, maxLines = 1) }
+                                )
+                            }
+                        } else {
+                            item {
+                                Chip(
+                                    onClick = onAskClearCrash,
+                                    enabled = !crashState.isBusy,
+                                    modifier = Modifier.fillMaxWidth(0.85f),
+                                    colors = ChipDefaults.secondaryChipColors(),
+                                    label = { Text("Clear crash record", fontSize = 12.sp, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
+                }
+                crashState.message?.let { message ->
+                    item {
+                        Text(
+                            text = message,
+                            fontSize = 10.sp,
+                            color = if (crashState.isError) Color(0xFFFF8A80) else Color(0xFFB0BEC5),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 12.dp)
                         )
